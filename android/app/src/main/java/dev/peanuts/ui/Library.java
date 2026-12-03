@@ -942,6 +942,24 @@ public final class Library {
         long used() { return entry != null ? entry.used : 0; }
     }
 
+    /**
+     * A game's state as Home's cover says it while nothing builds (Ready, Build needed, Wrong version, File gone): Home's own rows, upstream's list and the
+     * scan; null when Home has no such game or this app does not support it (Settings › About › Games: In your library)
+     */
+    static String homeState(String titleId) {
+        Library lib = current;
+        if (lib == null || titleId == null) return null;
+        for (Row r : lib.rows()) {
+            if (!r.id().equalsIgnoreCase(titleId)) continue;
+            int st = r.status();
+            if (st == READY) return "Ready";
+            if (st != BUILD) return null;
+            LibraryScanner.VersionState vs = r.title != null ? r.title.versionState : r.directMissing() ? LibraryScanner.VersionState.FILE_GONE : LibraryScanner.VersionState.UNKNOWN;
+            return vs == LibraryScanner.VersionState.FILE_GONE ? "File gone" : vs == LibraryScanner.VersionState.UNSUPPORTED ? "Wrong version" : "Build needed";
+        }
+        return null;
+    }
+
     /** How many of the Activity's current Game entries {@link #hiddenUnmounted} covers right now, regardless of {@link #showHidden} — the filter row's
      *  "Hidden: N missing games" count always reflects what is actually hidden this render, not {@link #hiddenUnmounted}'s raw size (which may include
      *  gameDirs the current {@code games} list does not even have any more) */
@@ -2977,7 +2995,28 @@ public final class Library {
         clear.setOnKeyListener(shoulders);
         focusRing(clear, PUi.col(a, R.color.bn_tint));
         track(clear, "find_clear", null);
-        PUi.add(c, clear, 12, PUi.wrap());
+        int supported = AboutPage.matches(a, find);   // games this app builds that the player has not added: Settings › About › Games finds them
+        if (supported == 0) PUi.add(c, clear, 12, PUi.wrap());
+        else {
+            TextView s = PUi.small(a, (supported == 1 ? "1 supported game matches" : supported + " supported games match") + " “" + find + "”.");
+            s.setGravity(Gravity.CENTER);
+            PUi.add(c, s, 6);
+            String words = find;
+            Button show = PUi.button(a, supported == 1 ? "Show it" : "Show them", PUi.Kind.TONAL, v -> {
+                Haptics.play(v, Haptics.Word.CLICK);
+                AboutPage.search(words);
+                if (BottomScreen.toSettings()) SettingsPage.go(a, "About");
+            });
+            show.setOnKeyListener(shoulders);
+            focusRing(show, PUi.col(a, R.color.bn_tint));
+            track(show, "find_games", null);
+            LinearLayout two = PUi.row(a);
+            two.addView(clear, PUi.wrap());
+            LinearLayout.LayoutParams sp = PUi.wrap();
+            sp.setMarginStart(PUi.dp(a, 10));
+            two.addView(show, sp);
+            PUi.add(c, two, 12, PUi.wrap());
+        }
         PUi.add(box, c, 32);
         if (firstCover == null) firstCover = clear;
     }
