@@ -9,6 +9,14 @@ Mac gameplay tested on an M4 Pro on 2026-10-31. Both games boot, create adventur
 
 The complete Mac shader build, GPU pipeline archive and self-contained Mac app passed build and signature checks on 2026-11-01. No iPhone build or test yet.
 
+## Android validation in progress
+
+An AYN Thor (Adreno 740, Android 13) with Turnip v27.0.0-R2 ran update 1.0.2 (`main` build `ddb633241838c09038ff06706f68aecc`). The tester played combat in both games. Audio worked, and Vulkan pipeline compilation was active.
+
+Live switches to 15, 20, 30 and 60 fps worked with no visible change in combat animation speed. On the 60 Hz display, 40 and 45 fps left the previous cap active. The Unreal sync interval is a whole number of refresh periods, so it cannot produce either rate at 60 Hz. The proposed profile will offer only the rates that work. This draft does not change the cap list.
+
+Frame times, game speed at each offered cap, and longer Android play sessions remain to be measured. The Qualcomm system driver was not tested.
+
 ## What it needs
 
 | Setting | Why |
@@ -56,6 +64,6 @@ In event dialogue, hold X to fast-forward; A advances and confirms the default a
 ## Open
 
 - Visual replay and memory measurement with the full libraries.
-- Both games' combat and later areas. Ten shader records carry the translator's unresolved `imageBuffer` handle-source diagnostic; those paths were not played.
+- Later areas in both games and combat on the Mac. Ten shader records carry the translator's unresolved `imageBuffer` handle-source diagnostic; those paths were not played.
 - Gameplay speed comparison at 30 and 60 fps, and memory stability after loading both games.
 - Unsigned iPhone build and user-run iPhone validation.
