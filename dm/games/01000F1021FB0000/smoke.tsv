@@ -1,0 +1,6 @@
+# A phone's boot route (android_* rows only, so the Mac harness skips the game): an empty save and no presses, through the logos to the first-boot language selection, which the
+# game draws until a choice is made. It catches an abort before the first frame, as the node area's in nninitStartup was. From the Odin 3 run of 2026-12-03 (Turnip Gen8 V39, an
+# empty pipeline cache): frame 830 by 15.5 s, before any press; reach asks for frame 600 by 30 s.
+android_save	new
+android_reach	600@30
+android_secs	40

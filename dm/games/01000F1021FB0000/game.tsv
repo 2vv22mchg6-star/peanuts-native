@@ -1,0 +1,50 @@
+# DRAGON QUEST MONSTERS: The Withered World: Square Enix, Unreal Engine 5.6.1 (SDK MW+EpicGames+UnrealEngine-5_6_1 in main; the mobile renderer, SF_GLSL_SWITCH_MOBILE
+# shaders), SDK 21.4.4, NVN, CRIWARE; update 1.0.1 (v65536). The game's files are one encrypted IoStore container beside one pak with an encrypted index, both opened with the
+# key in main; the two shader libraries are chunks of that container (uepak.py).
+# Started from the NSP script's provisional profile (dm/games/profile_guess.py)
+# Format: see dm/games/README.md
+
+# ---- Identity ----
+title_id	01000F1021FB0000
+program_id	01000F1021FB0000
+
+# ---- App ----
+# Game name: only a label for profile listings and the Mac window title; the app name is the game name in the base NSP, and the bundle ID comes from the base game title ID
+name	DRAGON QUEST MONSTERS: The Withered World
+ipa	DragonQuestMonstersTheWitheredWorld.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v65536	1.0.1	main=0ab1f8e1adfa54161a7e80b8c69feabb	subsdk0=fc537f0b21c880e89d6f247d22a150ca	sdk=148394139d9d26ca8afd5c9ba5d30601
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+# load order as on Horizon: main, subsdk*, sdk (subsdk0 = NintendoSDK_movie, which main imports from; subsdk0 and sdk are the builds Trails in the Sky 1st and 2nd Chapter run)
+modules	main subsdk0 sdk
+romfs_marker	Blossom/Content/Paks/pakchunk0-Switch.ucas
+zip_store	.pak:.ttf:.txt:.ucas:.utoc
+
+# ---- Graphics ----
+# 60 fps: the host writes t.MaxFPS / rhi.SyncInterval (README.md, Frame rate). Only the measured caps are offered
+fps_target	60
+fps_modes	30,60
+
+# ---- Memory ----
+# Unreal Engine 5.6.1: nninitStartup reserves one address region for the engine (62 GB by default) and constructs its FMallocBinned3 in place; the rewriter's engine-wide rules cut the
+# allocator's constructor call (dm/tools/ue_malloc.py; the host runs Unreal's heap, hle_uemalloc.c) and gate the store of the region's size (dm/tools/ue_region.py), and the host gives the
+# region what the alias region has room for. The SDK's AddressRegionManager node area is cut to 62 MB (dm/tools/sdk_patches.tsv, the rows of sdk 148394139d9d…; with its 1 GB the region the
+# host offers does not fit and nninitStartup aborts), so FINAL FANTASY RESONANCE's block (same Unreal build) gives the engine region the same 4.06 GB: 256 MB in front + 4.375 GB alias
+# region + 256 MB stack region + 128 MB heap region
+mem_reserve	0x140000000
+mem_alias	0x118000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 20 MB of system resource
+sys_resource	0x1400000
+
+# ---- Shader split ----
+# The two shader libraries of the IoStore container pakchunk0-Switch.utoc / .ucas (no shader code archive in the pak): the engine's global shaders and the game's material shaders.
+# Their tables and shader groups are Oodle-compressed, which the game's own decoder undoes in the host's tool mode (uepak.py Toc / io_archive / OodleHost, no boot)
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	DRAGON QUEST MONSTERS: The Withered World shaders
