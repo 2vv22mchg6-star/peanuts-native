@@ -94,19 +94,49 @@ static void *realloc_aligned(void *p, size_t n, uint32_t a) {
     memcpy(q, p, old < n ? old : n); release(p); return q;
 }
 
-static void *m_Malloc(void *self, size_t n, uint32_t a) {
+// The slots on a small guest stack. A slot runs on the stack of the thread that calls it, and the platform allocator under it needs a few KB of it, where Unreal's own allocator
+// needs little: the SDK's PthreadWorker (SDK 21.4.4, sdk+0x157040: a 4 KB stack from aligned_alloc(0x1000, 0x1000)) frees each finished pthread's block through free, which a main
+// that defines its own (Unreal's FMemory) takes, and Android's Scudo ran past that stack freeing a 0x15000-byte block (deallocate → quarantineOrDeallocateChunk; DRAGON QUEST MONSTERS:
+// The Withered World, the first monster's naming). When less than UE_STACK_MARGIN of the calling guest stack is left, the slot runs on this thread's big host stack (dm_bigstack_enter,
+// as HLE_FORCE_BIG's take-overs); otherwise it is called directly, the common case: a thread-local read and a compare. The stack's base is the MapMemory destination that holds sp
+// (every nn::os thread's stack is moved into the stack region), looked up once per thread; a stack in none (the main thread's, a host thread's) is never switched
+#define UE_STACK_MARGIN (16u << 10)
+static __thread uint64_t t_stack_lo;   // the calling thread's guest stack base; 1: sp lies in no MapMemory destination; 0: not looked up yet
+static int stack_short_at(uint64_t sp, uint64_t lo) { return lo > 1 && sp >= lo && sp - lo < UE_STACK_MARGIN; }
+static int stack_short(void) {
+    uint64_t sp = (uint64_t)(uintptr_t)__builtin_frame_address(0), lo = t_stack_lo;
+    if (!lo) {
+        int dm_map_dest_of(uint64_t addr, uint64_t *base, uint64_t *n);   // hle_svc.c
+        uint64_t b = 0, n = 0; lo = t_stack_lo = dm_map_dest_of(sp, &b, &n) ? b : 1;
+    }
+    return stack_short_at(sp, lo);
+}
+// fn##_bs: fn on this thread's big host stack (the stub HLE_FORCE_BIG generates: the implementation in x16, then dm_bigstack_enter)
+#define UE_BIG(fn)                                                                                                     \
+    extern const char fn##_bs[];                                                                                       \
+    __asm__(".text\n.p2align 2\n.globl " PLAT_ASM_SYM(fn##_bs) "\n" PLAT_ASM_HIDDEN " " PLAT_ASM_SYM(fn##_bs) "\n" PLAT_ASM_SYM(fn##_bs) ":\n" \
+            "    adrp x16, " PLAT_ASM_PAGE(fn) "\n    add x16, x16, " PLAT_ASM_PAGEOFF(fn) "\n    b " PLAT_ASM_SYM(dm_bigstack_enter) "\n");
+static void *m_Malloc_on(void *self, size_t n, uint32_t a) {
     (void)self; void *p = alloc(n, a);
     if (!p) die("Unreal heap: out of memory (%zu bytes, alignment %u, %.2f GB in use)", n, a, atomic_load(&g_used) / 1073741824.0);
     return p;
 }
-static void *m_TryMalloc(void *self, size_t n, uint32_t a) { (void)self; return alloc(n, a); }
-static void *m_Realloc(void *self, void *p, size_t n, uint32_t a) {
+static void *m_TryMalloc_on(void *self, size_t n, uint32_t a) { (void)self; return alloc(n, a); }
+static void *m_Realloc_on(void *self, void *p, size_t n, uint32_t a) {
     (void)self; void *q = realloc_aligned(p, n, a);
     if (!q && n) die("Unreal heap: out of memory in Realloc (%zu bytes, alignment %u, %.2f GB in use)", n, a, atomic_load(&g_used) / 1073741824.0);
     return q;
 }
-static void *m_TryRealloc(void *self, void *p, size_t n, uint32_t a) { (void)self; return realloc_aligned(p, n, a); }
-static void m_Free(void *self, void *p) { (void)self; release(p); }
+static void *m_TryRealloc_on(void *self, void *p, size_t n, uint32_t a) { (void)self; return realloc_aligned(p, n, a); }
+static void m_Free_on(void *self, void *p) { (void)self; release(p); }
+UE_BIG(m_Malloc_on) UE_BIG(m_TryMalloc_on) UE_BIG(m_Realloc_on) UE_BIG(m_TryRealloc_on) UE_BIG(m_Free_on)
+typedef void *(*ue_malloc_fn)(void *, size_t, uint32_t);
+typedef void *(*ue_realloc_fn)(void *, void *, size_t, uint32_t);
+static void *m_Malloc(void *self, size_t n, uint32_t a) { return (stack_short() ? (ue_malloc_fn)(uintptr_t)m_Malloc_on_bs : m_Malloc_on)(self, n, a); }
+static void *m_TryMalloc(void *self, size_t n, uint32_t a) { return (stack_short() ? (ue_malloc_fn)(uintptr_t)m_TryMalloc_on_bs : m_TryMalloc_on)(self, n, a); }
+static void *m_Realloc(void *self, void *p, size_t n, uint32_t a) { return (stack_short() ? (ue_realloc_fn)(uintptr_t)m_Realloc_on_bs : m_Realloc_on)(self, p, n, a); }
+static void *m_TryRealloc(void *self, void *p, size_t n, uint32_t a) { return (stack_short() ? (ue_realloc_fn)(uintptr_t)m_TryRealloc_on_bs : m_TryRealloc_on)(self, p, n, a); }
+static void m_Free(void *self, void *p) { (stack_short() ? (void (*)(void *, void *))(uintptr_t)m_Free_on_bs : m_Free_on)(self, p); }
 static size_t m_QuantizeSize(void *self, size_t n, uint32_t a) { (void)self; (void)a; return plat_malloc_good_size(n); }
 static bool m_GetAllocationSize(void *self, void *p, size_t *out) { (void)self; if (!p) return false; *out = plat_malloc_size(p); return true; }
 static void *m_Malloc32(void *self, uint32_t n, uint32_t a) { return m_Malloc(self, n, a); }

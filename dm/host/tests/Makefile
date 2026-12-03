@@ -41,6 +41,7 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_mk8_hud   # PEANUTS: Mario Kart 8 Deluxe 4.0.1's race HUD speedometer
 	$(B)/t_uecvar # PEANUTS: t_oot_wide, t_dkb_wide, t_mkw_wide, t_mtf_size and t_pkp_aspect (Switch 2 games' gates) removed: Switch 1 only
 	$(B)/t_ue_heap_alignment # PEANUTS: #236
+	$(B)/t_ue_heap_stack
 	$(B)/t_audren_work
 	$(B)/t_audren_layout
 	$(B)/t_swkbd
@@ -274,6 +275,10 @@ $(B)/t_mk8_hud: t_mk8_hud.c ../hle_mk8_hud.c ../hle.h ../dm.h $(GAME_H) | $(B)
 run: $(B)/t_ue_heap_alignment
 $(B)/t_ue_heap_alignment: t_ue_heap_alignment.c ../hle_uemalloc.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wno-unused-function -Wl,-dead_strip $(GINC) -o $@ t_ue_heap_alignment.c
+# The Unreal heap's slots on a small guest stack (hle_uemalloc.c stack_short)
+run: $(B)/t_ue_heap_stack
+$(B)/t_ue_heap_stack: t_ue_heap_stack.c ../hle_uemalloc.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wno-unused-function -Wl,-dead_strip $(GINC) -o $@ t_ue_heap_stack.c
 $(B)/t_swkbd: t_swkbd.c ../hle_swkbd.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_swkbd.c ../hle_swkbd.c
 run: $(B)/t_bigstack
