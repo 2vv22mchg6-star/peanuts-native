@@ -379,6 +379,16 @@ int dm_map_source_overlap(uint64_t addr, uint64_t size, uint64_t *s, uint64_t *n
     pthread_mutex_unlock(&g_map_lock);
     return r;
 }
+// The live MapMemory whose destination holds addr (a thread stack moved into the stack region): its base in *base, its size in *n; 0 when none (hle_uemalloc.c: how much of
+// the calling thread's stack is left)
+int dm_map_dest_of(uint64_t addr, uint64_t *base, uint64_t *n) {
+    pthread_mutex_lock(&g_map_lock);
+    int r = 0;
+    for (int i = 0; i < g_nmap && !r; ++i)
+        if (g_map[i].state == 0x0B && addr - g_map[i].base < g_map[i].size) { *base = g_map[i].base; *n = g_map[i].size; r = 1; }
+    pthread_mutex_unlock(&g_map_lock);
+    return r;
+}
 // Loader text/patch seals use 16 KiB boundaries, independently of host page size.
 static void module_readonly_run(uint64_t off, uint64_t start, uint64_t end,
                                 uint64_t *lo, uint64_t *hi, uint64_t *perm) {
