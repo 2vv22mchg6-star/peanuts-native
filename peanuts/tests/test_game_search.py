@@ -40,6 +40,11 @@ class Wiring(unittest.TestCase):
         self.assertIn('public static void open(android.app.Activity act, String titleId, String area)', (APP / 'main/java/dev/nxnative/android/GamePagePort.java').read_text(encoding='utf-8'))
         self.assertIn('GameSearch.find(GameCatalog.searchList(all), query)', about)
 
+    def test_known_issues(self):
+        page = (UI / 'GameCatalogPage.java').read_text(encoding='utf-8')
+        self.assertIn('for (KitNotes.Note n : Kits.known(this, game.titleId)) s.row(n.text, KitNotes.by(n.authors));', page)
+        self.assertIn('AboutData.REPO + "/issues?q=" + game.titleId', page, "the players' reports, found by the title ID")
+
     def test_back_and_home(self):
         self.assertIn('if (AboutPage.onBack(a)) return true;', (UI / 'SettingsPage.java').read_text(encoding='utf-8'))
         lib = (UI / 'Library.java').read_text(encoding='utf-8')

@@ -214,16 +214,32 @@ public final class Kits {
 
     /** The game's versions, newest first: those the releases' history has (fetched), else the APK's; empty when neither has the game */
     public static List<KitNotes.Version> history(Context c, String titleId) {
-        Map<String, List<KitNotes.Version>> all = null;
-        File f = new File(dir(c), HISTORY);
-        if (f.isFile()) {
-            try { all = parseHistory(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); } catch (IOException e) { all = null; }
-        }
-        if (all == null) {
-            try (InputStream in = c.getAssets().open(BAKED_HISTORY)) { all = parseHistory(text(in)); } catch (IOException e) { all = null; }
-        }
+        Map<String, List<KitNotes.Version>> all = parseHistory(historyText(c));
         List<KitNotes.Version> out = all == null ? null : all.get(titleId);
         return out == null ? new java.util.ArrayList<>() : out;
+    }
+
+    /** The game's known issues, from the same history; empty when it has none */
+    public static List<KitNotes.Note> known(Context c, String titleId) {
+        String text = historyText(c);
+        List<KitNotes.Note> out = new java.util.ArrayList<>();
+        if (text != null) for (String l : text.split("\n")) {
+            KitNotes.Note n = l.startsWith(KitNotes.KNOWN + "\t") ? KitNotes.known(l.split("\t", -1)) : null;
+            if (n != null && n.titleId.equals(titleId)) out.add(n);
+        }
+        return out;
+    }
+
+    /** The history's text: the releases' (fetched) when it is one, else the APK's; null when neither is */
+    private static String historyText(Context c) {
+        File f = new File(dir(c), HISTORY);
+        if (f.isFile()) {
+            try {
+                String t = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                if (parseHistory(t) != null) return t;
+            } catch (IOException e) { /* the APK's */ }
+        }
+        try (InputStream in = c.getAssets().open(BAKED_HISTORY)) { String t = text(in); return parseHistory(t) != null ? t : null; } catch (IOException e) { return null; }
     }
 
     /** The version of the kit a pack was built with (its kit record), "" when it keeps none or the kit was a kit file that is not checked */

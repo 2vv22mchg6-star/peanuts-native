@@ -65,6 +65,11 @@ A change is a row. The kinds, and what What's new shows for them:
 | `shaders` | Shaders | its shader tables or the shaders prepared before play |
 | `not` | No longer in it (a mod kit: Not in it) | something taken away |
 
+**Known issues.** A build kit's notes may start with `known` rows, above the first version: a problem players meet with the game as it is now, in the same
+columns (a text, who found it, pull requests). The game's page in Settings › About › Games lists them under Known issues; they come with the history, so a
+kits release changes them without an app update, and an app before them leaves them out (their history rows have no version). When it is fixed, the row
+goes and the fixing version gets a `fixed` row.
+
 **The numbers.** 1.0.0 is the first time Peanuts Native offered the game. `new`, `game` and `not` raise the middle number, the other kinds the last. The first
 number rises only where builds made before no longer work or a game version is no longer built. The commits of one pull request are one version. Notes,
 tests and tools are none. `kits.py verify` checks the numbers.

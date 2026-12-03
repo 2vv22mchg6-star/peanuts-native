@@ -71,6 +71,7 @@ KIT_TIME = (1980, 2, 1, 0, 0, 0)   # nxKits' fixed entry time, new GregorianCale
 KIT_COMMENT = b'Developed by @davdxpx'   # every kit's zip comment, as nxKits writes it
 PLAY = ('profile.bin', 'seed', 'programs')
 KINDS = ('about', 'new', 'game', 'fixed', 'changed', 'shaders', 'not')   # KitNotes: where it comes from, new, a game version, fixed, another default, shaders, no longer (or not) in it
+KNOWN = 'known'   # a build kit's known issue: a row above its versions for as long as it is true (KitNotes.KNOWN, the game's page in About › Games)
 SHADER_TABLES = ('shader_map.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
 ID = re.compile('[0-9A-F]{16}')
 MOD_DIR = 'android/app/build/nxmodkits'
@@ -495,14 +496,15 @@ def kit_notes(path, mod=False):
             if out and version_key(c[1]) >= version_key(out[-1]['version']):
                 raise Problem(f'{p.name}:{n}: {c[1]} is not older than {out[-1]["version"]} above it (newest first)')
             out.append(dict(version=c[1], date=c[2], notes=[], **(dict(needs=int(c[3])) if mod else dict(app=c[3], digest=''.join(c[4:])))))
-        elif c[0] in KINDS and 2 <= len(c) <= 4 and out:
+        elif (c[0] in KINDS and out or c[0] == KNOWN and not out and not mod) and 2 <= len(c) <= 4:   # a known issue: above the versions (known_notes)
             c += [''] * (4 - len(c))
             why = player_text(c[1]) or ('' if re.fullmatch(AUTHORS, c[2]) else 'authors are GitHub logins with commas') or ('' if re.fullmatch(r'([1-9]\d*(,[1-9]\d*)*)?', c[3]) else 'PRs are numbers with commas')
             if why:
                 raise Problem(f'{p.name}:{n}: {why}')
-            out[-1]['notes'].append(tuple(c))
+            if c[0] != KNOWN:
+                out[-1]['notes'].append(tuple(c))
         else:
-            raise Problem(f'{p.name}:{n}: not a row ("version <1.0.0> <YYYY-MM-DD> <{"port level" if mod else "app version> [<digest>]"}>", or {", ".join(KINDS)}, a text, authors and PRs)')
+            raise Problem(f'{p.name}:{n}: not a row ({"" if mod else "known rows above the versions, "}"version <1.0.0> <YYYY-MM-DD> <{"port level" if mod else "app version> [<digest>]"}>", or {", ".join(KINDS)}, a text, authors and PRs)')
     if not out or any(not v['notes'] for v in out):
         raise Problem(f'{p.name}: no version, or one without a note')
     return out
@@ -521,6 +523,19 @@ def check_steps(versions):
     return out
 
 
+def known_notes(path):
+    """A build kit's known issues, the known rows above its versions: [(text, authors, PRs)]; kit_notes checks them"""
+    kit_notes(path)
+    out = []
+    for line in Path(path).read_text(encoding='utf-8').split('\n')[1:]:
+        c = line.split('\t')
+        if c[0] == 'version':
+            break
+        if c[0] == KNOWN:
+            out.append(tuple((c + ['', ''])[1:4]))
+    return out
+
+
 def game_notes(repo, g):
     """A game's versions, newest first, [] without any"""
     p = Path(repo) / GAME_NOTES / f'{g}.tsv'
@@ -528,9 +543,12 @@ def game_notes(repo, g):
 
 
 def history_text(repo, only=()):
-    """The build kits' history as the app reads it (Kits.history): a version row and its note rows for each version of each game"""
+    """The build kits' history as the app reads it (Kits.history, Kits.known): each game's known issues (no version: an app before them leaves them out), then a
+    version row and its note rows for each version"""
     out = [HISTORY_HEAD]
     for p in sorted((Path(repo) / GAME_NOTES).glob('*.tsv')):
+        if not only or p.stem in only:
+            out += ['\t'.join([KNOWN, p.stem, '-', '-', *n]).rstrip('\t') for n in known_notes(p)]
         for v in game_notes(repo, p.stem) if not only or p.stem in only else []:
             out.append('\t'.join(['version', p.stem, '-', v['version'], v['date'], v['app']]))
             out += ['\t'.join(['note', p.stem, '-', v['version'], *n]).rstrip('\t') for n in v['notes']]

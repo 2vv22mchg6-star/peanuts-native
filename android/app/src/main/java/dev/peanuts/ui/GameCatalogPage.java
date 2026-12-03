@@ -46,8 +46,8 @@ import dev.peanuts.local.LdnGames;
  *     Add folder sheet).</li>
  * <li>At the right (a phone: below), each section only when it has something to say: What you need (the base game, the update, DLC, the player's own files),
  *     How it runs (the build kit's own sentence, its newest version, what the profile says of Android and memory), Supported (companion, Play together, mod
- *     kits, cheats, Link Play, the frame rate, Display Fill, game options), Changelog (the build kit's versions, as the game page's What's new draws them) and
- *     Brought by.</li>
+ *     kits, cheats, Link Play, the frame rate, Display Fill, game options), Known issues (the build kit's known rows, Kits.known, and the reports on
+ *     GitHub), Changelog (the build kit's versions, as the game page's What's new draws them) and Brought by.</li>
  * </ul>
  * On a device with a second screen, that screen explains the section the focus is on, What you need first, with the keys while a controller is connected: A
  * the button, X copies the title ID, B back.
@@ -292,6 +292,7 @@ public final class GameCatalogPage extends Activity {
             if (wide) lp.bottomMargin = PUi.dp(this, 10); else lp.topMargin = PUi.dp(this, 14);
             column.addView(w, wide ? 0 : column.indexOfChild(need.card) - 1, lp);
         }
+        known(column);
         if (!history.isEmpty()) changelog(column, history);
         if (!game.contributors.isEmpty()) {
             PUi.add(column, PUi.section(this, "Brought by"), PUi.SECTION_GAP);
@@ -390,6 +391,23 @@ public final class GameCatalogPage extends Activity {
         c.setOnFocusChangeListener((v, has) -> { if (has) explain(s); });
     }
 
+    /** Known issues: the build kit's known rows (none: that none is listed), and the players' reports on GitHub, found by the title ID */
+    private void known(LinearLayout column) {
+        Section s = new Section("Known issues");
+        for (KitNotes.Note n : Kits.known(this, game.titleId)) s.row(n.text, KitNotes.by(n.authors));
+        if (s.rows.isEmpty()) s.row("None listed", "Reports from players are on GitHub.");
+        PUi.add(column, PUi.section(this, s.label), PUi.SECTION_GAP);
+        s.card = card(s);
+        PUi.add(column, s.card, 8);
+        Button reports = PUi.button(this, "Reports on GitHub", PUi.Kind.QUIET, Haptics.on(Haptics.Word.TICK, v -> AboutPage.open(this, AboutData.REPO + "/issues?q=" + game.titleId)));
+        reports.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, Icons.get(this, "external", Icons.Ink.NORMAL), null);
+        reports.setCompoundDrawablePadding(PUi.dp(this, 6));
+        reports.setContentDescription("Reports on GitHub, opens the browser");
+        reports.setOnFocusChangeListener((v, has) -> { if (has) explain(s); });
+        PUi.add(column, reports, 4, PUi.wrap());
+        sections.add(s);
+    }
+
     /** The build kit's versions, newest first, two of them open, the rest behind a button (the game page's What's new draws them the same) */
     private void changelog(LinearLayout column, List<KitNotes.Version> h) {
         Section s = new Section("Changelog");
@@ -441,7 +459,7 @@ public final class GameCatalogPage extends Activity {
             e.rows = need == null ? new ArrayList<>() : need.rows;
             e.key = "need";
         } else {
-            e.icon = s.label.equals("Changelog") ? "history" : s.label.equals("Supported") ? "check" : s.label.equals("How it runs") ? "gauge" : "dlc";
+            e.icon = s.label.equals("Changelog") ? "history" : s.label.equals("Supported") ? "check" : s.label.equals("How it runs") ? "gauge" : s.label.equals("Known issues") ? "warning" : "dlc";
             e.title = s.label;
             e.rows = s.rows;
             e.key = s.label;
