@@ -101,6 +101,15 @@ public final class ModImportUi {
         }, "peanuts-mod-copy").start();
     }
 
+    /** A zip that is a file already (Add mod: the shared file where it lies, or its copy in the cache, then own: deleted after), as importZip goes on with it. Main thread */
+    public static void importZipFile(Activity a, File zip, boolean own, File modsRoot, String titleId, String displayNameHint, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
+        String displayName = displayNameHint != null ? ModImporter.nameFromPickedDisplayName(displayNameHint) : null;
+        extractAndImport(a, zip, own ? zip : null, modsRoot, titleId, displayName, gameBuilds, gameFiles, progress, done);
+    }
+
+    /** A picked document's path on this device's storage, or null (a cloud provider, an app's own provider): read in place, no copy */
+    public static String localPath(Uri doc) { return documentToPath(doc); }
+
     private static void extractAndImport(Activity a, File zipFile, File deleteAfter, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
         String problem = sizeProblem(zipFile, modsRoot);
         if (problem != null) { if (deleteAfter != null) deleteAfter.delete(); done.onDone(false, problem); return; }

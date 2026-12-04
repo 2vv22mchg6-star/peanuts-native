@@ -586,6 +586,42 @@ public final class ModsSection {
         if (s != null) ModImportUi.importZip(a, doc, ModRuntime.modsRoot(s.home), s.titleId, displayName, ModdedBuild.buildIds(s.pack), s.gameFiles(), ModsSection::importProgress, (ok, message) -> importDone(a, s, ok, message));
     }
 
+    /**
+     * Add mod (dev.peanuts.mods.ModShareActivity): a zip another app handed over, installed for the game as Install mod… installs a picked one, with
+     * the same import state (a Mods section that shows says it is installing, and a second import waits), the same kit question, build with mods and end.
+     * zip is deleted after when own (a copy in the cache). Why it cannot start, or null: then done is called on the main thread, however it ends
+     */
+    public static String installShared(Activity a, String titleId, String gameName, String gameDir, String packDir, File zip, boolean own, String displayName,
+                                       ModImportUi.ProgressUi progress, ModImportUi.Callback done) {
+        ModsSection s = new ModsSection(a, new SectionUi(a), titleId, gameName, gameDir, packDir);
+        if (s.home == null) return gameName + " has no build yet. Build it once, then add the mod again. Nothing was added.";
+        String busy = whyNotAdd();
+        if (busy != null) return busy + " Nothing was added.";
+        importTitle = titleId; importText = "Starting…";
+        renderCurrent();
+        ModImportUi.importZipFile(a, zip, own, ModRuntime.modsRoot(s.home), titleId, displayName, ModdedBuild.buildIds(s.pack), s.gameFiles(),
+                (d, t, n) -> { importProgress(d, t, n); progress.onProgress(d, t, n); }, (ok, message) -> {
+                    importTitle = null; importText = null;
+                    if (ok) { forget(titleId); s.autoBuild(); } else renderCurrent();
+                    poll();
+                    if (ok && listChanged != null) listChanged.run();
+                    done.onDone(ok, message);
+                });
+        return null;
+    }
+
+    /** Why a mod cannot be added now (one import or delete at a time, as Install mod… waits for them), or null */
+    public static String whyNotAdd() {
+        return importTitle != null ? "Another mod is being installed. Add this one when it is done."
+                : deleteTitle != null ? "A mod is being deleted. Add this one when that is done." : null;
+    }
+
+    /** After installShared's OK: the mod's shaders translated, as after Install mod… (then runs when they are, or at once when none is needed). Main thread */
+    public static void sharedShaders(Activity a, String titleId, String gameName, String gameDir, String packDir, Runnable then) {
+        ModsSection s = new ModsSection(a, new SectionUi(a), titleId, gameName, gameDir, packDir);
+        if (dev.peanuts.build.ModShadersUi.running() || !dev.peanuts.build.ModShadersUi.before(a, titleId, s.pack, s.home, false, then)) then.run();   // one that runs: the next start catches up
+    }
+
     /** The section the pick was for, with its import marked as started; null when there is none (the app was started again while the picker showed) or another import runs */
     private static ModsSection startImport() {
         ModsSection s = pickFor;

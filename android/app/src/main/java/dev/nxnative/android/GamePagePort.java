@@ -89,6 +89,13 @@ public final class GamePagePort {
         return false;
     }
 
+    /** The games of upstream's list as {title ID, name, game folder, pack folder}, in its order, for a page outside MainActivity (dev.peanuts.mods.ModShareActivity) */
+    public static java.util.List<String[]> games(Context c) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        for (Game g : Game.load(c)) out.add(new String[] {g.titleId, g.name, g.gameDir, g.packDir});
+        return out;
+    }
+
     private static Game byTitle(Context c, String titleId) {
         for (Game x : Game.load(c)) if (x.titleId.equalsIgnoreCase(titleId)) return x;
         return null;

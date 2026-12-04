@@ -914,6 +914,8 @@ Mods are in the game's page, not in the build sheet. The game must be built firs
 
 A mod made for another game, or for another version of the game, is refused with a message that names the build or title ID it is for. Nothing is installed then.
 
+A mod's zip can also come straight from the browser or a file manager: in its download's **Open with**, or **Share**, pick **Add mod** (Peanuts Native). The app finds the game from the zip (a mod a mod kit knows, such as CTGP Deluxe, or the game's title ID folder in it) and asks once before it adds it; when it cannot tell, it lists the built games. It installs as **Add** does. A RAR or a 7z file is not added: extract it with a file manager, then share a zip or add the folder in **Mods & Cheats**.
+
 To remove a mod, tap the bin at the end of its row and confirm with **Delete**. Its files are deleted from the device. The game and its saves are not changed.
 
 ### How do I turn a mod on or off?
