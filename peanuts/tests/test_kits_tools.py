@@ -34,7 +34,7 @@ def kit_zip(g, files, tsv_edit=None, time=kits.KIT_TIME, comment=b'Developed by 
     """A kit as nxKits writes it (kit.tsv first, then the files by name, the fixed time, the developer's credit as the zip comment), written here without
     kits.py's code: the zip bytes, the build digest and the play digest"""
     names = sorted(files)
-    dig = lambda part: sha(''.join(f'{n}\t{sha(files[n])}\n' for n in names if n.startswith(part)).encode())
+    dig = lambda part: sha(''.join(f'{n}\t{sha(files[n])}\n' for n in names if n.startswith(part) and not n.endswith('/vk_delta.tsv')).encode())   # in no digest
     profile = files.get(f'profiles/{g}.profile.bin', b'')
     tsv = '\n'.join(['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex()}', f'build\t{dig("dm/games/")}', f'play\t{dig("profiles/")}']
                     + [f'file\t{n}\t{sha(files[n])}' for n in names]) + '\n'
@@ -52,6 +52,13 @@ def game_files(g, shaders=b'k1\nk2\n', builds=('1.0.0',)):
     return {f'dm/games/{g}/game.tsv': b'name\tGame ' + g[-3:].encode() + b'\n' + game, f'dm/games/{g}/shader_map.tsv': shaders,
             f'dm/games/{g}/README.md': b'notes\n', f'dm/games/{g}/vk_prewarm.bin': b'seed', f'profiles/{g}.profile.bin': b'RPNP\x01\x02\x03\x04rest',
             f'profiles/{g}.seed': b'S' * 16}
+
+
+def delta():
+    """dm/gfx/tools/vk_android_delta.py, which writes and reads the shader delta manifest"""
+    sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
+    import vk_android_delta
+    return vk_android_delta
 
 
 def in_kit(g, files):
@@ -165,6 +172,26 @@ class Verify(unittest.TestCase):
             self.assertProblem('more than the app takes')
         finally:
             kits.MAX_KIT = old
+
+    def test_delta_manifest(self):
+        """The shader delta manifest rides in the kit, in neither digest (a kit that only gains one asks no phone to rebuild), and only as hashes of its own game"""
+        manifest = lambda game, extra=b'': delta().format_manifest('0123456789ab', game, '456789abcdef', {'0000000000000001': '00000000000000aa', '0000000000000002': '-'}).encode() + extra
+        before = self.t.rows[A]
+        (self.t.d / before['file']).unlink()
+        self.t.profile(A, {**self.t.files[A], f'dm/games/{A}/{kits.DELTA}': manifest(A)})
+        row = self.t.kit(A, version='1.0.1')
+        self.t.notes(A, ('1.0.1', '2026-12-05', [('shaders', kits.DELTA_TEXT)]), FIRST)
+        self.t.manifest()
+        kits.stamp(self.t.root, self.t.d)
+        self.assertEqual(self.problems(), [])
+        self.assertEqual((row['build'], row['play']), (before['build'], before['play']))
+        self.assertEqual(kits.classify(before, row), 'delta only')
+        for text, part in ((manifest(A, b'<dump folder>/Game.nsp\t1\n'), 'is not hashes only'), (manifest(B), f'is of game {B}')):
+            with self.subTest(part=part):
+                self.t.profile(A, {**self.t.files[A], f'dm/games/{A}/{kits.DELTA}': text})
+                self.t.kit(A, version='1.0.1')
+                self.t.manifest()
+                self.assertProblem(part)
 
     def test_code_in_a_kit(self):
         self.t.profile(A, {**self.t.files[A], f'dm/games/{A}/patches.py': b'# cuts\n'})
@@ -472,6 +499,12 @@ class Versions(unittest.TestCase):
         self.change({f'dm/games/{A}/game.tsv': b'name\tGame\nbuild\tv1\t2.0.0\tmain=22\n'})
         self.assertEqual(self.next(), [f'{A} 2.0.0: Builds version 1.0.0 no more. (igawa6)'])
         self.assertEqual(kits.check_steps(kits.game_notes(self.t.root, A)), [])
+
+    def test_a_delta_manifest(self):
+        text = delta().format_manifest('0123456789ab', A, '456789abcdef', {'0000000000000001': '00000000000000aa'}).encode()
+        self.change({f'dm/games/{A}/{kits.DELTA}': text}, 'Shader delta manifest (#14)')
+        self.assertEqual(self.next(), [f'{A} 1.0.1: {kits.DELTA_TEXT} (igawa6)'])
+        self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('shaders', kits.DELTA_TEXT, 'igawa6', '14')])
 
     def test_only_the_play_files(self):
         (self.t.d / self.t.rows[A]['file']).unlink()

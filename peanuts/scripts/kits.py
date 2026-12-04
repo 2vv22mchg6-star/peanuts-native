@@ -10,7 +10,7 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
   kits.py equivalence [--only <title ID>...]
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
   kits.py diff <old manifest> <new manifest> [--kits <dir>...]
-      each game unchanged, play only, build, new or gone; with the kits at hand, the files that changed.
+      each game unchanged, delta only (its shader delta manifest alone), play only, build, new or gone; with the kits at hand, the files that changed.
   kits.py install --serial <serial> [--only <title ID>...] [<dir>]
       the kits and the manifest into the test app's cache over adb (dev.nxnative.android.test.peanuts only), for a test without GitHub.
   kits.py next [--only <title ID>...] [<dir>] [--date YYYY-MM-DD]
@@ -256,7 +256,7 @@ def kit_tsv(g, files, hashes=None):
     SHA-256s, their own when None (kit_digest)"""
     names = sorted(files)
     hashes = hashes or {n: sha(files[n]) for n in names}
-    digest = lambda part: sha(''.join(f'{n}\t{hashes[n]}\n' for n in names if n.startswith(part)).encode('utf-8'))
+    digest = lambda part: sha(''.join(f'{n}\t{hashes[n]}\n' for n in names if n.startswith(part) and not is_delta(n)).encode('utf-8'))
     build, play = digest('dm/games/'), digest('profiles/')
     profile = files.get(f'profiles/{g}.profile.bin')
     head = ['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex() if profile else ""}', f'build\t{build}', f'play\t{play}']
@@ -268,6 +268,52 @@ def kit_listing(path, g):
     _, files = read_kit(path)
     rows = [line.split('\t') for line in files.get('kit.tsv', b'').decode('utf-8').splitlines()]
     return {c[1]: c[2] for c in rows if c[0] == 'file' and len(c) == 3}, files.get(f'dm/games/{g}/game.tsv', b'')
+
+
+# ----- shader delta manifests (BUILD-KITS.md, "Shader updates")
+
+DELTA = 'vk_delta.tsv'   # dm/games/<title ID>/vk_delta.tsv (dm/gfx/tools/vk_android_delta.py): each shader's library entry hash for one translator version
+DELTA_TEXT = 'After an app update, only the shaders that changed are prepared again.'   # next's sentence for a version that brings only a new one
+VK_HEADER = 'dm/gfx/nvn/dmsh_chain_vk.h'   # DMSH_VK_CHAIN: the translator version this tree's APK makes (build.gradle NX_DMSH_VK_CHAIN)
+
+
+def is_delta(name):
+    """Whether a kit file is its game's shader delta manifest, which neither the build nor the play digest counts: it shortens the shader update after an app
+    update and changes no library (vk_android_build.py checks every kept entry against it), so a kit that only gains one asks no phone to rebuild (Kits.fix)"""
+    return name.startswith('dm/games/') and name.endswith('/' + DELTA)
+
+
+def delta_only(a, b):
+    """Two manifest rows of one game whose kits differ (their SHA-256) in the shader delta manifest alone: kit.tsv holds nothing the two digests do not cover"""
+    return (a['build'], a['play']) == (b['build'], b['play'])
+
+
+def kit_delta(repo, g, files):
+    """What is wrong with a kit's shader delta manifest, [] without one. Every phone takes the kit, so the manifest must be hashes only (vk_android_delta.py
+    manifest_problems: every line one of its fixed hex forms, so no path or name rides along) and of this game. One the phones of this tree cannot use (another
+    translator version or other shader inputs: they translate every shader, as without one) is named on stderr and not refused, since a chain bump makes every
+    manifest so until each is published again"""
+    text = files.get(f'dm/games/{g}/{DELTA}')
+    if text is None:
+        return []
+    if str(REPO / 'dm/gfx/tools') not in sys.path:
+        sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
+    import vk_android_delta   # this checkout's reader: the manifest's form is its code's
+    try:
+        m = vk_android_delta.parse_manifest(text.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as e:
+        return [f'{g}: its {DELTA} is not hashes only: {e}']
+    if m['game'] != g:
+        return [f'{g}: its {DELTA} is of game {m["game"]}']
+    header = repo / VK_HEADER
+    if header.is_file():
+        version = re.search(r'#define DMSH_VK_CHAIN "([0-9a-f]{12})"', header.read_text(encoding='utf-8'))
+        r = subprocess.run([sys.executable, str(repo / 'dm/gfx/tools/dmsh_chain.py'), '--inputs'], env={**os.environ, 'DM_GAME': g}, capture_output=True, text=True)
+        now = (version and version[1], r.stdout.strip())
+        if (m['version'], m['inputs']) != now:
+            print(f'kits.py: {g}: its {DELTA} is of shader version {m["version"]} and inputs {m["inputs"]}, this tree makes {now[0]} and {now[1] or "?"}: phones '
+                  'translate every shader of the game until a new one is published (BUILD-KITS.md, "Shader updates")', file=sys.stderr)
+    return []
 
 
 # ----- verify
@@ -327,6 +373,7 @@ def check_kit(repo, d, row, r, seeds, generated, allow_dev_seeds):
     prefix, play_names = f'dm/games/{g}/', {f'profiles/{g}.{x}' for x in PLAY}
     out += [f'{g}: {n} is neither in the game\'s folder nor one of its play files' for n in sorted(files) if not n.startswith(prefix) and n not in play_names]
     out += [f'{g}: {n} is code, which only the APK brings' for n in sorted(files) if n.endswith('.py')]
+    out += kit_delta(repo, g, files)
     # the game's folder: exactly what a bundled tools.zip takes of it from this tree, but its code
     bundled = {path: sha(f.read_bytes()) for path, f in tools_files(repo, g, 'bundled', r).items() if not path.endswith('.py')}
     out += [f'{g}: {x}' for x in compare(bundled, {n: sha(b) for n, b in files.items() if n.startswith(prefix)}, 'the tree (tools.zip)', 'the kit')]
@@ -434,7 +481,8 @@ def equivalence(repo, games):
 # ----- diff
 
 def classify(a, b):
-    return 'new' if a is None else 'gone' if b is None else 'unchanged' if a['sha256'] == b['sha256'] else 'play only' if a['build'] == b['build'] else 'build'
+    return ('new' if a is None else 'gone' if b is None else 'unchanged' if a['sha256'] == b['sha256'] else 'delta only' if delta_only(a, b)
+            else 'play only' if a['build'] == b['build'] else 'build')
 
 
 def diff(repo, old, new, kit_dirs=()):
@@ -448,7 +496,7 @@ def diff(repo, old, new, kit_dirs=()):
         count[kind] = count.get(kind, 0) + 1
         version = f'{a["version"]} to {b["version"]}' if a and b and a['version'] != b['version'] else (b or a)['version']
         out.append(f'{g}  {kind:<9}  {version:<14}  {game_name(repo, g)}'.rstrip())
-        if kit_dirs and kind in ('build', 'play only'):
+        if kit_dirs and kind in ('build', 'play only', 'delta only'):
             pa, pb = find(a['file']), find(b['file'])
             if not pa or not pb:
                 out.append(f'    ({", ".join(x["file"] for x, p in ((a, pa), (b, pb)) if not p)} not at hand)')
@@ -457,7 +505,7 @@ def diff(repo, old, new, kit_dirs=()):
             for p in sorted(set(la) | set(lb)):
                 if la.get(p) != lb.get(p):
                     out.append(f'    {"added" if p not in la else "removed" if p not in lb else "changed":<8} {p}')
-    out.append(', '.join(f'{count[k]} {k}' for k in ('unchanged', 'play only', 'build', 'new', 'gone') if k in count))
+    out.append(', '.join(f'{count[k]} {k}' for k in ('unchanged', 'delta only', 'play only', 'build', 'new', 'gone') if k in count))
     return out
 
 
@@ -624,6 +672,8 @@ def change(changed, old_game, new_game):
         return 'game', f'Builds version{names(gained)} too.'
     if set(changed) & set(SHADER_TABLES):
         return 'shaders', 'New shader list.'
+    if changed and set(changed) <= {DELTA}:
+        return 'shaders', DELTA_TEXT
     return 'fixed', 'Changes to how the game runs.' if not changed else 'Updated build files.'
 
 
