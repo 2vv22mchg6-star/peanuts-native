@@ -37,9 +37,19 @@ public final class ModShareActivity extends Activity {
 
     private volatile boolean stop;      // Cancel while the zip is copied
     private boolean moving;             // a dialog closes because the next step's shows: the page stays
+    private volatile File held;         // this page's own copy while it asks about it: goes with the page
+    private boolean installing;         // the copy is the install's now
+
+    // Android relaunches the page on changes it cannot opt out of (an app's assets changing while memory is short): the old page stops its copy and drops it,
+    // the new one starts over. An install already running goes on in the app, and its end shows as a toast.
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (b != null && b.getBoolean("installing")) {
+            dev.peanuts.ui.Toasts.makeText(getApplicationContext(), "The mod is still being added. It shows in the game's Mods & Cheats when it is done.", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         Intent i = getIntent();
         Uri u = Intent.ACTION_SEND.equals(i.getAction()) ? i.getParcelableExtra(Intent.EXTRA_STREAM) : i.getData();
         if (u == null) { end("Nothing added", "This share holds no file. Share a mod's zip with Peanuts Native."); return; }
@@ -57,12 +67,14 @@ public final class ModShareActivity extends Activity {
             return;
         }
         if (kind != ModShare.Kind.ZIP) { end("Not added", "This file is not a zip, so nothing was added. Share a mod's zip with Peanuts Native."); return; }
-        String local = ModImportUi.localPath(u);
+        String local = ModImportUi.localPath(this, u);
         File zip = local != null && new File(local).canRead() ? new File(local) : null;
         boolean own = zip == null;
         if (own) {
             zip = copy(u, size);
             if (zip == null) return;   // said why, or cancelled
+            held = zip;
+            if (stop) { zip.delete(); return; }   // the page went while the copy ended
         }
         Collection<String> names = names(zip);
         if (names == null) {
@@ -108,6 +120,8 @@ public final class ModShareActivity extends Activity {
 
     /** The install, as Install mod… does it, with how far it is */
     private void install(File zip, boolean own, String name, String[] g) {
+        held = null;
+        installing = true;
         LinearLayout box = column();
         TextView text = PUi.add(box, PUi.body(this, "Starting…"), 0);
         ProgressBar bar = PUi.add(box, PUi.progress(this), 14, PUi.fill());
@@ -167,6 +181,19 @@ public final class ModShareActivity extends Activity {
         }
         UI.post(() -> { if (d[0] != null && !gone()) d[0].dismiss(); });
         return out;
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("installing", installing);
+    }
+
+    @Override protected void onDestroy() {
+        stop = true;
+        File h = held;
+        held = null;
+        if (h != null) h.delete();
+        super.onDestroy();
     }
 
     // ---- small parts ----

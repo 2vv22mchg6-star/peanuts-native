@@ -47,6 +47,19 @@ class Wiring(unittest.TestCase):
         self.assertIn('String[] one = found.size() == 1 ? of(built, found.get(0)) : null;', a, 'Add is offered for a built game only')
         self.assertIn('importTitle = null; importText = null;', body, 'the section is free again at the end, however it ends')
 
+    def test_no_copy_left(self):
+        a = read(JAVA / 'dev/peanuts/mods/ModShareActivity.java')
+        d = a[a.index('protected void onDestroy()'):]
+        d = d[:d.index('\n    }\n')]
+        self.assertIn('stop = true;', d, 'a relaunched page stops its copy: one copy at a time, not one a relaunch')
+        self.assertIn('h.delete()', d, 'and drops the copy it holds')
+        self.assertIn('b.getBoolean("installing")', a, 'a relaunch during an install does not ask again')
+        self.assertIn('held = null;', a[a.index('private void install('):], 'the install owns the copy then')
+        u = read(JAVA / 'dev/peanuts/mods/ModImportUi.java')
+        lp = u[u.index('public static String localPath('):]
+        self.assertIn('MediaStore.MediaColumns.DATA', lp, 'a Downloads item is read where it lies, not copied')
+        self.assertIn('MediaStore.AUTHORITY.equals(doc.getAuthority())', lp[:lp.index('MediaColumns.DATA')], 'only MediaStore names a path: another app\'s provider could name any')
+
     def test_words(self):
         a = read(JAVA / 'dev/peanuts/mods/ModShareActivity.java')
         said = ' '.join(re.findall(r'"((?:[^"\\]|\\.)*)"', a))

@@ -108,7 +108,14 @@ public final class ModImportUi {
     }
 
     /** A picked document's path on this device's storage, or null (a cloud provider, an app's own provider): read in place, no copy */
-    public static String localPath(Uri doc) { return documentToPath(doc); }
+    public static String localPath(android.content.Context c, Uri doc) {
+        String p = documentToPath(doc);
+        if (p != null || !"content".equals(doc.getScheme()) || !android.provider.MediaStore.AUTHORITY.equals(doc.getAuthority())) return p;   // another app's provider could name any path, the app's own files too
+        // a media item (Downloads, Files: content://media/...) names its file in _data, which this app may read with its storage access: a 4 GB zip is not copied
+        try (android.database.Cursor q = c.getContentResolver().query(doc, new String[] {android.provider.MediaStore.MediaColumns.DATA}, null, null, null)) {
+            return q != null && q.moveToFirst() && !q.isNull(0) && q.getString(0).startsWith("/") ? q.getString(0) : null;
+        } catch (RuntimeException e) { return null; }   // a provider without _data
+    }
 
     private static void extractAndImport(Activity a, File zipFile, File deleteAfter, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
         String problem = sizeProblem(zipFile, modsRoot);
