@@ -30,7 +30,7 @@ import dev.peanuts.ui.PUi;
  * is for (ModShare.games: a mod the mod kit list knows by its files, else a game's title ID folder in the zip), else asks which of the built games, then installs
  * it as Install mod… does (ModsSection.installShared: the same import, kit question, build with mods and end). A RAR or a 7z, or a file that is not a zip, is
  * refused with what to do; nothing is added then. The file is read where it lies; one only another app can read is copied into the cache first
- * (mod_import_*.zip, which ModImportUi.sweepStaging takes away when the app stopped in the middle), and that copy goes when the install ends or is cancelled.
+ * (mod_share_*.zip, which ModImportUi.sweepStaging takes away a day later when the app stopped in the middle), and that copy goes when the install ends or is cancelled.
  */
 public final class ModShareActivity extends Activity {
     private static final Handler UI = new Handler(Looper.getMainLooper());
@@ -114,6 +114,7 @@ public final class ModShareActivity extends Activity {
         bar.setIndeterminate(true);
         bar.setMax(1000);
         AlertDialog wait = PUi.sheet(this, "Adding to " + g[1], box).setCancelable(false).create();
+        wait.show();   // before the install, which can end before it returns (a zip too large for the free space)
         String problem = dev.peanuts.settings.ModsSection.installShared(this, g[0], g[1], g[2], g[3], zip, own, name, (done, total, file) -> {
             text.setText(total > 0 ? PUi.joined((done * 100 / total) + " %", file) : file);
             bar.setIndeterminate(total <= 0);
@@ -127,13 +128,12 @@ public final class ModShareActivity extends Activity {
             r.setOnDismissListener(x -> { if (ok) dev.peanuts.settings.ModsSection.sharedShaders(this, g[0], g[1], g[2], g[3], this::finish); else finish(); });
             r.show();
         });
-        if (problem != null) { if (own) zip.delete(); end("Not added", problem); return; }
-        wait.show();
+        if (problem != null) { wait.dismiss(); if (own) zip.delete(); end("Not added", problem); }
     }
 
     /** A copy into the cache of a file only another app can read, with Cancel; null when it was not made (said why, or cancelled; its part is gone) */
     private File copy(Uri u, long size) {
-        File cache = getCacheDir(), out = new File(cache, "mod_import_" + System.nanoTime() + ".zip");
+        File cache = getCacheDir(), out = new File(cache, "mod_share_" + System.nanoTime() + ".zip");
         if (size > 0 && cache.getUsableSpace() < size + (256L << 20)) { end("Not added", "There is not enough free space to read this zip. Free up space, then share it again."); return null; }
         TextView[] text = new TextView[1];
         ProgressBar[] bar = new ProgressBar[1];

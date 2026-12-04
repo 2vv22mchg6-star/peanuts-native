@@ -244,7 +244,9 @@ public final class ModImportUi {
      * no import runs (dev.peanuts.settings.ModsSection: once per process, before its first import can start)
      */
     public static void sweepStaging(android.content.Context c) {
-        File[] left = c.getCacheDir().listFiles((d, n) -> n.startsWith("mod_stage_") || n.startsWith("mod_import_"));
+        long dayAgo = System.currentTimeMillis() - 24 * 3600_000L;
+        // a shared zip's copy may be in use by Add mod's question on another page: it goes when a day old
+        File[] left = c.getCacheDir().listFiles((d, n) -> n.startsWith("mod_stage_") || n.startsWith("mod_import_") || n.startsWith("mod_share_") && new File(d, n).lastModified() < dayAgo);
         if (left == null || left.length == 0) return;
         new Thread(() -> { for (File f : left) ModImporter.deleteTree(f); }, "peanuts-mod-sweep").start();
     }
