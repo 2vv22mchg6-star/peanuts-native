@@ -3130,7 +3130,7 @@ public final class Library {
                 .setNegativeButton("Cancel", null).show();
     }
 
-    private static final String KITS_PAGE = "https://github.com/igawa6/peanuts-native/releases/tag/kits";
+    private static final String KITS_PAGE = dev.peanuts.build.Kits.PAGE;
 
     /** The cover's question about a newer build kit (Kits.fix): rebuild now (the build keeps what did not change), or play the game as it is built */
     private void askKitFix(Row r) {

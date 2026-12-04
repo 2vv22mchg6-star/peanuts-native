@@ -93,7 +93,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('r("Build kits", "kit")', read(APP / 'src/main/java/dev/peanuts/ui/SettingsSections.java'))
         self.assertIn('dev.peanuts.build.KitsAhead', read(APP / 'src/main/AndroidManifest.xml'))
         k = read(BUILD / 'Kits.java')
-        self.assertIn('static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/kits/";', k, 'only the app\'s own releases')
+        self.assertIn('static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/" + tag(BuildConfig.VERSION_NAME) + "/";', k, "only the app's own releases, its line's")
         self.assertNotIn('import android.util', k, 'Kits runs on a plain JVM in this test')
 
     def test_no_dead_end_after_the_notification(self):
