@@ -1667,6 +1667,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 return Math.max(v, 0);
             }
             @Override public boolean heldForHeat() { return GameActivity.heldForHeat(); }   // PEANUTS
+            @Override public String frameGen() {   // PEANUTS: the stats page's frame generation pill and pop-up, the in-game panel's settings (Lsfg)
+                if (!BuildConfig.NX_LSFG || !Lsfg.privateCopy(act).isFile()) return null;
+                return !Lsfg.on(act) ? "FG off" : Lsfg.target(act) > 0 ? "FG " + Lsfg.target(act) : "FG " + Lsfg.multiplier(act) + "\u00D7";
+            }
+            @Override public float frameGenShown() { float[] r = new float[6]; return Native.fps(r) && r[3] == 1 ? r[1] : Float.NaN; }
+            @Override public Runnable frameGenRows(LinearLayout box) {
+                TextView st = Lsfg.rows(act, box, frameGenNow(), () -> Lsfg.push(act));
+                return st == null ? null : () -> st.setText(frameGenNow());
+            }
             @Override public String capNote() {
                 if (heldForHeat()) return Prefs.HEAT_TEXT;   // PEANUTS: the thermal cap holds the rate, whatever was picked
                 if (!Prefs.limited(titleId())) return null;
@@ -1680,6 +1689,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 return restart + (runs != null ? runs + " " : why != null ? why + " " : "") + high + "Switching to or from Game owned applies on the next start.";
             }
         };
+    }
+
+    /** PEANUTS: frame generation's "Now:" line, as SidePanel.refresh writes it */
+    private String frameGenNow() {
+        String st = Native.frameGenStatus();
+        int sp = st.indexOf(' ');
+        return dev.peanuts.smooth.DevView.frameGen(this, st, "Now: " + (sp > 0 ? st.substring(sp + 1) : st));
     }
 
     /**
