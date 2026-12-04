@@ -114,8 +114,9 @@ mkdir dm/games/<TITLE ID> && cp "$P"/*.tsv dm/games/<TITLE ID>/
 Then:
 
 - In `game.tsv`, set `name` (the game's name), `ipa`, the `build` row's display version (the `?` after `v<version>`) and `shader_note`. Replace the header comments with what the profile is. Leave the shader keys and the tables as the tools wrote them: their bytes are in the shader library's stamp.
-- Write the note, `dm/games/<TITLE ID>/README.md`: status, builds, shaders, memory, found on this game, open. Add its row to the games table in `dm/games/README.md`.
-- Check: `python dm/tools/tests/test_docs.py` (every profile has a note and a row) and `bash peanuts/scripts/check-profiles.sh`.
+- Write the note, `dm/games/<TITLE ID>/README.md`: Status, Tested on, Builds and Open, then shaders, memory and what was found on this game. Add its row to the games table in `dm/games/README.md`.
+- Write its smoke route, `dm/games/<TITLE ID>/smoke.tsv`, from your run in [step 7](#7-test-on-the-device): the save it starts from, the presses that reach play, and the frame the game has presented by a given second ([CONTRIBUTING.md, The smoke route](CONTRIBUTING.md#the-smoke-route)).
+- Check: `python dm/tools/tests/test_docs.py` (every profile has a note and a row) and `bash peanuts/scripts/check-profiles.sh`. Once the profile is committed, `python peanuts/scripts/pr_ready.py` checks every rule a new profile meets ([CONTRIBUTING.md, The profile rules](CONTRIBUTING.md#the-profile-rules)) and says how to fix what it finds.
 
 ## 5. Pack
 
@@ -160,7 +161,7 @@ In the test app:
 ## 8. The pull request
 
 - Revert the local `build.gradle` line. A pull request brings source only: no pack, APK, `.nup`, log with game data, or key.
-- Run the checks ([CONTRIBUTING.md](CONTRIBUTING.md#testing)): `dm/tools/tests/test_docs.py`, `test_android_games.py`, `test_android_gamefonts.py`, `test_android_gamelist.py`, `peanuts/tests/*.py`, `dm/peanuts/profile/gen_runtime_profile.py check-all`, `peanuts/scripts/check-profiles.sh`, then `peanuts/scripts/check-publish.sh origin/dev`.
+- Run the checks ([CONTRIBUTING.md](CONTRIBUTING.md#testing)): `peanuts/scripts/pr_ready.py` (nothing to fix), `dm/tools/tests/test_docs.py`, `test_android_games.py`, `test_android_gamefonts.py`, `test_android_gamelist.py`, `peanuts/tests/*.py`, `dm/peanuts/profile/gen_runtime_profile.py check-all`, `peanuts/scripts/check-profiles.sh`, then `peanuts/scripts/check-publish.sh origin/dev`.
 - The Supported games tables of `README.md` and `peanuts/docs/README.github.md` list the games of `peanuts/release-titles.txt`, the release's games. The maintainer adds a game to that list after our own device runs, never the pull request. They and the issue forms follow it on main by themselves (`.github/workflows/catalog.yml`), so never edit the tables by hand. If the profile's name is in capitals, give the game's row in `peanuts/games.tsv` the name players know.
 - Attached: the keys files of each driver's run (no `vk_prewarm.bin`). In the profile: `shader_files.tsv`, with the full and targeted split times and that their tables match. In the note's Status: the frame times and game speed per cap.
-- The description says what ran on which device and driver, the build ID from the log, the companion's state, and what was not tested (known issues).
+- Open it with the game form (add `?template=game.md` to the compare page's address). The description says what ran on which device and driver, the build ID from the log, the companion's state, and what was not tested (known issues).

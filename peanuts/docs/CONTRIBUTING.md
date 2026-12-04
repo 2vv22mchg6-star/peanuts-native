@@ -56,7 +56,7 @@ A new-game pull request adds one game's profile and nothing else. Read NEW-GAME.
 
 Before you open it
 - Base it on the `dev` branch, never on `main`. Rebase on it; do not merge it in.
-- One game per pull request. A host, renderer, rewriter, shader-tool or launcher change goes in its own pull request first. If your profile needs it, write "Depends on: #<n>" and keep the profile a draft until that one lands.
+- One game per pull request. Any engine change (a host, renderer, rewriter, shader-tool, launcher, tool or table change: every file that is not the game's own, docs or a test) goes in its own pull request first. If your profile needs it, write "Depends on: #<n>" and keep the profile a draft until that one lands.
 - Touch only `dm/games/<title ID>/` and the game's row in `dm/games/README.md`.
 - Switch 1 games only. A game that needs a network sign-in to reach play cannot be supported, since Peanuts is always offline.
 
@@ -90,6 +90,7 @@ Fast Prepare (targeted shader split)
 - A game whose shaders are all compiled at run time has no game file to target, so it needs no `shader_files.tsv`. Say so in the note, and give the run-time shader capture's count and, if its empty save waits on a screen, the `capture_keys` row it needs.
 
 Checks (paste the result lines)
+- `python3 peanuts/scripts/pr_ready.py`: nothing to fix ([The profile rules](#the-profile-rules)).
 - `python3 dm/tools/docs_patches.py`, and commit its output.
 - For a profile with `shader_files.tsv`: the full and targeted split times, and that their tables match.
 - `python3 -m unittest discover -s dm/tools/tests`: give the failure count at your head and at its merge-base. A pull request adds none.
@@ -99,6 +100,74 @@ Device evidence
 - To land as a profile: a named phone (model, chip, RAM, Android version), the driver and its exact version, a log attached (Settings > Share log), and what you played.
 - To be considered for the release list: an Adreno phone with 12 GB or more, and a run on a named Turnip build (not 27.0.0-R3). At least 10 minutes of play past the first scene, with its log. The median and slowest frame times and the game speed at each cap the profile offers (10 game seconds should take 10 s). The memory peak. A run on Qualcomm's own driver as well, with its log, counts as a bonus. Runs on Mali, Xclipse or PowerVR phones, or only in menus, do not count.
 - Say what you did not check.
+
+## The profile rules
+
+`python3 peanuts/scripts/pr_ready.py` checks each rule below and says how to fix what it finds. The Game rules check
+(`.github/workflows/game-lane.yml`) runs it on every pull request that touches a game. A new profile (no `game.tsv` at the merge-base)
+meets every rule; a changed profile meets the rules of what the change touches.
+
+| Rule | Held to |
+|---|---|
+| No engine change in the same pull request: every file that is not the game's own (`dm/games/<title ID>/`, `peanuts/kits/games/<title ID>.tsv`), not docs (`.md`) and not a test goes in its own pull request first. A new `shader_split.py` reader keyed on its own file magic may stay beside its profile, with a warning | every profile change |
+| `game.tsv`: keys a tool reads and no iOS-only one, a display version on every `build` row, a `recommend` row under a comment naming its note section or `docs/reference` page | a new profile; the rows a change adds |
+| `package` is the highest `build` | a new profile; a change to `game.tsv` |
+| `name`, `build`, `package` and `shader_note` rows | a new profile |
+| Frame-rate rows (`fps_limit`, `fps_target`, `fps_modes`, `fps_limit_present`, `fps_steps`, `fpslocker`) come with measured frame times in the note | a new profile; a change that adds one |
+| Tables as the tools wrote them: a `#` header line, never empty, LF line endings | every table a change touches |
+| `shader_files.tsv` (Fast Prepare above), unless every shader is captured at run time | a new profile |
+| A smoke route, `smoke.tsv` ([below](#the-smoke-route)) | a new profile; a changed route |
+| The note: Status, Tested on, Builds and Open, each saying what was run, and Status agreeing with Open | a new profile; a changed note (a missing section is a warning there) |
+| Its row in the games table of `dm/games/README.md` | a new profile |
+| A Switch 1 title ID, and no other game's files in the same pull request | a new profile |
+| A change to what a release game's build kit carries comes with the kit's next version ([below](#the-kit-notes-of-a-change)) | a change to a release game |
+| No `vk_prewarm.bin` or other binary | every change |
+
+### The smoke route
+
+`dm/games/<title ID>/smoke.tsv` is the game's boot smoke test, the route the regression harness runs ([docs/development.md](../../docs/development.md#the-regression-harness)).
+It is `key <TAB> value` lines under a `#` comment that says where the route goes:
+
+```
+# Fresh save through the title and the file select into the first course.
+save	new
+keys	f600:A,f900:A
+secs	90
+reach	2400@60
+window	45	15
+shots	50,58
+```
+
+`save` is where the run starts (`new` for an empty save). `keys` are the presses from the start, as `DM_KEYS` steps
+([Scripted input](../../docs/agents/05-debugging.md#scripted-input-and-thread-scheduling)): `f<frame>:<button>` counts presented frames.
+`reach <frame>@<seconds>` is the frame the game must have presented by that second: the log's `[nvn] frame <n>` lines name every 300th
+frame, with their time. `secs` is the run's length, `window` the start and length of the measured frame times, `shots` the seconds of the
+screenshots; `quick`, `hang`, `prebuild` and `capture` are optional. `pr_ready.py` refuses a route the harness cannot read, and one
+without `save` or `reach`.
+
+### The kit notes of a change
+
+A release game's build kit carries every file of `dm/games/<title ID>/` but its note (`README.md`), code (`.py`), `mod_ports/` and the
+prewarm binaries (`kits.py kit_files`, from `build.gradle`'s rule). A
+pull request that changes one of them adds the kit's next version on top of `peanuts/kits/games/<title ID>.tsv`
+([BUILD-KITS.md, The versions](BUILD-KITS.md#the-versions)): commit the change, run `python3 peanuts/scripts/kits.py next --only <title ID>`,
+put its sentence in words for players, and name who made it (GitHub logins) and the pull request's number once it is open. One pull
+request is one version, with no digest: `kits.py stamp` writes that when the kit is published. A new game gets its first version when it
+joins the release.
+
+## The game lane
+
+A pull request that changes one game's files and nothing else (its folder, its kit notes, its row in the games table, and the patches index
+`docs_patches.py` writes) is in the game lane, `peanuts/scripts/game_lane.py`:
+
+- It gets the label `game-lane`, and a comment asks the GitHub accounts named in the game's kit notes to review it. Open it with the game form:
+  add `?template=game.md` to the compare page's address. It asks for what no script checks, as what was run: device, OS, drivers, the build
+  ID from the log, what was played, frame times and memory.
+- The Game rules check runs [the profile rules](#the-profile-rules), then for the game `check-profiles.sh`, `kits.py equivalence` and the docs test.
+- Once a day the maintainer runs `python3 peanuts/scripts/game_lane.py batch`. It lists the open game-lane pull requests, which are green
+  (checks passed, no conflict, not a draft, no change requested) and what the others wait for, and prints the commands that land the
+  green ones one after another and publish their kits as kit fixes (`release-kits.sh --only`, [Build kits](#build-kits)). It merges nothing.
+  A change to a `patches.py` lands the same way and reaches players with the next app release, since no kit carries code.
 
 ## Adding a supported game
 
@@ -350,4 +419,5 @@ applies to every change however it was produced. See `peanuts/docs/AGENTS.md` fo
 ## How changes get in
 
 CI runs on every pull request (`.github/workflows/peanuts.yml`): the Peanuts tests, the catalog and issue-form checks,
-the profile checks, the docs checks and the publishing rules, reporting what your change makes fail. Still run the checks yourself and say in the PR description what ran, on what device and driver, and what was not checked.
+the profile checks, the docs checks and the publishing rules, reporting what your change makes fail. A pull request that touches a game also gets
+the Game rules check (`.github/workflows/game-lane.yml`, [The game lane](#the-game-lane)). Still run the checks yourself and say in the PR description what ran, on what device and driver, and what was not checked.

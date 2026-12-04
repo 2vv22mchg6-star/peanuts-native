@@ -21,6 +21,9 @@ upstream edit rows are needed for new changes. Leave the `PEANUTS` comments alre
 - A fix that's true for every title belongs in the core (`dm/peanuts/`, or the shared host code). A fix true only
   for one title's own code goes in that title's profile (`dm/games/<title ID>/patches.py`, gated by build ID), never
   as a per-title branch in shared code.
+- A profile change and an engine change never share a pull request: the engine change lands first, off by default or
+  behind a switch, and the profile that takes it stacks on it. `peanuts/scripts/pr_ready.py` runs the profile rules
+  (`peanuts/docs/CONTRIBUTING.md`, "The profile rules"), the kit notes of a change among them.
 - **The shader chain is one chain.** `dm/gfx/tools/dmsh_*.py` and `dm/gfx/tools/vk_android_*.py` are not
   independent of each other (`DMSH_VK_CHAIN` covers `DMSH_CHAIN`). Never touch any file in either without the full
   regenerate-and-byte-compare procedure in `peanuts/docs/CONTRIBUTING.md` ("The shader chain is one thing, not two"), and never add a `vk_android_same.tsv`
