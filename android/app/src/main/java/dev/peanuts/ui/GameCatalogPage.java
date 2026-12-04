@@ -66,6 +66,8 @@ public final class GameCatalogPage extends Activity {
     private String state;                // Home's state of the game, null when it is not in the library
     private String primaryWord = "";
     private Runnable primary;
+    private Button primaryButton;
+    private boolean aPressed;   // A went down here with nothing in focus: its release presses the button (the release of the A that opened the page does not)
     private final List<Section> sections = new ArrayList<>();
 
     /** A section: its label, its rows ({title, line}) for the second screen too, and the card that shows them */
@@ -100,7 +102,7 @@ public final class GameCatalogPage extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        if (game != null) explain(null);
+        if (game != null) explain(null, primaryWord);
     }
 
     @Override protected void onStop() {
@@ -111,11 +113,17 @@ public final class GameCatalogPage extends Activity {
     @Override public boolean onKeyUp(int code, KeyEvent e) {
         if (code == KeyEvent.KEYCODE_BUTTON_B) { finish(); return true; }
         if (code == KeyEvent.KEYCODE_BUTTON_X) { copyId(); return true; }
+        if (code == KeyEvent.KEYCODE_BUTTON_A && aPressed) { aPressed = false; if (primaryButton != null) primaryButton.performClick(); return true; }
         return super.onKeyUp(code, e);
     }
 
+    /**
+     * X acts when it comes up. A with nothing in focus is the button the second screen names for it: the page opens in touch mode with no focus (AYN Thor),
+     * where A's fallback (the D-pad's centre) only left touch mode and the first A was lost
+     */
     @Override public boolean onKeyDown(int code, KeyEvent e) {
-        return code == KeyEvent.KEYCODE_BUTTON_X || super.onKeyDown(code, e);   // X acts when it comes up
+        if (code == KeyEvent.KEYCODE_BUTTON_A && getCurrentFocus() == null) { if (e.getRepeatCount() == 0) aPressed = true; return true; }
+        return code == KeyEvent.KEYCODE_BUTTON_X || super.onKeyDown(code, e);
     }
 
     private void copyId() {
@@ -263,7 +271,8 @@ public final class GameCatalogPage extends Activity {
         };
         Button b = PUi.button(this, primaryWord, PUi.Kind.PRIMARY, Feel.heavy(v -> primary.run()));
         b.setGravity(Gravity.CENTER);
-        b.setOnFocusChangeListener((v, has) -> { if (has) explain(null); });
+        b.setOnFocusChangeListener((v, has) -> { if (has) explain(null, primaryWord); });
+        primaryButton = b;
         return b;
     }
 
@@ -313,9 +322,8 @@ public final class GameCatalogPage extends Activity {
         } else {
             s.row("The base game", base);
             String newest = ups.get(ups.size() - 1);
-            String line = "Title ID " + game.updateId() + "." + (ups.size() > 1 ? " " + newest + " is the newest." : "");
-            if (game.baseAlone()) line += " Without it, the base game builds too.";
-            s.row("Update " + GameCatalog.or(ups), line);
+            String more = (ups.size() > 1 ? " " + newest + " is the newest." : "") + (game.baseAlone() ? " Without it, the base game builds too." : "");
+            s.row("Update " + GameCatalog.or(ups), "Title ID " + game.updateId() + (more.isEmpty() ? "" : "." + more));   // a title ID alone ends as the base game's does
         }
         s.row("DLC", "Optional. DLC you own goes with the game into the build.");
         if (state != null) s.row("Your files", yours(state));
@@ -388,7 +396,7 @@ public final class GameCatalogPage extends Activity {
 
     private void focusable(View c, Section s) {
         c.setFocusable(true);
-        c.setOnFocusChangeListener((v, has) -> { if (has) explain(s); });
+        c.setOnFocusChangeListener((v, has) -> { if (has) explain(s, null); });
     }
 
     /** Known issues: the build kit's known rows (none: that none is listed), and the players' reports on GitHub, found by the title ID */
@@ -403,7 +411,7 @@ public final class GameCatalogPage extends Activity {
         reports.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, Icons.get(this, "external", Icons.Ink.NORMAL), null);
         reports.setCompoundDrawablePadding(PUi.dp(this, 6));
         reports.setContentDescription("Reports on GitHub, opens the browser");
-        reports.setOnFocusChangeListener((v, has) -> { if (has) explain(s); });
+        reports.setOnFocusChangeListener((v, has) -> { if (has) explain(s, "Reports on GitHub"); });
         PUi.add(column, reports, 4, PUi.wrap());
         sections.add(s);
     }
@@ -435,7 +443,7 @@ public final class GameCatalogPage extends Activity {
                 for (int i = 0; i < older.getChildCount(); i++) focusable(older.getChildAt(i), s);
                 if (older.getChildCount() > 0) older.getChildAt(0).requestFocus();   // a controller goes on reading where the button was
             }));
-            more.setOnFocusChangeListener((v, has) -> { if (has) explain(s); });
+            more.setOnFocusChangeListener((v, has) -> { if (has) explain(s, more.getText().toString()); });
             PUi.add(column, more, 4, PUi.wrap());
             older.setVisibility(View.GONE);
             column.addView(older, PUi.fill());
@@ -447,8 +455,8 @@ public final class GameCatalogPage extends Activity {
 
     // ---- The second screen
 
-    /** What the focus is on: a section, or (null) What you need with what the two title IDs mean */
-    private void explain(Section s) {
+    /** What the focus is on: a section, or (null) What you need with what the two title IDs mean; press: what A does there, null when nothing */
+    private void explain(Section s, String press) {
         BottomScreen.Explain e = new BottomScreen.Explain();
         Section need = sections.isEmpty() ? null : sections.get(0);
         if (s == null) {
@@ -463,10 +471,16 @@ public final class GameCatalogPage extends Activity {
             e.title = s.label;
             e.rows = s.rows;
             e.key = s.label;
+            if (s.label.equals("Known issues")) {   // whole sentences: a row's title on the second screen is one line
+                StringBuilder t = new StringBuilder();
+                for (CharSequence[] r : s.rows) t.append(t.length() == 0 ? "" : "\n").append(r[0]).append(r[1] == null || r[1].length() == 0 ? "" : "\n" + r[1]);
+                e.text = t.toString();
+                e.rows = new ArrayList<>();
+            }
         }
         e.place = game.name;
         List<String[]> keys = new ArrayList<>();
-        if (s == null) keys.add(new String[] {"A", primaryWord});   // a section's card has nothing to press
+        if (press != null) keys.add(new String[] {"A", press});   // a section's card has nothing to press
         keys.add(new String[] {"X", "Copy title ID"});
         keys.add(new String[] {"B", "Back"});
         e.keys = keys;

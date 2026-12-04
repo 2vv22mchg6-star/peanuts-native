@@ -328,7 +328,7 @@ final class AboutPage {
         t.setPadding(PUi.dp(a, 14), 0, PUi.dp(a, 14), 0);
         t.setClickable(true);
         t.setFocusable(true);
-        t.setContentDescription(label + ", " + count + " games");
+        t.setContentDescription(label + ", " + count + (count == 1 ? " game" : " games"));   // a search finds one game often
         return t;
     }
 
