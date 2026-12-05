@@ -1477,7 +1477,7 @@ def cmd_impact(a):
     L += ['', '### Why', ''] + [f'- `{p}` ← {w}' for p, w in r['patterns']] + [f'- `{k}:{n}` ← {w}' for k, n, w in r['names'][:30]] + (['- … more entry points'] if len(r['names']) > 30 else [])
     if r['unmapped']: L += ['', 'Changed files no rule maps (add them to dm/tools/impact_map.tsv): ' + ', '.join(f'`{f}`' for f in r['unmapped'])]
     # PEANUTS: the translator entries of the games peanuts/scripts/vk_impact.py measured (--vk-work), or how to measure them, for a change that can change a library
-    sys.path.insert(0, str(REPO / 'peanuts/scripts')); import vk_impact
+    vk_impact = load_module('vk_impact', REPO / 'peanuts/scripts/vk_impact.py')
     try: vk = vk_impact.impact_lines(a.vk_work, rng.split('..')[0], rng.split('..')[1] or 'HEAD', list(r['changed']), REPO)
     except RuntimeError as e: raise HarnessError(f'impact: {e}') from None
     if vk: L += ['', '### Translator entries', '', *(f'- {l.strip()}' for l in vk)]
