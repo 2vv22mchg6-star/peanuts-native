@@ -205,6 +205,30 @@ class RtPool(unittest.TestCase):   # rt_pool (loader.c rt_pool_apply, rt_pool.h)
         self.assertIn(': rt_pool: one row per build and module', out)
 
 
+class Baseline(unittest.TestCase):
+    """baseline: one epoch, a whole number from 0, and 0 only while the runtime profile carries none; a profile at 0 generates its header unchanged"""
+
+    def text(self, rows):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ID).mkdir()
+            (Path(d, ID) / 'game.tsv').write_text(TSV + rows)
+            r = subprocess.run([sys.executable, str(GAME), 'header', ID, str(Path(d, ID) / 'game.h')], env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return (Path(d, ID) / 'game.h').read_text().split('\n', 1)[1]   # without the line naming the temporary folder
+
+    def test_rows(self):
+        plain = self.text('')
+        self.assertNotIn('BASELINE', plain)
+        self.assertEqual(self.text('baseline\t0\n'), plain)
+        rc, out = header('baseline\t1\n')
+        self.assertNotEqual(rc, 0)
+        self.assertIn(': baseline 1: the runtime profile (profile.bin, dm/peanuts/profile/gen_runtime_profile.py) does not carry a baseline yet', out)
+        for rows in ('baseline\t-1\n', 'baseline\t07\n', 'baseline\t1.5\n', 'baseline\t1000000\n', 'baseline\n', 'baseline\t1\t2\n', 'baseline\t1\nbaseline\t2\n'):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn(': baseline takes one row with one epoch', out, rows)
+
+
 class LowRam(unittest.TestCase):
     def macros(self, rows, tsv=TSV):
         with tempfile.TemporaryDirectory() as d:
