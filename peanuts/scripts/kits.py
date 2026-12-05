@@ -994,9 +994,6 @@ def published(new, old, history=None, repo=REPO):
 
 # ----- baselines: the gate epoch each game's kit was checked at (BUILD-KITS.md, "Baselines")
 
-sys.path.insert(0, str(REPO / 'dm/tools'))
-import env_switches  # noqa: E402  the gates' table and the window F to E (docs/development.md "Gates")
-
 EPOCH = re.compile('0|[1-9][0-9]{0,5}')   # a baseline, as game.py takes it
 
 
@@ -1022,6 +1019,8 @@ def has_baselines(app):
 def check_baselines(repo, d, app, rows):
     """What is wrong with the kits' baselines: one outside the release's window F to E (each kit's game.tsv's, every version), and from 0.2.0 on a manifest row
     without one or with another than its kit's"""
+    sys.path.insert(0, str(REPO / 'dm/tools'))   # here, not at the top: the subcommands that check no window run without dm/tools
+    import env_switches  # the gates' table and the window F to E (docs/development.md "Gates")
     (floor, top), out = env_switches.window(repo), []
     for g, row in rows.items():
         b = row.get('baseline')

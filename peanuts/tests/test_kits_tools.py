@@ -20,6 +20,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'peanuts/scripts'))
 import kits  # noqa: E402
+sys.path.insert(0, str(REPO / 'dm/tools'))
+import env_switches  # noqa: E402
 
 A, B, C = '0100000000000A00', '0100000000000B00', '0100000000000C00'
 V = '0.1.10'
@@ -66,13 +68,16 @@ def in_kit(g, files):
 
 
 class Tree:
-    """A small tree: android/app/build.gradle (this repository's: its real rules), gradle.properties' nxGames, the profiles, and build/nxkits"""
+    """A small tree: android/app/build.gradle (this repository's: its real rules), dm/tools/env_switches.py (the gates' window verify reads), gradle.properties'
+    nxGames, the profiles, and build/nxkits"""
 
     def __init__(self, root, games=(A, B), version=V):
         self.root, self.version, self.rows, self.files = Path(root), version, {}, {}
         app = self.root / 'android/app'
         app.mkdir(parents=True)
         shutil.copy(REPO / 'android/app/build.gradle', app / 'build.gradle')
+        (self.root / 'dm/tools').mkdir(parents=True)
+        shutil.copy(REPO / 'dm/tools/env_switches.py', self.root / 'dm/tools/env_switches.py')
         (app / 'gradle.properties').write_text('nxGames=' + ','.join(games) + '\n')
         (self.root / 'peanuts').mkdir()
         (self.root / 'peanuts/VERSION').write_text(version + '\n')
@@ -184,13 +189,13 @@ class Verify(unittest.TestCase):
     def test_baseline_window(self):
         self.assertEqual(self.problems(), [], 'no gates: every kit is at 0 and in the window')
         (self.t.root / 'docs').mkdir()
-        (self.t.root / 'docs/env_switches.tsv').write_text(kits.env_switches.HEAD + 'DM_VK_A\tswitch\tA.\t2\t1\t2027-01-04\nDM_VK_B\tswitch\tB.\n', encoding='utf-8')
+        (self.t.root / 'docs/env_switches.tsv').write_text(env_switches.HEAD + 'DM_VK_A\tswitch\tA.\t2\t1\t2027-01-04\nDM_VK_B\tswitch\tB.\n', encoding='utf-8')
         self.with_baseline(A, 2)
         self.assertEqual(self.problems(), [])
         self.with_baseline(A, 3)
         self.assertEqual(self.problems(), [f"{A}: baseline 3 is above this release's newest epoch 2 (docs/env_switches.tsv): the kit needs a newer app"])
-        (self.t.root / kits.env_switches.RETIRED).write_text('name\tepoch\nDM_VK_OLD\t3\n', encoding='utf-8')
-        self.assertEqual(self.problems(), [f"{B}: baseline 0 is below this release's floor 3 ({kits.env_switches.RETIRED}): the old defaults it keeps are gone, "
+        (self.t.root / env_switches.RETIRED).write_text('name\tepoch\nDM_VK_OLD\t3\n', encoding='utf-8')
+        self.assertEqual(self.problems(), [f"{B}: baseline 0 is below this release's floor 3 ({env_switches.RETIRED}): the old defaults it keeps are gone, "
                                            'raise its baseline in a new version'])
         self.with_baseline(A, 7)
         self.assertIn(f"{A}: its kit's game.tsv: baseline '07' is not an epoch, a whole number from 0", kits.check_baselines(self.t.root, self.t.d, V, {
@@ -1145,9 +1150,9 @@ class ReleaseDryRun(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name) / 'repo'
         self.t = Tree(root)
-        for f in ('peanuts/scripts/kits.py', 'peanuts/scripts/release-kits.sh', 'dm/tools/env_switches.py'):   # env_switches.py: the gates kits.py checks baselines against
-            (root / f).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(REPO / f, root / f)
+        for f in ('kits.py', 'release-kits.sh'):
+            (root / 'peanuts/scripts').mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / 'peanuts/scripts' / f, root / 'peanuts/scripts' / f)
         (root / '.gitignore').write_text('android/app/build/\n')
         self.m = self.t.build()
         self.git('init', '-q')
