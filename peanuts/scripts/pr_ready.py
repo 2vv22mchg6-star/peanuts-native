@@ -7,6 +7,7 @@ before a reviewer has to send the PR back for them. Run it from a checkout of th
 The base is the remote's dev (upstream/dev, else origin/dev, else dev); --base picks another, such as the head of the PR this one stacks on.
 --body <file> (or - for stdin) checks a stacked PR's description for "Depends on: #<n>".
 --impact prints only the non-blocking impact analysis for shared-code changes (always exits 0 unless git fails).
+--vk-work <dir> adds to it, for a change that can change a shader library, the translator entries of the games peanuts/scripts/vk_impact.py measured into <dir>.
 
 Must fix (exit 1):
   base        behind <base> and conflicting with it (behind without a conflict is a warning), carrying another branch's unmerged commits (a PR head)
@@ -28,11 +29,12 @@ a runtime change without a docs entry, a shader_split.py change beside a profile
 (GitHub's web-flow committer, GitHub <noreply@github.com>, is fine). Then a list of what no script can check (device runs, drivers, gameplay), to say in
 the PR.
 
-Usage:  pr_ready.py [--base <ref>] [--body <file>] [--impact] [<head>]
+Usage:  pr_ready.py [--base <ref>] [--body <file>] [--impact] [--vk-work <dir>] [<head>]
 Exit 0 when nothing must be fixed, 1 when something must, 2 on a usage or git error.
 """
 import argparse
 import re
+import os
 import shutil
 import subprocess
 import sys
@@ -444,8 +446,9 @@ def load_profiles(rev):
     return [(tid, gname, keys, text_l, is_rel) for tid, gname, keys, text_l, is_rel, _ in out]
 
 
-def impact_analysis(base, head):
-    """Non-blocking impact summary for shared-code changes, suggesting 1 game to regression-check before opening."""
+def impact_analysis(base, head, vk_work=None):
+    """Non-blocking impact summary for shared-code changes, suggesting 1 game to regression-check before opening, and the translator entries of the games
+    vk_impact.py measured (vk_work) or how to measure them"""
     status = dict(reversed(l.split('\t', 1)) for l in git('diff', '--no-renames', '--name-status', f'{base}...{head}').splitlines())
     paths = [p for p, st in status.items() if st != 'D']
     shared = sorted(p for p in paths if EVERY_GAME.match(p) and not TESTS.search(p))
@@ -477,7 +480,9 @@ def impact_analysis(base, head):
         lines.append('suggested regression check (1 game): pick 1 unaffected release game that exercises the changed path')
     lines.append('follow your changes through that game (or another affected release game you have on hand) and post the regression findings in the PR'
                  ' (code path exercised, what you ran, and whether anything changed)')
-    return lines
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import vk_impact
+    return lines + vk_impact.impact_lines(vk_work, base, head, shared)
 
 
 def report(base, head, mb, nfiles, fix, warn, impact):
@@ -498,6 +503,7 @@ def main(argv):
     ap.add_argument('--base', help='the branch the PR targets (default: upstream/dev, else origin/dev, else dev)')
     ap.add_argument('--body', help='PR description file (or - for stdin), checked for "Depends on: #<n>" when the branch is stacked')
     ap.add_argument('--impact', action='store_true', help='run only the non-blocking impact analysis for shared-code changes (always exits 0)')
+    ap.add_argument('--vk-work', help='the --work folder of peanuts/scripts/vk_impact.py: its translator entries go into the impact analysis')
     ap.add_argument('head', nargs='?', default='HEAD')
     try: args = ap.parse_args(argv[1:])
     except SystemExit as e: return 2 if e.code else 0
@@ -506,7 +512,7 @@ def main(argv):
     try:
         base = args.base or default_base()
         if args.impact:
-            impact = impact_analysis(base, head)
+            impact = impact_analysis(base, head, args.vk_work)
             if impact:
                 print('impact analysis (non-blocking):')
                 for l in impact: print('  ' + l)
@@ -524,7 +530,7 @@ def main(argv):
         f2, warn, nfiles = diff_findings(base, head)
         w3 = author_findings(base, head)
         f4, w4 = script_findings(base, head, mb)
-        impact = impact_analysis(base, head)
+        impact = impact_analysis(base, head, args.vk_work)
         fix += f2 + f4; warn = w1 + warn + w3 + w4
     except RuntimeError as e:
         print(f'pr_ready: {e}', file=sys.stderr); return 2
