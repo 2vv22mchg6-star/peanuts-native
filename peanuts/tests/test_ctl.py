@@ -658,6 +658,7 @@ class CtlTest(unittest.TestCase):
         """save, picked, app.users and pc_requests go into status.json (Status runs only on Android: read from its source), and CONTROL.md names them"""
         st = (CTL / 'Status.java').read_text(encoding='utf-8')
         self.assertIn('m.put("pc_requests", PcWatch.requestList(c));', st)
+        self.assertIn('f.setReadable(true, false);', st)   # adb's cat reads it in a ctl/ folder adb made itself
         app = st[st.index('private static Map<String, Object> app(Context c)'):]; app = app[:app.index('\n    }')]
         for part in ('dev.peanuts.users.UsersPort.list(c)', 'one.put("id", u.uid);', 'one.put("name", u.name);', 'm.put("users", users);'):
             self.assertIn(part, app)

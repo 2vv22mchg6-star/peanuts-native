@@ -312,7 +312,8 @@ Ready can be `build` here.
 A program on a computer that drives the app over adb (a builder that copies games to the device) can tell the player what it
 does for this device, and offer games it can bring. It writes the whole file to `ctl/pc.json.tmp` and renames it to
 `ctl/pc.json`. Only the app itself and adb can write in `Android/data/<package>/` (Android 11 and later), so the file has the
-same gate as the commands.
+same gate as the commands. Make the file readable for everyone (`chmod 644`) before the rename: adb's shell can create it
+readable for itself only, and the app then logs it as not read (seen on an AYN Thor, Android 13).
 
 ```json
 {

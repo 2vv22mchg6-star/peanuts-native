@@ -88,6 +88,7 @@ final class Status {
             f.getParentFile().mkdirs();
             try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(text.getBytes(StandardCharsets.UTF_8)); o.getFD().sync(); }
             if (!tmp.renameTo(f)) throw new IOException("rename to " + f.getName());
+            f.setReadable(true, false);   // adb reads it: in a ctl/ folder adb made (no setgid), the file would be the app's own group only
         } catch (IOException e) {
             android.util.Log.w(Ctl.TAG, "status not written: " + e);
             tmp.delete();
