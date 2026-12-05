@@ -60,6 +60,25 @@ class Wiring(unittest.TestCase):
         self.assertIn('MediaStore.MediaColumns.DATA', lp, 'a Downloads item is read where it lies, not copied')
         self.assertIn('MediaStore.AUTHORITY.equals(doc.getAuthority())', lp[:lp.index('MediaColumns.DATA')], 'only MediaStore names a path: another app\'s provider could name any')
 
+    def test_import_held(self):
+        """A 4 GB mod is minutes of writes: a foreground service holds the process for each of the import's long jobs, and lets go however the job ends"""
+        m = read(APP / 'src/ondevice/AndroidManifest.xml')
+        self.assertRegex(m, r'<service android:name="dev\.peanuts\.mods\.ModImportHold" android:exported="false" android:foregroundServiceType="dataSync" />')
+        h = read(JAVA / 'dev/peanuts/mods/ModImportHold.java')
+        self.assertIn('FOREGROUND_SERVICE_TYPE_DATA_SYNC', h)
+        self.assertIn('if (holds == 0) { up = false; stopSelf(); }', h, 'a release before onStartCommand stops it there, not before startForeground')
+        self.assertIn('public void onTimeout(int startId, int fgsType)', h, "Android 15+'s daily limit ends the hold in time")
+        u = read(JAVA / 'dev/peanuts/mods/ModImportUi.java')
+        for start, end in (('public static void importFolder(', '"peanuts-mod-import"'), ('public static void importZip(', '"peanuts-mod-copy"'),
+                           ('private static void extractAndImport(', '"peanuts-mod-extract"')):
+            body = u[u.index(start):]
+            body = body[:body.index(end)]
+            self.assertEqual(body.count('ModImportHold.hold(a);'), 1, start)
+            self.assertLess(body.index('ModImportHold.hold(a);'), body.index('new Thread('), start + ': held on the main thread, before the work starts')
+            fin = body[body.rindex('finally'):]
+            self.assertIn('UI.post(() -> ModImportHold.release(a));', fin, start + ': let go in a finally, on the main thread')
+            self.assertNotIn('return;', body[body.index('new Thread('):body.index('try')], start + ': no way out of the thread before its try')
+
     def test_words(self):
         a = read(JAVA / 'dev/peanuts/mods/ModShareActivity.java')
         said = ' '.join(re.findall(r'"((?:[^"\\]|\\.)*)"', a))
