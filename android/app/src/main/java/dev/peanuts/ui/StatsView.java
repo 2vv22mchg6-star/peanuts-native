@@ -111,6 +111,7 @@ public final class StatsView extends FrameLayout {
     private static final int CAP = 0, MODE = 1, FG = 2;   // openControl's pop-ups
     private boolean bento;            // Simple's cards (build): its tiles name their reading in their own header, so the labels under the numbers change
     private ImageView paceIcon;
+    private ImageView pauseBtn;   // beside the gear while a game runs: pauses or continues it (GameControls.paused)
     // the tiles' icons by item (tileView, bentoTile): the battery's and the SoC's take their meter's state colour (iconTint); green, orange and red are states only,
     // so the GPU is teal, not the overlay's green
     private final Map<String, ImageView> tileIcons = new HashMap<>();       // the bento's ON PACE gauge, in the pace's colour
@@ -237,6 +238,15 @@ public final class StatsView extends FrameLayout {
         android.graphics.drawable.Drawable gs = Look.icon(c, "settings", Look.Ink.MENU);   // the top screen menu's solid icon (pis_settings), else the gear in its grey
         if (gs != null) gear.setImageDrawable(gs); else gear.setColorFilter(text);
         gear.setAlpha(0.8f);
+        pauseBtn = PUi.iconButton(c, R.drawable.ic_play, "Pause the game", PUi.Kind.QUIET, v -> {
+            GameControls.Host h = GameControls.host();
+            if (h == null || h.paused() < 0) return;
+            Haptics.play(v, Haptics.Word.TICK);
+            h.paused(h.paused() == 0);
+            pauseIcon();
+        });
+        pauseBtn.setAlpha(0.8f);
+        pauseIcon();
 
         // the frame rate and its target; ON PACE beside it (on the right, or next to it in Simple)
         LinearLayout big = PUi.row(c);
@@ -413,7 +423,10 @@ public final class StatsView extends FrameLayout {
             LinearLayout.LayoutParams il = PUi.weight();
             il.leftMargin = PUi.dp(c, 12);
             gameCard.addView(info, il);
-            gameCard.addView(gear, new LinearLayout.LayoutParams(PUi.dp(c, 36), PUi.dp(c, 36)));
+            gameCard.addView(pauseBtn, new LinearLayout.LayoutParams(PUi.dp(c, 36), PUi.dp(c, 36)));
+            LinearLayout.LayoutParams gearL = new LinearLayout.LayoutParams(PUi.dp(c, 36), PUi.dp(c, 36));
+            gearL.leftMargin = PUi.dp(c, 4);
+            gameCard.addView(gear, gearL);
             View withGear = gameCard;
             // the tiles: 2 x 2 cards beside the frame rate's (each tile's own background made a card's)
             LinearLayout tileCol = column(c), row = null;
@@ -450,6 +463,10 @@ public final class StatsView extends FrameLayout {
             top.addView(info, PUi.weight());
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(PUi.dp(c, 36), PUi.dp(c, 36));
             gl.gravity = Gravity.TOP;
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(PUi.dp(c, 36), PUi.dp(c, 36));
+            pl.gravity = Gravity.TOP;
+            pl.rightMargin = PUi.dp(c, 4);
+            top.addView(pauseBtn, pl);
             top.addView(gear, gl);
             card.addView(top);
             if (simple) {   // a phone held upright: one card, stacked
@@ -636,7 +653,7 @@ public final class StatsView extends FrameLayout {
                 frameStats();
                 if (frugal && stage == 0 && graph.isAttachedToWindow()) graph.step(System.nanoTime());   // the graph, frugal: with the numbers
                 if (ticks % 8 == 0) slowStats();   // every 2 s (first: chips() reads the thermal level it leaves)
-                if (ticks % 4 == 0) { chips(); live.setAlpha(live.getAlpha() > 0.6f ? 0.35f : 1f); }   // once a second
+                if (ticks % 4 == 0) { chips(); pauseIcon(); live.setAlpha(live.getAlpha() > 0.6f ? 0.35f : 1f); }   // once a second
             } else if (ticks % 4 == 0) ember.setAlpha(ember.getAlpha() > 0.6f ? 0.3f : 1f);
             burnIn();
             ticks++;
@@ -689,6 +706,18 @@ public final class StatsView extends FrameLayout {
             for (int i = n - shownBars; i < n; i++) span += frames[i];
             graphNote.setText(shownBars == 0 ? "Waiting for frames" : "Live");
         }
+    }
+
+    /** The pause button: shown while a game that can pause runs, its icon what a tap does (pause, or continue a game paused here or on the top screen) */
+    private void pauseIcon() {
+        GameControls.Host h = GameControls.host();
+        int p = h == null ? -1 : h.paused();
+        pauseBtn.setVisibility(p < 0 ? View.GONE : View.VISIBLE);
+        if (p < 0 || Integer.valueOf(p).equals(pauseBtn.getTag())) return;
+        pauseBtn.setTag(p);
+        android.graphics.drawable.Drawable d = Look.icon(getContext(), p == 1 ? "play" : "pause", Look.Ink.MENU);
+        if (d != null) pauseBtn.setImageDrawable(d);
+        pauseBtn.setContentDescription(p == 1 ? "Continue the game" : "Pause the game");
     }
 
     /** The GPU, the CPU, the console mode and the state pill, once a second */

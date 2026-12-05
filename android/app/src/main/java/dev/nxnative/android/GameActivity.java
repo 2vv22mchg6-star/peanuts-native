@@ -1676,6 +1676,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 TextView st = Lsfg.rows(act, box, frameGenNow(), () -> Lsfg.push(act));
                 return st == null ? null : () -> st.setText(frameGenNow());
             }
+            @Override public int paused() { return started ? (paused ? 1 : 0) : -1; }   // PEANUTS: the stats page's pause button
+            @Override public void paused(boolean p) { if (p) pause(); else unpause(); }
             @Override public String capNote() {
                 if (heldForHeat()) return Prefs.HEAT_TEXT;   // PEANUTS: the thermal cap holds the rate, whatever was picked
                 if (!Prefs.limited(titleId())) return null;
