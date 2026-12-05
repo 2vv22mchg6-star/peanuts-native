@@ -252,7 +252,7 @@ What Peanuts Native has beyond running a game, and who made it. Everyone's work 
 | Share build log | One zip with everything a build left. | [davdxpx](https://github.com/davdxpx) | #139 |
 | Smooth Experience | Games start with their cover instead of logs and notices, and tester messages only in Developer view. | [davdxpx](https://github.com/davdxpx) | #852 |
 | Sort on Home | By last played, name, recently added and play time. | [intermission88](https://github.com/intermission88) | #557 |
-| Stats on the bottom screen | Play time, the stats page, its console mode and frame rate cap, and its new look. | [intermission88](https://github.com/intermission88) | #282, #289, #523, #955 to #957, #1410 |
+| Stats on the bottom screen | Play time, the stats page, its console mode and frame rate cap, its new look, frame generation's pill and a pause button. | [intermission88](https://github.com/intermission88) | #282, #289, #523, #955 to #957, #1410, #1789, #1853 |
 | Swap screens | The game on the other display and the companion on the built-in one, also after Recents. | [davdxpx](https://github.com/davdxpx) | #136 |
 | The builder for PC, Mac and Linux | With packs on every thread on Windows, and Oodle and Unreal shaders on macOS and Apple Silicon. | [intermission88](https://github.com/intermission88) | #13, #70, #72, #328, #481, #889 |
 | The cover lifts into the game | It grows out of Home into the start screen. | [davdxpx](https://github.com/davdxpx) | #1099 |
@@ -370,7 +370,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 - **Brought to Peanuts Native:** 13 Sentinels: Aegis Rim, Advance Wars 1+2: Re-Boot Camp, Captain Toad: Treasure Tracker, Digimon Story Time Stranger, EA Sports FC 27, Kirby and the Forgotten Land, Kirby Star Allies, Kirby's Return to Dream Land Deluxe, LEGO 2K Drive, LEGO CITY UNDERCOVER, LEGO MARVEL Super Heroes, Mario Kart 8 Deluxe, Minecraft Dungeons II, STORY OF SEASONS: Grand Bazaar, Super Mario 3D World + Bowser's Fury, Super Mario RPG, Tetris Effect: Connected, Tomodachi Life: Living the Dream, WarioWare: Get It Together!
 - **The builder for PC, Mac and Linux:** With packs on every thread on Windows, and Oodle and Unreal shaders on macOS and Apple Silicon. (#13, #70, #72, #328, #481, #889)
-- **Stats on the bottom screen:** Play time, the stats page, its console mode and frame rate cap, and its new look. (#282, #289, #523, #955 to #957, #1410)
+- **Stats on the bottom screen:** Play time, the stats page, its console mode and frame rate cap, its new look, frame generation's pill and a pause button. (#282, #289, #523, #955 to #957, #1410, #1789, #1853)
 - **The overlay's pill:** And an overlay that hides while the stats page shows, the in-game menu's look, and its settings on one row each. (#516, #538, #1201, #1419)
 - **Sort on Home:** By last played, name, recently added and play time. (#557)
 - **Graphics:** The CRT filter's Dot matrix and LCD3x looks, and the filter on the bottom screen's companion too. (#1543, #1548)
