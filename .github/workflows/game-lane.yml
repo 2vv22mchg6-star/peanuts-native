@@ -48,7 +48,10 @@ jobs:
       - name: The rules a pull request that touches a game is held to (pr_ready.py)
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: python3 peanuts/scripts/pr_ready.py --base "origin/$BASE_REF"
+          BODY: ${{ github.event.pull_request.body }}   # a stacked pull request names what it depends on there ("Depends on: #<n>")
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/body"
+          python3 peanuts/scripts/pr_ready.py --base "origin/$BASE_REF" --body "$RUNNER_TEMP/body"
       - name: Per game, check-profiles.sh and kits.py equivalence; the docs test
         env:
           BASE_REF: ${{ github.base_ref }}

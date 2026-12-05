@@ -158,6 +158,8 @@ class Workflow(unittest.TestCase):
         rules = YML.split('\n  rules:\n', 1)[1].split('\n  lane:\n', 1)[0]
         self.assertIn("if: github.event_name == 'pull_request'", rules)
         self.assertIn('permissions:\n      contents: read\n    steps:', rules)   # the job that runs the pull request's code reads only
+        self.assertIn('pr_ready.py --base "origin/$BASE_REF" --body "$RUNNER_TEMP/body"', rules)   # a stacked pull request's "Depends on: #<n>" counts
+        self.assertIn('BODY: ${{ github.event.pull_request.body }}', rules)   # the body reaches the step as an environment variable, never as script text
 
 
 if __name__ == '__main__':
