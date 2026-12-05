@@ -677,16 +677,7 @@ def write_io_archive(dest, toc, i, decode, chunk=None):
             chunk_bytes = d[at:nxt]
             dest.write(chunk_bytes)
             pos += len(chunk_bytes)
-    if pos != code_base + off:
-        dest.seek(code_base + off)
     return n
-
-def io_archive(toc, i, decode, chunk=None):
-    """An IoStore shader library as a version 2 shader code archive in memory (compatibility wrapper over write_io_archive)."""
-    import io
-    buf = io.BytesIO()
-    write_io_archive(buf, toc, i, decode, chunk)
-    return buf.getvalue()
 # PEANUTS end
 
 def mount_order(path):
