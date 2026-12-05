@@ -10,7 +10,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 class EnvSwitches(unittest.TestCase):
     def test_table_is_current_and_complete(self):
-        r = subprocess.run([sys.executable, str(REPO / 'dm/tools/env_switches.py'), '--check'], cwd=REPO, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(REPO / 'dm/tools/env_switches.py'), '--check'], cwd=REPO, capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
