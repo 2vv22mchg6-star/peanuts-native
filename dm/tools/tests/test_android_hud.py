@@ -154,6 +154,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('TABLE_MINIMAL = {"fps", "graph"}', s)
         self.assertIn('TABLE_NORMAL = {"fps", "graph", "low", "frame", "soc", "power", "battery"}', s)
         self.assertIn('noDot = !"classic".equals(Hud.style(p))', s)
+        self.assertIn('noPower = !"table".equals(Hud.style(p))', s)   # only the table draws the power row
+        self.assertIn('{"power", "Power draw (W)"}', s.split('LABELS = {')[1].split('};')[0].splitlines()[11])   # LABELS[10]
         labels = set(re.findall(r'\{"(\w+)", "[^"]*"\}', s[s.index('LABELS = {'):s.index('};', s.index('LABELS = {'))]))
         for name in ('TABLE_MINIMAL', 'TABLE_NORMAL', 'TABLE_FULL', 'NORMAL'):
             block = s[s.index('    static final String[] ' + name + ' = {'):]
