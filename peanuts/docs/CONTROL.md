@@ -294,17 +294,66 @@ is old (`written` says when). What the app cannot tell for sure is null or left 
 | Part | Fields |
 |---|---|
 | top | `schema` (1), `written` (ms), `seq` |
-| `app` | `package`, `version`, `build_id` (as Home's header shows it), `commit`, `keys`, `firmware`, `folders` (`game`, `update`, `dlc`, `build`, `app`: each `path` and `free` bytes, null when not set; `game` and `build` are the first of their lists, `update` and `dlc` the first two update and DLC folders; every folder is in `game_folders`, `addon_folders` and `build_folders`, each `path` and `free`), `gpu_driver` (the default's label, or `system`), `unsigned_kits` (`allowed`: Settings › App › Build kits › Allow unsigned build kits; `games`: the title IDs an unsigned kit on the phone is for, used or not), `gate` |
+| `app` | `package`, `version`, `build_id` (as Home's header shows it), `commit`, `keys`, `firmware`, `folders` (`game`, `update`, `dlc`, `build`, `app`: each `path` and `free` bytes, null when not set; `game` and `build` are the first of their lists, `update` and `dlc` the first two update and DLC folders; every folder is in `game_folders`, `addon_folders` and `build_folders`, each `path` and `free`), `gpu_driver` (the default's label, or `system`), `unsigned_kits` (`allowed`: Settings › App › Build kits › Allow unsigned build kits; `games`: the title IDs an unsigned kit on the phone is for, used or not), `gate`, `users` (each `id`, `name`: whose save a backup holds) |
 | `screen` | `in_front`, `activity`, `page` (`home`, `settings`, `game`, `advanced`: Settings › Advanced or a game's Advanced page, over either; `to=home` and `to=settings` close it), `home` (`filter`, `find`, `view`, `chosen`: the game Row's or Carousel's strip or a controller is on, `show_hidden`, `scanning`), `game_page` (`title_id`, `tab`), `settings_section` (the section of Settings that shows: `library`, `console`, `graphics`, `controls`, `screens`, `users`, `app`, `help`, `developer`, `about`; `hub` while a tablet shows the tiles of the sections), `sheet` (`title_id` of the game page whose Build area shows), `builds` (the Builds page's tab, `now` or `history`, while it shows in Home's place), `screens_off` |
-| `library` | one row a game: `title_id`, `name`, `state` (`ready`, `build`, `building`, `queued`, `not_in_app`), `listed` (it is in Home's list), `game` (the .nup, dump or file), `pack`, `has_companion`, `companion` (`package`, `version`), `build_kit` (`bundled` in an APK that carries every game's tables; `signed`; `unsigned`: it builds with, or was built with, an unsigned kit the player accepted; `needs_signed`: built with one while unsigned kits are off). `library_read` says when the rows were read (at most 30 s old, read anew by `status`, a scan's end and a build's end) |
+| `library` | one row a game: `title_id`, `name`, `state` (`ready`, `build`, `building`, `queued`, `not_in_app`), `listed` (it is in Home's list), `game` (the .nup, dump or file), `pack`, `has_companion`, `companion` (`package`, `version`), `build_kit` (`bundled` in an APK that carries every game's tables; `signed`; `unsigned`: it builds with, or was built with, an unsigned kit the player accepted; `needs_signed`: built with one while unsigned kits are off), `save` (the folder the game's next start keeps its save in: the one picked in Folders, else the app's `saves/<TITLE ID>`), `picked` (true when it was picked in Folders). `library_read` says when the rows were read (at most 30 s old, read anew by `status`, a scan's end and a build's end) |
 | `job` | the Prepare job the launcher shows, from its `job.json`: `title_id`, `name`, `state` (`pending`, `running`, `paused`, `failed`, `done`), `process_alive`, `interrupted`, `paused_reason`, `step`, `counts` (per step: `state`, `done`, `total`), `percent`, `eta_s`, `eta`, `text` (the card's line), `error`, `error_detail`, `fix`, `cause` (`addon_not_imported` or null), `try_anyway`, `updated`, `job_file`, `log`; `unreadable` (the reason) when its `job.json` could not be read |
 | `build` | the library's build of this app process: `running`, `title_id`, `name`, `step` (`import`, `prepare`, `companion`, `done`), `percent`, `detail`, `started`, and after its end `ended`, `failed`, `error`, `code` |
 | `queue` | the build queue, kept in the app's own storage: `items` (each `id`, `title_id`, `name`, `state` (`waiting`, `running`, `ready`, `stopped`), `place` in the batch (0 for a stopped game of an earlier batch), `tries`, and for a stopped one `code`, `error`, `step`), `total` (the batch: the games since the queue last ran empty), `waiting_for` (`heat`, `battery`, `game`, `mods`, `pack`: a pack of the next game is being imported, `charger` and `night`: Settings › Library › Builds; for `night` the build service usually ends and an alarm starts it at the night's start, or null). Null until the launcher has read the queue |
 | `game` | from the game's own run record: `running`, `title_id`, `name`, `pid`, `since`, `log` (a file in `files/logs`), `ended_as` (the last state the game wrote, when it no longer runs); `pack` and `mods_pack` for a game Home's Play started |
+| `pc_requests` | the games the player asked the PC for (see [A file from the PC](#a-file-from-the-pc-ctlpcjson)): each `id`, `title_id`, `want` (`copy` for a new game, `update`), `time` (ms) |
 | `last_result`, `results` | see Answers |
 
 `state` is `ready` only when the game's pack really starts it (the check Play makes), so a cover that says
 Ready can be `build` here.
+
+## A file from the PC: `ctl/pc.json`
+
+A program on a computer that drives the app over adb (a builder that copies games to the device) can tell the player what it
+does for this device, and offer games it can bring. It writes the whole file to `ctl/pc.json.tmp` and renames it to
+`ctl/pc.json`. Only the app itself and adb can write in `Android/data/<package>/` (Android 11 and later), so the file has the
+same gate as the commands.
+
+```json
+{
+  "schema": 1,
+  "written": 1764870000000,
+  "pc": "DESKTOP-4F2K",
+  "bar": {"text": "Copying Zelda (2 of 5)", "progress": 0.4, "hold": true},
+  "offers": [
+    {"title_id": "0100F2C0115B6000", "name": "Zelda", "version": "1.2.0", "bytes": 15032385536, "kind": "new"}
+  ],
+  "handled": ["r-17"]
+}
+```
+
+- **When the app reads it.** When the file changes (a `FileObserver` on `ctl/`) and when Home comes to the front.
+- **When it counts.** While `written` is less than 60 s old by the device's clock. Write it at least every 30 s while the
+  computer is connected. An older file, or one written more than 60 s ahead of the device's clock, counts as no PC: no bar and
+  no offers, so a pulled cable never leaves a bar on the screen. While a game runs, and while Settings › Library › Ignore PCs
+  is on, the file is not used.
+- **`bar`.** The PC bar at the top of Home: `text`, `progress` (0 to 1, or left out for none) and `hold` (adds "Do not
+  unplug"). On a device with a second screen (AYN Thor) the bar is a card on that screen. `null` means no bar.
+- **`offers`.** Games the computer can bring: `title_id`, `name`, `version`, `bytes`, `kind`. Kind `new` shows in the "On
+  your PC" shelf at the end of Home with **Get it**; kind `update` shows on that game's page as **Get the update from the
+  PC**. An offer of another kind is left out.
+- **`handled`.** The requests (below) the computer has taken: the app drops them from `pc_requests`.
+- **A file the app cannot read** (not JSON, not schema 1, no `written` or `pc`) is logged once (`peanuts-ctl`) and ignored.
+- Settings › Library › Ignore PCs shows the computer whose file counted last and when ("Last PC: DESKTOP-4F2K, today 14:02").
+
+### Requests: `pc_requests` in `status.json`
+
+**Get it** adds a request with `want` `copy`, **Get the update from the PC** one with `want` `update`:
+
+```json
+"pc_requests": [
+  {"id": "r-17", "title_id": "0100F2C0115B6000", "want": "copy", "time": 1764870012000}
+]
+```
+
+`status.json` is written at once when a request is added or dropped (after the first command of the app process, as every
+write). A second tap on the same game adds nothing new. The app keeps at most 20 requests, the newest, and drops any older
+than a day. The computer lists the ids it has taken in `pc.json` › `handled`. Nothing in a request deletes anything.
 
 ## Not offered, and why
 

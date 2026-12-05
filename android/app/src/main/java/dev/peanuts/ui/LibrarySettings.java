@@ -71,6 +71,11 @@ public final class LibrarySettings {
                 .toggle(a, PeanutsPrefs.directNsp(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.directNsp(a, on); refreshRows(); });
         directNspRow.view.setOnClickListener(v -> directNspRow.toggle.toggle());
         card.addView(directNspRow.view);
+        // PC: the builder on a computer may show what it does and what it can bring (PcBar); Ignore PCs leaves its file unread until it is off again
+        PUi.Setting pcRow = new PUi.Setting(a, "", "Ignore PCs", null).value(PcBar.lastLine(a))
+                .toggle(a, dev.peanuts.ctl.PcWatch.ignore(a), (b, on) -> { Feel.toggled(b, on); dev.peanuts.ctl.PcWatch.ignore(a, on); });
+        pcRow.view.setOnClickListener(v -> pcRow.toggle.toggle());
+        card.addView(pcRow.view);
         card.addView(new PUi.Setting(a, "🧹", "Free up space", Haptics.on(Haptics.Word.TICK, v -> freeUpSpace(a)))
                 .value("Delete original dumps of games already built").chevron(a).view);
         String played = dev.peanuts.launch.PlayTime.totalLine(a);   // the total play time of every game (dev.peanuts.launch.PlayTime), once one was played

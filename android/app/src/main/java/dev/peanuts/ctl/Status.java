@@ -63,6 +63,7 @@ final class Status {
         m.put("build", build);
         m.put("queue", BuildPipeline.queueSnapshot());   // the build queue (issue #348): each game with its state and place, and what it waits for
         m.put("game", game);
+        m.put("pc_requests", PcWatch.requestList(c));   // Get it and Get the update from the PC: what the PC is asked to bring (PcWatch)
         m.put("last_result", results.isEmpty() ? null : results.get(0));
         m.put("results", results);
         busy = build != null && Boolean.TRUE.equals(build.get("running")) || job != null && "running".equals(job.get("state")) && Boolean.TRUE.equals(job.get("process_alive"))
@@ -126,6 +127,14 @@ final class Status {
         unsigned.put("games", dev.peanuts.build.Kits.unsignedGames(c));
         m.put("unsigned_kits", unsigned);
         m.put("gate", "dump_permission");
+        List<Map<String, Object>> users = new ArrayList<>();   // whose save a backup holds
+        for (dev.peanuts.users.UsersPort.User u : dev.peanuts.users.UsersPort.list(c)) {
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("id", u.uid);
+            one.put("name", u.name);
+            users.add(one);
+        }
+        m.put("users", users);
         return m;
     }
 
@@ -154,6 +163,9 @@ final class Status {
                 m.put("pack", r.pack);
                 String kitMark = dev.peanuts.build.Kits.mark(c, r.titleId, r.pack == null ? null : new File(r.pack));   // "Unsigned kit", "Needs a signed kit", or none
                 m.put("build_kit", !dev.peanuts.build.Kits.remote() ? "bundled" : kitMark == null ? "signed" : kitMark.equals(dev.peanuts.build.Kits.MARK) ? "unsigned" : "needs_signed");
+                String[] save = r.game == null ? null : dev.nxnative.android.GamePagePort.saveFolder(c, r.titleId, r.game);   // where the next start keeps its save
+                m.put("save", save == null ? null : save[0]);
+                m.put("picked", save == null ? null : (Object) Boolean.valueOf(save[1]));
                 Map<String, Object> comp = companion(r.companionRoot, r.titleId);
                 m.put("has_companion", comp != null);
                 m.put("companion", comp);

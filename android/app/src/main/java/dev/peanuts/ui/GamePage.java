@@ -269,6 +269,7 @@ public final class GamePage {
             PUi.add(p, PUi.small(a, f.missing), 12);
         }
         if (got != null && got.shader != null) PUi.add(p, shaderLine(a, got.shader), 10);   // the optional shader update: one line under Play
+        PUi.add(p, PcBar.updateButton(a, f.titleId), 10);   // an update the connected PC has for this game
         cover(a, f, cover, version, publisher, facts);
     }
 
@@ -374,6 +375,7 @@ public final class GamePage {
         View whatsNew = newsLine(a, f);
         if (whatsNew != null) PUi.add(side, whatsNew, 10);
         if (got != null && got.shader != null) PUi.add(side, shaderLine(a, got.shader), 12);   // the optional shader update: one line, not a card over the tiles
+        PUi.add(side, PcBar.updateButton(a, f.titleId), 12);   // an update the connected PC has for this game
         side.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1));
         View pb = f.play == null ? primaryButton(a, f) : null;
         if (f.play != null) {

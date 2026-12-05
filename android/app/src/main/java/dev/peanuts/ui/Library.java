@@ -500,6 +500,7 @@ public final class Library {
         dev.peanuts.launch.FrontendFolder.watch(a);   // Settings › Library › Frontend folder follows Home's list from now on
         LibrarySettings.addMissingFonts(a);   // a firmware added before the Chinese and Korean fonts were read
         watch(a);
+        dev.peanuts.ctl.PcWatch.start(a);   // the PC link: ctl/pc.json read when it changes and when Home comes to the front (PcBar)
         l.render();
         preloadIcons(a);
         if (!everScanned && !l.scanning && PeanutsPrefs.gameDir(a) != null) l.scan();
@@ -1527,6 +1528,7 @@ public final class Library {
         if (note != null && !hadNote) Motion.fadeIn(note);
         hadNote = note != null;
         if (last != null && docked() && !HomeViews.shelf(view) && filter != BUILDING) PUi.add(box, continueCard(last), 6);   // a phone upright: a card over the games
+        PUi.add(box, PcBar.bar(a), 0);   // what the PC does for this device, while it is connected (a card on the second screen instead)
         int firstRow = box.getChildCount();   // the grid's first row in the box (Motion.enterRows)
 
         // the Building filter: the full cards, two per row
@@ -1571,6 +1573,7 @@ public final class Library {
             lazyGrid(show.size(), cols, named ? 16 : gap, gap, cell, i -> coverCell(show.get(i), cell, named));
             splitEnd(show);
         }
+        PUi.add(box, PcBar.shelf(a), PUi.SECTION_GAP);   // the games the PC can bring, while it is connected
         dockRoom(any);
         // the letter rail: a long list sorted by name, in the views that scroll; ZL and ZR jump by letter with a controller in every view
         boolean rail = !HomeViews.shelf(view) && LibrarySort.AZ.equals(sort) && show.size() >= RAIL_FROM && find.isEmpty()

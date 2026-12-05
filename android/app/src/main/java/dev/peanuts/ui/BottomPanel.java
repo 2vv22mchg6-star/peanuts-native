@@ -121,6 +121,9 @@ public final class BottomPanel extends Presentation {
         root.addView(bg, fill());
         stage = new FrameLayout(c);
         root.addView(stage, fill());
+        FrameLayout.LayoutParams pcp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP);
+        pcp.setMargins(PUi.dp(c, 16), PUi.dp(c, 16), PUi.dp(c, 16), 0);
+        root.addView(PcBar.card(c), pcp);   // the PC bar as a card over this screen, while the PC is connected (Home's top screen stays as it is)
         scrim = new View(c);
         scrim.setBackgroundColor(0xFF000000);
         scrim.setClickable(true);   // swallows taps while dimmed
