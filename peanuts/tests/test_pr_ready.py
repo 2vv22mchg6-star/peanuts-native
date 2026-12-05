@@ -490,6 +490,16 @@ class PrReady(unittest.TestCase):
         self.commit('notes kits.py cannot read')
         self.assertIn(f'{notes}: {gid}.tsv: the first line is not', self.run_it()[1])
 
+    def test_kit_notes_when_a_change_only_deletes(self):
+        gid = '0100ACD0163D0000'
+        self.write('android/app/gradle.properties', f'nxGames={gid}\n')
+        self.write(f'peanuts/kits/games/{gid}.tsv', '# kit notes\tformat 1\nversion\t1.0.0\t2026-11-12\t0.1.0\nnew\tBuilds version 1.0.0.\tigawa6\n')
+        self.write(f'dm/games/{gid}/pso_manifest.tsv', '# kind: evidence\n')
+        self.profile_at_base()
+        self.git('rm', '-q', f'dm/games/{gid}/pso_manifest.tsv')
+        self.commit('a table taken out')
+        self.assertIn(f'dm/games/{gid}/pso_manifest.tsv changes what its build kit carries', self.run_it()[1])
+
     def test_route_keys_are_the_harness_keys(self):
         sys.path.insert(0, str(SCRIPT.parent))
         import pr_ready

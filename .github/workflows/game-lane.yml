@@ -89,7 +89,8 @@ jobs:
           set -euo pipefail
           [ -f peanuts/scripts/game_lane.py ] || { echo "the default branch has no game_lane.py yet"; exit 0; }
           tmp=$(mktemp -d)
-          labeled=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -cx game-lane || true)
+          gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' > "$tmp/labels"   # a failed lookup stops here: no second label or comment
+          labeled=$(grep -cx game-lane "$tmp/labels" || true)
           game=''
           if [ "$FILES" -le 300 ]; then
             gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | @json' > "$tmp/files"

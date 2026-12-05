@@ -80,7 +80,7 @@ def pr(n, game=A, files=None, **kw):
 
 class Batch(unittest.TestCase):
     def text(self, prs, release=(A, B)):
-        return game_lane.batch_text(prs, 'o/r', '0.1.11', set(release), '2026-12-05')
+        return game_lane.batch_text(prs, 'o/r', 'v0.1.11-2', set(release), '2026-12-05')
 
     def test_green_ones_land_and_publish(self):
         approved = [{'author': {'login': 'igawa6'}, 'state': 'APPROVED'}]
@@ -88,6 +88,7 @@ class Batch(unittest.TestCase):
         self.assertIn('2 green, 0 waiting', out)
         self.assertIn(f'green    #12 Fix 12 ({A}), approved by igawa6', out)
         self.assertLess(out.index('gh pr merge 11 --repo o/r --rebase --match-head-commit ' + f'{11:040x}'), out.index('gh pr merge 12'))
+        self.assertIn('git switch -c kit-fixes-2026-12-05 v0.1.11-2', out)   # the release's own tag, as published
         self.assertIn(f'kits.py build --version 0.1.11 --only {B} --only {A}', out)
         self.assertIn(f'release-kits.sh 0.1.11 --only {B} --only {A} --dry-run', out)
         self.assertIn(f'git restore --source upstream/dev --staged --worktree -- dm/games/{B} peanuts/kits/games/{B}.tsv dm/games/{A}', out)

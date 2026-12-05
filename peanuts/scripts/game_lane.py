@@ -7,7 +7,7 @@ game's named authors, checked per game (.github/workflows/game-lane.yml), landed
       GitHub's pulls/<n>/files lists it (filename, previous_filename, patch).
   game_lane.py authors <kit notes file>
       the GitHub logins a game's kit notes (peanuts/kits/games/<title ID>.tsv) name, one per line.
-  game_lane.py batch [--repo <owner/name>] [--version <app version>]
+  game_lane.py batch [--repo <owner/name>] [--tag <release tag>]
       the open game-lane pull requests on dev, which are green, and the commands that land them and publish their kits (needs gh). It merges nothing.
 
 A game's own files are dm/games/<title ID>/ and its kit notes, peanuts/kits/games/<title ID>.tsv and peanuts/kits/mods/<title ID>-<port>.tsv. A game-lane
@@ -91,7 +91,7 @@ def check_state(c):
     return c.get('state') or 'PENDING'
 
 
-def batch_text(prs, repo, version, release, date):
+def batch_text(prs, repo, tag, release, date):
     """The batch for the day: each game-lane pull request, green or what it waits for, then the commands that land the green ones and publish their kits.
     prs: gh pr list's JSON (number, title, headRefOid, baseRefName, isDraft, mergeable, reviewDecision, latestReviews, statusCheckRollup, files)"""
     green, waiting = [], []
@@ -119,10 +119,10 @@ def batch_text(prs, repo, version, release, date):
     if kit:
         games = sorted({g for _, g in kit})
         only = ' '.join(f'--only {g}' for g in games)
-        v = version or '<app version>'
+        v = re.sub(r'^v|-\d+$', '', tag)   # v0.1.11-1: the app version 0.1.11
         out += ['', f'Then publish their kits as kit fixes for {v}, from the release\'s tree with the fixed profiles (BUILD-KITS.md, "Publishing"):',
                 '  git fetch upstream --tags',
-                f'  git switch -c kit-fixes-{date} v{v}-1',
+                f'  git switch -c kit-fixes-{date} {tag}',
                 '  git restore --source upstream/dev --staged --worktree -- ' + ' '.join(f'dm/games/{g} peanuts/kits/games/{g}.tsv' for g in games),
                 f'  git commit -m "Kit fixes: {", ".join(games)}"',
                 f'  PN_PREWARM_SEEDS=<the release seeds> python3 peanuts/scripts/kits.py build --version {v} {only}',
@@ -154,7 +154,7 @@ def main(argv=None):
     sub.add_parser('authors').add_argument('file')
     p = sub.add_parser('batch')
     p.add_argument('--repo', default='igawa6/peanuts-native')
-    p.add_argument('--version', help='the app version whose kits the fixes go to (default: the latest release)')
+    p.add_argument('--tag', help='the release whose kits the fixes go to, such as v0.1.11-1 (default: the latest release)')
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8')
     if a.cmd == 'which':
@@ -167,8 +167,8 @@ def main(argv=None):
         return 0
     fields = 'number,title,headRefOid,baseRefName,isDraft,mergeable,reviewDecision,latestReviews,statusCheckRollup,files'
     prs = json.loads(gh('pr', 'list', '--repo', a.repo, '--label', LABEL, '--state', 'open', '--limit', '200', '--json', fields))
-    version = a.version or re.sub(r'^v|-\d+$', '', gh('release', 'view', '--repo', a.repo, '--json', 'tagName', '--jq', '.tagName').strip())
-    print(batch_text(prs, a.repo, version, release_games(), datetime.date.today().isoformat()))
+    tag = a.tag or gh('release', 'view', '--repo', a.repo, '--json', 'tagName', '--jq', '.tagName').strip()
+    print(batch_text(prs, a.repo, tag, release_games(), datetime.date.today().isoformat()))
     return 0
 
 

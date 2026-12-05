@@ -317,10 +317,8 @@ def kit_notes_findings(mb, head, gid, carried):
         now = read(head)
     except kits.Problem as e:
         return [('profile', f'{notes}: {e}')], []
-    try:
-        was = {v['version'] for v in read(mb)}
-    except kits.Problem:
-        was = set()
+    # the merge-base's version numbers as written, so notes it could not read still count as there
+    was = set(re.findall(r'(?m)^version\t(\d+\.\d+\.\d+)', git('show', f'{mb}:{notes}'))) if blob_exists(mb, notes) else set()
     fix += [('profile', f'{notes}: {x}') for x in kits.check_steps(now)] if now else []
     new = [v for v in now if v['version'] not in was]
     if carried and not new: fix.append(('profile', add))
@@ -386,7 +384,10 @@ def game_findings(mb, head, gid, paths, files, release):
         fix += [('profile', f'{d}/smoke.tsv: {x}') for x in route_problems(show(f'{d}/smoke.tsv'))]
     if gid.upper() in release and not new:   # a new game gets its first version when it joins the release
         kits = sibling('kits')
-        carried = sorted(kits.kit_files(kits.REPO, gid, kits.rules(kits.REPO), {p[len(d) + 1:]: None for p in own + gone}))
+        try:
+            carried = sorted(kits.kit_files(kits.REPO, gid, kits.rules(kits.REPO), {p[len(d) + 1:]: None for p in own + gone}))
+        except kits.Problem as e:   # build.gradle's kit rule is not where kits.py reads it
+            return fix + [('profile', f'{d}: what its build kit carries is not known: {e}')], warn
         if carried or f'{kits.GAME_NOTES}/{gid}.tsv' in paths:
             f2, w2 = kit_notes_findings(mb, head, gid, carried)
             fix += f2; warn += w2
@@ -412,6 +413,7 @@ def profile_findings(head, paths, files, profiles, mb):
         if not blob_exists(head, note_path):
             missing_notes.add(gid)
             fix.append(('profile', f'{note_path}: missing game note (Status, Tested on, Builds, Open)'))
+    for gid in sorted(set(profiles) | {PROFILE.match(p).group(1) for p in files if PROFILE.match(p)}):   # a game whose change only deletes files too
         if blob_exists(head, f'dm/games/{gid}/game.tsv'):
             f2, w2 = game_findings(mb, head, gid, paths, files, release)
             fix += f2; warn += w2
