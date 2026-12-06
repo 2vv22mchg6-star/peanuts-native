@@ -10,7 +10,7 @@ Base game v0 (1.0.0, SDK 16.2.0), update 1.0.1 (v65536, SDK 16.2.0; short Mac cr
 | `shader_versions v0 v327680` | `game.tsv` | the shader tables are the union of both versions, so packing either needs both NSPs (the iPhone path) |
 | 6,908 keys in [`shader_optional.tsv`](shader_optional.tsv) | profile | the Android packer splits one version: 3,451 keys only v0 has, 3,457 only 1.2.1 has ([A game with several registered builds](../../../docs/reference/packing.md#a-game-with-several-registered-builds-android)) |
 
-No game-specific executable cuts. `dm/tools/sdk_patches.py`'s SDK-wide rules cut its `sdk` builds (`3053b229…` v0, Sea of Stars' build; `e4bd58ca…` 1.2.1): the node area and 2 MB alignment of large regions. No `render_cond`: a minute's boot counted 65,536 or more clears under render conditions, and the game needs none. No `pad_layout`: the virtual gamepad starts in the 2D layout.
+No game-specific executable cuts. `dm/tools/sdk_patches.py`'s SDK-wide rules cut its `sdk` builds (`3053b229…` v0, Sea of Stars' build; `e4bd58ca…` 1.2.1): the node area and 2 MB alignment of large regions. `render_cond` (the default for every game): a minute's boot counted 65,536 or more clears under render conditions; drawn unconditionally the game looked right, and the default's Thor A/B on this game is pending. No `pad_layout`: the virtual gamepad starts in the 2D layout.
 
 ## Versions
 

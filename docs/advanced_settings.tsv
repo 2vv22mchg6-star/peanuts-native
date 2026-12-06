@@ -38,6 +38,7 @@ DM_AV1_DAV1D	developer	Diagnostics			text			both
 DM_AV1_DAV1D_FP	developer	Game			text			both						
 DM_AV1_MC_FAIL	developer	Diagnostics			text			both						
 DM_AV1_RGBA_EARLY	developer	Game			text			both						
+DM_AVC_LOW_LATENCY	developer	Game			text			both						
 DM_BOOTPROF	internal	Diagnostics			text			both						Mac or iOS only
 DM_BUILD_COMMIT	developer	Diagnostics			text			both						
 DM_BUNDLE_ID	internal	Game			text			both						Mac or iOS only
@@ -379,6 +380,7 @@ DM_QOS_EDGES	developer	Game			text			both
 DM_QOS_MAP	developer	Game			text			both						
 DM_REC	developer	Diagnostics			text			both						
 DM_REGIONS	developer	Diagnostics			text			both						
+DM_RENDER_COND	developer	Graphics			text			both						
 DM_RENDER_PCT	internal	Graphics	Render size	the picture is too soft (raise it) or the game is too slow (lower it)	choice	33 %=33;50 %=50;59 %=59;67 %=67;100 %=100	50 %	game						render_cfg profiles only; Peanuts has none [PEANUTS]
 DM_RENDER_SCALE	developer	Graphics			text			both						
 DM_RENDER_UNCAPPED	developer	Diagnostics			text			both						

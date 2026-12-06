@@ -163,6 +163,10 @@ extern dm_game_profile_t g_profile;   // the loaded profile; zeroed (all "off"/0
 // caller to LOG and refuse to start with (never falls back to defaults: a schema or bounds mismatch is a hard stop, not game-specific guessing).
 const char *profile_rt_load(const char *path);
 
+// Profile switches whose default became on for every game keep an environment override, so a device A/B needs no rebuilt profile: DM_<KEY>=0 / 1
+// (env-<title ID>.txt; unset: the profile's value). Call right after profile_rt_load. Writes "KEY=v ..." for what it changed into msg ("" for nothing)
+void profile_rt_env_overrides(char *msg, size_t n);
+
 // The prewarm seed (dm/gfx/vk_android/vka_pwlist.h), loaded the same way instead of being compiled in as vk_prewarm_seed.h (game.py seed <id>.seed.bin,
 // a verbatim copy of the title's vk_prewarm.bin, empty when it has none). Sets dm_vk_prewarm_seed / dm_vk_prewarm_seed_len below - the same symbol names
 // vka_pso.c already uses from the compiled vk_prewarm_seed.h, so dm/peanuts/profile/vk_prewarm_seed_generic.h (the generic build's stand-in for that
