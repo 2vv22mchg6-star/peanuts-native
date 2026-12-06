@@ -98,6 +98,7 @@ DM_FPS_ELAPSED_STEP	internal	Performance			text			both						Android: a profile's
 DM_FPS_HOLD	developer	Performance			text			both						
 DM_FPS_HOLD60	developer	Performance			text			both						
 DM_FPS_LIMIT	advanced	Performance	Frame rate cap		toggle			game		Game settings > Frame rate cap				
+DM_FPS_LOCK_ROWS	developer	Performance			text			both						
 DM_FPS_PATIENCE	developer	Performance			text			both						
 DM_FPS_PIN	developer	Performance			text			both						
 DM_FPS_RETRY	developer	Performance			text			both						

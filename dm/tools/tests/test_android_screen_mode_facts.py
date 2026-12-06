@@ -116,7 +116,7 @@ class Wiring(unittest.TestCase):
 
     def test_columns_after_thread_tuning(self):
         g = GRADLE.read_text(encoding='utf-8')
-        self.assertIn('ueMallocOf(g), screenModeFreeOf(g), screenModeHandheldOf(g), screenModeNoteOf(g), firmwareFontsOf(g)].join', g)
+        self.assertIn('ueMallocOf(g), screenModeFreeOf(g), screenModeHandheldOf(g), screenModeNoteOf(g), firmwareFontsOf(g), ', g)
         p = (SRC / 'Profile.java').read_text(encoding='utf-8')
         for line in ('p.screenModeFree = c.length > 50 && c[50].equals("1");', 'p.screenModeHandheld = c.length > 51 ? c[51] : "";',
                      'p.screenModeNote = c.length > 52 ? c[52] : "";', 'p.firmwareFonts = c.length > 53 && c[53].equals("1");'):

@@ -37,9 +37,11 @@ sys_resource	0x0
 
 # PEANUTS: hold the frame governor at 60 (hle_fpslock.c EXTRA_VSYNCS_U8 row for Echoes of Wisdom)
 # ---- Frame rate ----
-# The game's frame governor (hle_fpslock.c, the "Grezzo frame governor enable" row for main 9f221e1a) drops to 30 after one frame over 1/60 s and, measuring
+# The game's frame governor (the "Grezzo frame governor enable" fps_lock row below) drops to 30 after one frame over 1/60 s and, measuring
 # wall time at interval 2, never comes back. The target turns it off (60) or holds it at 30; 0 would leave the game's own logic.
 fps_target	60
+# fps_lock <main build> <kind> <place> <copies> <scale> <name>: an engine frame limit the host sets to the frame rate cap (hle_fpslock.c; README.md, Engine frame-limit row)
+fps_lock	9f221e1afa65ba5443e955158ab97da8	extra_vsyncs_u8	@0x34bd894	1	0	Grezzo frame governor enable
 
 # ---- Shader split ----
 # The game selects near=0 with nvnDeviceSetDepthMode; offline pipeline bases must use main0_z too.

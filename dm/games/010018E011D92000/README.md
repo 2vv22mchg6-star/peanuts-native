@@ -41,3 +41,9 @@ Source: [Fl4sh9174 Switch emulator mods](https://github.com/Fl4sh9174/Switch-Emu
 <!-- PEANUTS end -->
 
 - <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [12 observed RomFS files](shader_files.tsv) out of 18,022 on 1.3.0. A full split took 12.9 s and the targeted one 2.6 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+
+## Engine frame-limit row (`fps_lock`)
+
+`fps_lock 38f59cbda2eb9c44b72f94c4d25935a2 fps_i32 @0x4afc868` (1.3.0; until 2026-12 a row of `hle_fpslock.c`'s `k_locks`): Unity's `Application.targetFrameRate`, as in
+Brilliant Diamond: the engine code is at the same place in this main (the setter at `main+0x5fa630` stores w0 at `main+0x4afc868`, the getter at `+0x5fa620` reads it; read from the build's
+own code, 2026-11-15). As there, the reviewed `fps_memory` row goes first when the launcher passes it.

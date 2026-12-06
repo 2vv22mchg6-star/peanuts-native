@@ -325,9 +325,9 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **`build` → `engine`**, frame rate, blocked: one Frostbite game here, judgement: Frostbite's frame regulator at a fixed pointer. Engine code other Frostbite games ship (the simulation's own rate is already set by name)
 
 - **1.8d.f570 `main`** `464512b3…`
-  - host [hle_fpslock.c:119](../../dm/host/hle_fpslock.c#L119): engine frame limit set to fps_target: FIFA frame regulator
+  - profile [game.tsv:52](../../dm/games/0100C49025D3E000/game.tsv#L52): engine frame limit set to fps_target (profile fps_lock row): FIFA frame regulator
 - **1.8d.6523 `main`** `570dc9f1…`
-  - host [hle_fpslock.c:115](../../dm/host/hle_fpslock.c#L115): engine frame limit set to fps_target: FIFA frame regulator
+  - profile [game.tsv:51](../../dm/games/0100C49025D3E000/game.tsv#L51): engine frame limit set to fps_target (profile fps_lock row): FIFA frame regulator
 
 ### FANTASY LIFE i: The Girl Who Steals Time
 
@@ -425,7 +425,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **`build` → `engine`**, frame rate, blocked: one game on that engine here, judgement: Next Level Games' frame limiter target at a fixed address. The studio's engine, which its other games ship
 
 - **1.4.0 `main`** `79e5950f…`
-  - host [hle_fpslock.c:98](../../dm/host/hle_fpslock.c#L98): engine frame limit set to fps_target: NLG frame limiter target
+  - profile [game.tsv:46](../../dm/games/0100DCA0064A6000/game.tsv#L46): engine frame limit set to fps_target (profile fps_lock row): NLG frame limiter target
 
 ### Mario + Rabbids Kingdom Battle
 
@@ -1029,7 +1029,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **`build` → `engine`**, frame rate, blocked: one RE Engine game here, judgement: RE Engine's frame limit at a fixed pointer. Engine code other RE Engine games ship
 
 - **16.0.2 `main`** `c9a3dd77…`
-  - host [hle_fpslock.c:94](../../dm/host/hle_fpslock.c#L94): engine frame limit set to fps_target: RE Engine frame limit
+  - profile [game.tsv:41](../../dm/games/0100B04011742000/game.tsv#L41): engine frame limit set to fps_target (profile fps_lock row): RE Engine frame limit
 
 ### Need For Speed™ Hot Pursuit Remastered
 
@@ -1040,11 +1040,11 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 - **1.0.3 `main`** `799d1061…` ([patches.py:7](../../dm/games/010029B0118E8000/patches.py#L7))
   - cut `+0x4835a4`: frame limiter spin: b.gt main+0x483588 → nop (the host paces the frames)
-  - host [hle_fpslock.c:103](../../dm/host/hle_fpslock.c#L103): engine frame limit set to fps_target: Criterion 60 fps mode
-  - host [hle_fpslock.c:104](../../dm/host/hle_fpslock.c#L104): engine frame limit set to fps_target: Criterion frame ticks
-  - host [hle_fpslock.c:105](../../dm/host/hle_fpslock.c#L105): engine frame limit set to fps_target: Criterion frame ticks / 10
-  - host [hle_fpslock.c:106](../../dm/host/hle_fpslock.c#L106): engine frame limit set to fps_target: Criterion 2D game step
-  - host [hle_fpslock.c:107](../../dm/host/hle_fpslock.c#L107): engine frame limit set to fps_target: Criterion 3D game step
+  - profile [game.tsv:39](../../dm/games/010029B0118E8000/game.tsv#L39): engine frame limit set to fps_target (profile fps_lock row): Criterion 60 fps mode
+  - profile [game.tsv:40](../../dm/games/010029B0118E8000/game.tsv#L40): engine frame limit set to fps_target (profile fps_lock row): Criterion frame ticks
+  - profile [game.tsv:41](../../dm/games/010029B0118E8000/game.tsv#L41): engine frame limit set to fps_target (profile fps_lock row): Criterion frame ticks / 10
+  - profile [game.tsv:42](../../dm/games/010029B0118E8000/game.tsv#L42): engine frame limit set to fps_target (profile fps_lock row): Criterion 2D game step
+  - profile [game.tsv:43](../../dm/games/010029B0118E8000/game.tsv#L43): engine frame limit set to fps_target (profile fps_lock row): Criterion 3D game step
 
 ### NieR:Automata The End of YoRHa Edition (010056B015FE8000)
 
@@ -1063,7 +1063,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x9bf4d4`: dynamic resolution: optimal frame cost 32.01 -> 16.005 ms at 60 fps (second load)
   - cut `+0x9bf4f8`: dynamic resolution: good frame cost 30 -> 15 ms at 60 fps
   - launcher capabilities: DYNAMIC_RESOLUTION
-  - host [hle_fpslock.c:207](../../dm/host/hle_fpslock.c#L207): frame interval and dynamic-resolution floor
+  - host [hle_fpslock.c:134](../../dm/host/hle_fpslock.c#L134): frame interval and dynamic-resolution floor
 
 ### NieR:Automata The End of YoRHa Edition (0100B8E016F76000)
 
@@ -1082,7 +1082,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x9c08e8`: dynamic resolution lower bound follows the selected preset
   - cut `+0x9c08f4`: dynamic resolution lower bound follows the selected preset
   - launcher capabilities: DYNAMIC_RESOLUTION
-  - host [hle_fpslock.c:208](../../dm/host/hle_fpslock.c#L208): frame interval and dynamic-resolution floor
+  - host [hle_fpslock.c:135](../../dm/host/hle_fpslock.c#L135): frame interval and dynamic-resolution floor
 
 ### Paper Mario: The Thousand-Year Door
 
@@ -1101,7 +1101,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **`build` → `engine`**, frame rate, gap, judgement: Unity's Application.targetFrameRate at a fixed address. An IL2CPP player registers the setter by its icall name, so the field can be found in any Unity game; whether to raise it stays the profile's
 
 - **1.3.0 `main`** `94ceae32…`
-  - host [hle_fpslock.c:86](../../dm/host/hle_fpslock.c#L86): engine frame limit set to fps_target: Unity targetFrameRate
+  - profile [game.tsv:40](../../dm/games/0100000011D90000/game.tsv#L40): engine frame limit set to fps_target (profile fps_lock row): Unity targetFrameRate
 
 ### Pokémon Mystery Dungeon: Rescue Team DX
 
@@ -1254,7 +1254,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0xcab198`: dress-up slot (part index) empty: skip main+0x64f970 (cbz x0 → main+0xcab1b8 instead of main+0xcab1a8)
   - cut `+0xcab224`: dress-up slot (part index) empty: skip main+0x64f970 (cbz x0 → main+0xcab244 instead of main+0xcab234)
   - cut `+0xcab274`: dress-up slot (part index + 7) empty: skip main+0x64f970 (cbz x0 → main+0xcab294 instead of main+0xcab284)
-  - host [hle_fpslock.c:82](../../dm/host/hle_fpslock.c#L82): engine frame limit set to fps_target: Game Freak frame time of interval 2
+  - profile [game.tsv:49](../../dm/games/01008DB008C2C000/game.tsv#L49): engine frame limit set to fps_target (profile fps_lock row): Game Freak frame time of interval 2
 
 ### Pokémon Shining Pearl
 
@@ -1263,7 +1263,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **`build` → `engine`**, frame rate, gap, judgement: Unity's Application.targetFrameRate at a fixed address. An IL2CPP player registers the setter by its icall name, so the field can be found in any Unity game; whether to raise it stays the profile's
 
 - **1.3.0 `main`** `38f59cbd…`
-  - host [hle_fpslock.c:89](../../dm/host/hle_fpslock.c#L89): engine frame limit set to fps_target: Unity targetFrameRate
+  - profile [game.tsv:40](../../dm/games/010018E011D92000/game.tsv#L40): engine frame limit set to fps_target (profile fps_lock row): Unity targetFrameRate
 
 ### Pokémon Sword
 
@@ -1272,7 +1272,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **`build` → `game`**, frame rate, blocked: one version of each game on hand, checked: Sword main a3b75bcd3311385a and Shield main a16802625e7826bf (1.3.2): the same offset in both: Game Freak's frame time of present interval 2 at a fixed address (Pokémon Sword and Shield). The game's own table of frame times by present interval (16666667, 33333334, 50000000 ... ns as 64-bit words), which a search for those values could find in any build
 
 - **1.3.2 `main`** `a3b75bcd…`
-  - host [hle_fpslock.c:81](../../dm/host/hle_fpslock.c#L81): engine frame limit set to fps_target: Game Freak frame time of interval 2
+  - profile [game.tsv:49](../../dm/games/0100ABF008968000/game.tsv#L49): engine frame limit set to fps_target (profile fps_lock row): Game Freak frame time of interval 2
 
 ### Stray
 
@@ -1373,7 +1373,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **`build` → `game`**, frame rate, blocked: one build on hand, checked: main 9f221e1afa65ba54 (1.1.0), where the row was found: Grezzo's frame governor enable and last-frame-slow bytes at a fixed address (Echoes of Wisdom). The game's own frame governor, rewritten since Link's Awakening (no least and most bytes): the game manager is a static object the frame task's code names, which a function fingerprint could find
 
 - **1.1.0 `main`** `9f221e1a…`
-  - host [hle_fpslock.c:74](../../dm/host/hle_fpslock.c#L74): engine frame limit set to fps_target: Grezzo frame governor enable
+  - profile [game.tsv:44](../../dm/games/01008CF01BAAC000/game.tsv#L44): engine frame limit set to fps_target (profile fps_lock row): Grezzo frame governor enable
 
 ### The Legend of Zelda: Link's Awakening
 
@@ -1384,7 +1384,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 - **1.1.0 `main`** `909e904a…` ([patches.py:12](../../dm/games/01006BB00C6F0000/patches.py#L12))
   - cut `+0x10cd070`: physics completion task release (calls its own destructor): ldr x8,[x0] → ret (no longer destroyed; the step function rebuilds it in place every step)
-  - host [hle_fpslock.c:60](../../dm/host/hle_fpslock.c#L60): engine frame limit set to fps_target: Grezzo frame controller extra vsyncs
+  - profile [game.tsv:46](../../dm/games/01006BB00C6F0000/game.tsv#L46): engine frame limit set to fps_target (profile fps_lock row): Grezzo frame controller extra vsyncs
 
 ### The Legend of Zelda: Tears of the Kingdom
 
@@ -1477,8 +1477,7 @@ Applied to the `sdk` of any build without CUTS, found by function fingerprint ([
 
 Dead code unless such a build is run; a candidate for removal, or for a build row in its profile.
 
-- `e25c90c1…`: [hle_fpslock.c:51](../../dm/host/hle_fpslock.c#L51): engine frame limit set to fps_target: sead frame-rate controller minimum interval (a build no profile registers)
-- `a48c0de3…`: [hle_fpslock.c:113](../../dm/host/hle_fpslock.c#L113): engine frame limit set to fps_target: FIFA frame regulator (a build no profile registers)
+- `a48c0de3…`: [game.tsv:50](../../dm/games/0100C49025D3E000/game.tsv#L50): engine frame limit set to fps_target (profile fps_lock row): FIFA frame regulator (a build no profile registers)
 
 ## Translator rules keyed by a shader's code
 

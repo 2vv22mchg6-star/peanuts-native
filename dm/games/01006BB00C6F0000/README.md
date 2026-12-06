@@ -98,3 +98,14 @@ General host changes first needed here; each applies to every game:
 - `game.tsv` still says "In bring-up" and its memory values "until measured".
 
 - <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [35 observed RomFS files](shader_files.tsv) out of 3,836 on 1.1.0. A full split took 4.8 s and the targeted one 1.7 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+
+## Engine frame-limit row (`fps_lock`)
+
+`fps_lock 909e904af78ac1b8deefe97ab2ccdb51 extra_vsyncs_u8 0x1c97188/0x4e2` (1.1.0, until 2026-12 a row of `hle_fpslock.c`'s `k_locks`): Grezzo's frame controller (`main+0xc910`, a virtual
+method; its decision at `main+0xca64..+0xcb28`). Each frame it counts the vsyncs the last frame missed (`[gfx+0x81ac]` minus `+0x4dc`), takes one off when that frame's CPU time (system tick,
+limit 13,333,332 ns at `main+0x1cab1f8`) and GPU time (`[gfx+0x81c0]`, limit 14,166,666 ns at `main+0x1cab1e8`) were both under their limits, clamps the count to [`+0x4e2` least, `+0x4e3`
+most] on the game manager and writes it to `+0x4e1` (and the extra world step to `+0x4e0`); `main+0x17800` then asks the window for interval `+0x4e1` + 1. The constructor (`main+0x7370`)
+sets least 0, most 1; boost entry sets most = least, boost exit most = 1 again, and a level sets its own least (`main+0x858234`). The game manager is the pointer at `main+0x1c97188` (made at
+`main+0x1bc18`). On the Thor the game's work fills the 16.7 ms and a few frames in a hundred run late, each a flip to 30 and back (50-58 fps on the overlay); with least = most = 0 those
+frames show one vsync late instead and the world steps once a frame as at 60. Cap 60 writes 0, 0; 30 writes 1, 1; the bytes the game had come back at the game's own frame rate. Found
+2026-11-12 (LAS recomp's pace.c describes the same bytes for 1.0.1; the layout did not change).

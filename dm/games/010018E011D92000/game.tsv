@@ -32,10 +32,12 @@ app_pool	0x80000000
 sys_resource	0x1000000
 
 # ---- Frame rate ----
-# Unity sets Application.targetFrameRate to 30 when entering the field. The build-gated engine limiter raises it; display pacing also ignores the game's interval 2.
+# Unity sets Application.targetFrameRate to 30 when entering the field. The build-gated engine limiter (the fps_lock row below) raises it; display pacing also ignores the game's interval 2.
 # DM_FPS_TARGET=30 DM_PRESENT_INTERVAL=game restores the original rate.
 fps_target	60
 present_interval	display
+# fps_lock <main build> <kind> <place> <copies> <scale> <name>: an engine frame limit the host sets to the frame rate cap (hle_fpslock.c; README.md, Engine frame-limit row)
+fps_lock	38f59cbda2eb9c44b72f94c4d25935a2	fps_i32	@0x4afc868	1	0	Unity targetFrameRate
 
 # ---- Shader split ----
 shader_groups	/Data/=data

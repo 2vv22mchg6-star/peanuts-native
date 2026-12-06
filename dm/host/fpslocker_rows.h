@@ -369,6 +369,124 @@ static inline unsigned fpw_apply(const struct fpw_rows *rows, uint64_t base,
                                  fpw_write_fn write) {
   return fpw_apply_context(rows, base, 0, fps, 0, read, write);
 }
+// A profile's engine frame-limit rows (game.tsv fps_lock, DM_FPS_LOCK_ROWS; android/app/build.gradle fpsLockOf). Unlike the reviewed
+// rows above, these are not applied here: each becomes one of hle_fpslock.c's lock_t rows, which follow the frame rate cap (fps_target) with their own
+// guards, restore and presentation rules. One row: <main build>,<kind>,<path>,<copies>,<scale>,<what>, ';' between rows. The path is @0x<field> (the field
+// at main + field) or 0x<global>/0x<member>.../0x<field> (the pointer at main + global, then up to three more pointers at the object reached + each member,
+// then the field at the last object + field). scale: the ticks a second of ticks_u32 (at least 120), 0 for every other kind. what: the row's name in the log.
+// The kind numbers are hle_fpslock.c's enum (checked there); 9, the framework step count, is the profile's fps_steps rows, not a row here
+#define FPL_MAX_ROWS 16
+#define FPL_WHAT 48
+enum { FPL_FPS_F32, FPL_VSYNCS_I32, FPL_MS_F32, FPL_FPS_I32, FPL_TICKS_U32, FPL_SECS_F32, FPL_MODE_U32, FPL_FPS_F64, FPL_MIN_VSYNCS_I32, FPL_STEPS_I32,
+       FPL_EXTRA_VSYNCS_U8, FPL_NKINDS };
+struct fpl_row {
+  char what[FPL_WHAT];
+  uint64_t ptr_off;
+  uint32_t field, scale;
+  uint8_t kind, copies, nderef;
+  uint16_t deref[3];
+};
+struct fpl_rows {
+  struct fpl_row row[FPL_MAX_ROWS];
+  unsigned n;
+};
+static inline unsigned fpl_width(unsigned kind) {   // the bytes one copy of a kind's field takes (its alignment)
+  return kind == FPL_FPS_F64 ? 8 : kind == FPL_EXTRA_VSYNCS_U8 ? 2 : 4;
+}
+// The rows of build in spec (0 when none is that build's), or -1 when any row of spec is malformed (then none applies)
+static inline int fpl_parse(const char *spec, const char *build, struct fpl_rows *out) {
+  static const char *const kinds[FPL_NKINDS] = {"fps_f32", "vsyncs_i32", "ms_f32", "fps_i32", "ticks_u32", "secs_f32", "mode_u32", "fps_f64",
+                                                "min_vsyncs_i32", NULL, "extra_vsyncs_u8"};
+  struct fpl_rows result = {0};
+  char buf[FPW_SPEC_SIZE];
+  if (!spec || !*spec) {
+    *out = result;
+    return 0;
+  }
+  if (strlen(spec) >= sizeof buf)
+    return -1;
+  strcpy(buf, spec);
+  char *save = NULL;
+  for (char *row = strtok_r(buf, ";", &save); row; row = strtok_r(NULL, ";", &save)) {
+    char *f[6], *p = row;
+    for (unsigned i = 0; i < 6; i++) {
+      f[i] = p;
+      char *comma = strchr(p, ',');
+      if (i < 5) {
+        if (!comma)
+          return -1;
+        *comma = 0;
+        p = comma + 1;
+      } else if (comma)
+        return -1;
+    }
+    size_t n = strlen(f[0]);
+    if (n < 28 || n > 64 || f[0][strspn(f[0], "0123456789abcdef")])
+      return -1;
+    struct fpl_row r = {0};
+    unsigned kind = FPL_NKINDS;
+    for (unsigned i = 0; i < FPL_NKINDS; i++)
+      if (kinds[i] && !strcmp(f[1], kinds[i]))
+        kind = i;
+    if (kind == FPL_NKINDS)
+      return -1;
+    r.kind = (uint8_t)kind;
+    unsigned w = fpl_width(kind);
+    char *path = f[2];
+    int direct = *path == '@';
+    if (direct)
+      path++;
+    uint64_t v[5];
+    unsigned nv = 0;
+    for (char *s = path, *slash;; s = slash + 1) {
+      slash = strchr(s, '/');
+      if (slash)
+        *slash = 0;
+      if (nv == 5 || !fpw_hex(s, &v[nv]))
+        return -1;
+      nv++;
+      if (!slash)
+        break;
+    }
+    if (direct) {   // the field at main + field
+      if (nv != 1 || !v[0] || v[0] > UINT32_MAX || (v[0] & (w - 1)))
+        return -1;
+      r.field = (uint32_t)v[0];
+    } else {   // a global pointer, up to three members, then the field
+      if (nv < 2 || !v[0] || (v[0] & 7) || v[nv - 1] > UINT32_MAX || (v[nv - 1] & (w - 1)))
+        return -1;
+      r.ptr_off = v[0];
+      r.nderef = (uint8_t)(nv - 2);
+      for (unsigned i = 0; i < r.nderef; i++) {
+        if (v[1 + i] > 0xffff)
+          return -1;
+        r.deref[i] = (uint16_t)v[1 + i];
+      }
+      r.field = (uint32_t)v[nv - 1];
+    }
+    r.copies = !strcmp(f[3], "1") ? 1 : !strcmp(f[3], "2") ? 2 : 0;
+    if (!r.copies || (kind == FPL_EXTRA_VSYNCS_U8 && r.copies != 1))
+      return -1;
+    if (!*f[4] || f[4][strspn(f[4], "0123456789")] || strlen(f[4]) > 10)
+      return -1;
+    unsigned long long scale = strtoull(f[4], NULL, 10);
+    if (kind == FPL_TICKS_U32 ? scale < 120 || scale > UINT32_MAX : scale != 0)
+      return -1;
+    r.scale = (uint32_t)scale;
+    size_t wn = strlen(f[5]);
+    if (!wn || wn >= FPL_WHAT ||
+        f[5][strspn(f[5], "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._/()'+:-")])
+      return -1;
+    memcpy(r.what, f[5], wn + 1);
+    if (strcmp(f[0], build))
+      continue;
+    if (result.n == FPL_MAX_ROWS)
+      return -1;
+    result.row[result.n++] = r;
+  }
+  *out = result;
+  return (int)result.n;
+}
 #endif
 
 // PEANUTS end
