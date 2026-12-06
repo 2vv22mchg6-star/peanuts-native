@@ -2,8 +2,16 @@
 """Build kits and mod kits for developers (peanuts/docs/BUILD-KITS.md, "Making and checking kits"): make each game's kit, prove it right, compare two releases and try kits
 on a phone. Python 3 and its standard library only; every command exits non-zero on any problem.
 
-  kits.py build [--only <title ID>...] [--version V]
+  kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]
       ./gradlew nxKits for the release's games (android/app/gradle.properties' nxGames, as the release APK) or these, with the fake pack engine (no stage).
+      --add: and these games, which the APK does not list: the signed index adds them (Kits.overlay). Only a data-only profile, without patches.py
+      (its patch tables as data, patches.tsv, are in its kit).
+  kits.py build --unsigned (--only <title ID>... | --add <title ID>...) [--version V] [--source TEXT]
+      for a test of Allow unsigned build kits (BUILD-KITS.md, "Unsigned kits"): nxKits for these games, then each one's kit as an UNSIGNED kit,
+      kit-<title ID>-unsigned.zip in android/app/build/nxkits-unsigned: kit.tsv says its version (the notes' newest), its source and the game's index row
+      (the app adds the game from it when it does not list the game). No manifest names it, so the app asks the player before it uses it.
+  kits.py install --unsigned --serial <serial> [--only <title ID>...]
+      the unsigned kits into the phone's Download folder (shared storage, never an app's own files): pick one with Use a kit file… and answer the question.
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
       each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules; --twice runs
       nxKits twice first and wants the same bytes both times.
@@ -11,8 +19,9 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
   kits.py diff <old manifest> <new manifest> [--kits <dir>...]
       each game unchanged, play only, build, new or gone; with the kits at hand, the files that changed.
-  kits.py install --serial <serial> [--only <title ID>...] [<dir>]
-      the kits and the manifest into the test app's cache over adb (dev.nxnative.android.test.peanuts only), for a test without GitHub.
+  kits.py install --serial <serial> [--only <title ID>...] [--app <package>] [<dir>]
+      the kits, the manifest and the game index into a test app's cache over adb (dev.nxnative.android.test.peanuts, or another test app with --app, never
+      the Peanuts Native app), for a test without GitHub.
   kits.py next [--only <title ID>...] [<dir>] [--date YYYY-MM-DD]
       a new version on top of the notes (peanuts/kits/games/<title ID>.tsv) of each release game, or these, that changed since its newest one: a draft with the
       authors and pull requests from the commits. Put its sentence in better words before you commit it.
@@ -67,6 +76,8 @@ MANIFEST_COLUMNS = '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay'
 SIGNING_KEY = 'peanuts/kits/signing-key.pub'   # the releases' public key a remote APK carries (build.gradle NX_KITS_KEY, Kits.signed)
 MAX_KIT = 64 << 20   # Kits.MAX_KIT: the app takes no manifest with a larger kit, so one would stop every game's kits
 TEST_APP = 'dev.nxnative.android.test.peanuts'   # never the Peanuts Native release (dev.nxnative.android.peanuts): players' data
+RELEASE_APP = 'dev.nxnative.android.peanuts'   # install --app refuses it
+INDEX_CODE = 48   # the index column that says the game's profile has code (build.gradle codeOf, Profile.parse, Kits.CODE_COLUMN): "1" with a patches.py
 KIT_TIME = (1980, 2, 1, 0, 0, 0)   # nxKits' fixed entry time, new GregorianCalendar(1980, 1, 1) (months count from 0)
 KIT_COMMENT = b'Developed by @davdxpx'   # every kit's zip comment, as nxKits writes it
 PLAY = ('profile.bin', 'seed', 'programs')
@@ -74,6 +85,9 @@ KINDS = ('about', 'new', 'game', 'fixed', 'changed', 'shaders', 'not')   # KitNo
 KNOWN = 'known'   # a build kit's known issue: a row above its versions for as long as it is true (KitNotes.KNOWN, the game's page in About › Games)
 SHADER_TABLES = ('shader_map.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
 ID = re.compile('[0-9A-F]{16}')
+UNSIGNED_DIR = 'android/app/build/nxkits-unsigned'   # kits.py build --unsigned: kits no manifest names, for a test of Allow unsigned build kits
+UNSIGNED_SOURCE = 'kits.py build --unsigned, a test kit not checked by the project'
+PHONE_DOWNLOAD = '/sdcard/Download'   # where install --unsigned puts them: the system file picker shows it
 MOD_DIR = 'android/app/build/nxmodkits'
 MOD_NOTES = 'peanuts/kits/mods'
 MOD_LIST = 'modkits.tsv'
@@ -122,9 +136,13 @@ def rules(repo):
         tools, kits = block(g, "tasks.register('nxPackTools', Zip)"), block(g, "tasks.register('nxKits')")
     except ValueError as e:
         raise Problem(f'android/app/build.gradle: {e}')
-    for want in ('''nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }''', "include 'dm/games/*/patches.py'", "exclude 'dm/games/*/mod_ports/**'"):
+    for want in ('''nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }''', "include 'dm/games/*/patches.py'", "exclude 'dm/games/*/mod_ports/**'",
+                 TABLES_BUNDLED):
         if want not in tools:
             raise Problem(f"build.gradle's nxPackTools no longer has {want}: kits.py's tools_files models a game's includes after it")
+    # a game's patch tables (patches.tsv) are kit data: a remote tools.zip must not carry them, or the launcher's key (PackCheck) and the packer's could read two copies
+    if any("'dm/games/*/patches.tsv'" in line and TABLES_BUNDLED not in line for line in tools.splitlines()):
+        raise Problem("build.gradle's nxPackTools takes dm/games/*/patches.tsv into a remote tools.zip too: only its kit carries a game's patch tables")
     excludes = [p for line in tools.splitlines() if line.strip().startswith('exclude ') for p in re.findall(r"'([^']+)'", line.split('//')[0])]
     m = re.search(r"def skip = \{ String rel -> rel\.startsWith\('mod_ports/'\) \|\| rel in \[([^\]]*)\] \|\| rel\.split\('/'\)\.any \{ it in \[([^\]]*)\] \}", kits)
     if not excludes or not m:
@@ -140,9 +158,12 @@ def walk(repo, g):
     return {f.relative_to(d).as_posix(): f for f in sorted(d.rglob('*')) if f.is_file()}
 
 
+TABLES_BUNDLED = "if (nxKits != 'remote') include 'dm/games/*/patches.tsv'"   # nxPackTools: a game's patch tables go into a bundled tools.zip only
+
+
 def tools_files(repo, g, mode, r, files=None):
     """What tools.zip takes of dm/games/<g>/ (nxPackTools), by its path in the zip: every file in a bundled APK, game.tsv in a remote one, patches.py in both, a mod port in none
-    (it comes as a mod kit, mod_make)"""
+    (it comes as a mod kit, mod_make). A remote one has no patches.tsv: the patch tables are data, which the game's kit carries (kit_files)"""
     out = {}
     for sub, f in (files if files is not None else walk(repo, g)).items():
         path = f'dm/games/{g}/{sub}'
@@ -152,7 +173,7 @@ def tools_files(repo, g, mode, r, files=None):
 
 
 def kit_files(repo, g, r, files=None):
-    """What nxKits puts of dm/games/<g>/ into the game's kit: no code (patches.py comes with the APK's tools.zip)"""
+    """What nxKits puts of dm/games/<g>/ into the game's kit: its data, patches.tsv too, and no code (patches.py comes with the APK's tools.zip)"""
     return {f'dm/games/{g}/{sub}': f for sub, f in (files if files is not None else walk(repo, g)).items()
             if sub not in r['skip_top'] and not set(sub.split('/')) & r['skip_part'] and not sub.endswith('.py') and not sub.startswith('mod_ports/')}
 
@@ -169,6 +190,23 @@ def release_games(repo):
         if line.startswith('nxGames='):
             return [g.strip() for g in line[len('nxGames='):].split(',') if g.strip()]
     raise Problem('android/app/gradle.properties has no nxGames row')
+
+
+def has_code(repo, g):
+    """Whether the game's profile has code (dm/games/<g>/patches.py): it comes only with an APK, so a kit cannot add the game (D1). Its patch tables as data rows
+    (patches.tsv) are no code: they come with the kit"""
+    return (Path(repo) / 'dm/games' / g / 'patches.py').is_file()
+
+
+def added_problems(repo, games):
+    """Why these games, which the release APK does not list, cannot be added by a build kit: no profile, or a profile with code. [] when each can"""
+    out = []
+    for g in games:
+        if not (Path(repo) / 'dm/games' / g / 'game.tsv').is_file():
+            out.append(f'{g}: no profile (dm/games/{g}/game.tsv)')
+        elif has_code(repo, g):
+            out.append(f'{g}: its profile has code (patches.py), which only an app release brings: a build kit cannot add the game')
+    return out
 
 
 def prewarm(repo):
@@ -328,6 +366,7 @@ def check_kit(repo, d, row, r, seeds, generated, allow_dev_seeds):
     prefix, play_names = f'dm/games/{g}/', {f'profiles/{g}.{x}' for x in PLAY}
     out += [f'{g}: {n} is neither in the game\'s folder nor one of its play files' for n in sorted(files) if not n.startswith(prefix) and n not in play_names]
     out += [f'{g}: {n} is code, which only the APK brings' for n in sorted(files) if n.endswith('.py')]
+    out += table_problems(g, files)
     # the game's folder: exactly what a bundled tools.zip takes of it from this tree, but its code
     bundled = {path: sha(f.read_bytes()) for path, f in tools_files(repo, g, 'bundled', r).items() if not path.endswith('.py')}
     out += [f'{g}: {x}' for x in compare(bundled, {n: sha(b) for n, b in files.items() if n.startswith(prefix)}, 'the tree (tools.zip)', 'the kit')]
@@ -349,6 +388,31 @@ def check_kit(repo, d, row, r, seeds, generated, allow_dev_seeds):
     return out
 
 
+REWRITER_DIR = Path(__file__).resolve().parents[2] / 'dm/tools'   # this checkout's rewriter, whose reader a remote app's packer runs on the kit's tables
+
+
+def table_problems(g, files):
+    """The kit's patch tables (dm/games/<g>/patches.tsv: data, a kit carries them; a fix may change them) read with the rewriter's own strict reader
+    (nso_match.read_patch_table) against the kit's game.tsv, as the phone's packer reads them after Kits.place: what it refuses, [] for none or a good one"""
+    tables, game = files.get(f'dm/games/{g}/patches.tsv'), files.get(f'dm/games/{g}/game.tsv')
+    if tables is None:
+        return []
+    if game is None:
+        return [f'{g}: its patches.tsv without its game.tsv, whose build rows it names']
+    if str(REWRITER_DIR) not in sys.path:
+        sys.path.insert(0, str(REWRITER_DIR))
+    import nso_match  # noqa: E402  (the rewriter's: no copy of its rules here)
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / 'game.tsv').write_bytes(game)
+        (Path(t) / 'patches.tsv').write_bytes(tables)
+        where = str(Path(t) / 'patches.tsv')
+        try:
+            nso_match.read_patch_table(where)
+        except (nso_match.TableError, UnicodeDecodeError) as e:
+            return [f'{g}: its patches.tsv is not one the rewriter reads ({str(e).replace(where, "patches.tsv")})']
+    return []
+
+
 def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
     """Every problem of the kits and the manifest in d, [] when they are right"""
     d = Path(d)
@@ -365,7 +429,7 @@ def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
     if complete:
         release = release_games(repo)
         out += [f'{g}: a release game without a kit' for g in release if g not in rows]
-        out += [f'{g}: a kit of a game the release does not have' for g in rows if g not in release]
+        out += [f'{g}: a kit of a game the release does not have, and {x.split(": ", 1)[1]}' for g in rows if g not in release for x in added_problems(repo, [g])]
     out += [f'{g}: no kit' for g in only if g not in rows]
     index = d / f'kits-index-{head["app"]}.tsv'
     if not index.is_file():
@@ -376,6 +440,17 @@ def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
             out += [f'{index.name} is of {app}'] if app != head['app'] else []
             out += [f'{g}: no row in {index.name}' for g in rows if g not in games]
             out += [f'{g}: a row in {index.name}, no kit' for g in games if g not in rows]
+            # a game the APK does not list: the app adds it (Kits.overlay) only from a row of the APK rows' shape whose code column is empty, and kits.py makes
+            # none for a profile with code
+            release, widths = set(release_games(repo)), {len(line.split('\t')) for line in games.values()}
+            out += [f'{index.name}: rows of {len(widths)} shapes ({", ".join(map(str, sorted(widths)))} columns): the app adds no game from a row of another shape'] if len(widths) > 1 else []
+            for g, line in games.items():
+                if g in release:
+                    continue
+                c = line.split('\t')
+                out += [f'{g}: in {index.name}: {x.split(": ", 1)[1]}' for x in added_problems(repo, [g])]
+                if len(c) <= INDEX_CODE or c[INDEX_CODE]:
+                    out.append(f'{g}: its row in {index.name} does not say its profile is data only (column {INDEX_CODE}): the app would not add it')
         except Problem as e:
             out.append(str(e))
     for baked, made in ((repo / BAKED, m), (repo / BAKED_INDEX, index)):
@@ -385,7 +460,11 @@ def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
 
 
 def build(repo, games, version, rerun=False):
-    """./gradlew nxKits for these games with the fake pack engine (no stage needed): build/nxkits"""
+    """./gradlew nxKits for these games with the fake pack engine (no stage needed): build/nxkits. A game the release APK does not list gets a kit and an index
+    row only when its profile is data only (added_problems)"""
+    bad = added_problems(repo, [g for g in games if g not in release_games(repo)])
+    if bad:
+        raise Problem('; '.join(bad))
     app = repo / 'android/app'
     gradlew = app / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
     cmd = [str(gradlew), 'nxKits', '-PnxApp=peanuts', '-PnxPackEngine=fake', f'-PnxVersion={version}', '-PnxGames=' + ','.join(games)]
@@ -396,6 +475,80 @@ def build(repo, games, version, rerun=False):
     print('+ ' + ' '.join(cmd[1:] + (['--rerun-tasks'] if rerun else [])), flush=True)
     if subprocess.run(cmd + (['--rerun-tasks'] if rerun else []), cwd=app).returncode:
         raise Problem('nxKits failed')
+
+
+def unsigned_kit(data, g, index_row=None, version='', source=UNSIGNED_SOURCE):
+    """An UNSIGNED kit's bytes from a kit nxKits made: the same files, and kit.tsv with the rows the app shows in its question (version, source) and the
+    game's index row (index: the app adds a game it does not list from it, Kits.unsignedInfo). Refused (Problem) for a kit with code: an unsigned kit is data only"""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+            files = {i.filename: z.read(i) for i in infos}
+    except (zipfile.BadZipFile, OSError, EOFError) as e:
+        raise Problem(f'{g}: not a zip ({e})')
+    if 'kit.tsv' not in files:
+        raise Problem(f'{g}: not a kit (no kit.tsv)')
+    code = [n for n in files if n.endswith(('.py', '.pyc'))]
+    if code:
+        raise Problem(f'{g}: the kit holds code ({", ".join(code)}): an unsigned kit is data only')
+    for what, value in (('version', version), ('source', source), ('index', index_row or '')):
+        if '\n' in value or what != 'index' and '\t' in value:
+            raise Problem(f'{g}: its {what} is not one line of text')
+    rows = files['kit.tsv'].decode('utf-8').rstrip('\n').split('\n')
+    rows = [r for r in rows if not r.startswith(('version\t', 'source\t', 'index\t'))]
+    at = next((i for i, r in enumerate(rows) if r.startswith('file\t')), len(rows))
+    extra = [f'version\t{version}'] * bool(version) + [f'source\t{source}'] * bool(source) + [f'index\t{index_row}'] * bool(index_row)
+    tsv = ('\n'.join(rows[:at] + extra + rows[at:]) + '\n').encode('utf-8')
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.comment = KIT_COMMENT
+        for i in infos:
+            info = zipfile.ZipInfo(i.filename, KIT_TIME)
+            info.create_system, info.external_attr = 3, 0o644 << 16
+            z.writestr(info, tsv if i.filename == 'kit.tsv' else files[i.filename], zipfile.ZIP_DEFLATED)
+    return b.getvalue()
+
+
+def make_unsigned(repo, d, games, out=None, source=UNSIGNED_SOURCE):
+    """Each game's kit in d (what kits.py build made) as an unsigned kit into out (UNSIGNED_DIR): kit-<title ID>-unsigned.zip, with its version, source and index
+    row. The paths written"""
+    out = Path(out or Path(repo) / UNSIGNED_DIR)
+    _, rows = read_manifest(one_manifest(d))
+    head = read_manifest(one_manifest(d))[0]
+    index = Path(d) / f'kits-index-{head["app"]}.tsv'
+    lines = read_index(index)[2] if index.is_file() else {}
+    out.mkdir(parents=True, exist_ok=True)
+    made = []
+    for g in games:
+        if g not in rows:
+            raise Problem(f'{g}: no kit in {d}')
+        notes = game_notes(repo, g)
+        data = unsigned_kit((Path(d) / rows[g]['file']).read_bytes(), g, lines.get(g), f'{notes[0]["version"]} unsigned' if notes else 'unsigned', source)
+        p = out / f'kit-{g}-unsigned.zip'
+        p.write_bytes(data)
+        made.append(p)
+    return made
+
+
+def install_unsigned(repo, serial, only=(), src=None):
+    """The unsigned kits (kits.py build --unsigned) into the phone's Download folder, each checked by its SHA-256, and the media scanner told, so the system file
+    picker of Use a kit file… shows them. Never into an app's own files: the app takes an unsigned kit only with the player's yes"""
+    src = Path(src or Path(repo) / UNSIGNED_DIR)
+    kits = sorted(src.glob('kit-*-unsigned.zip'))
+    kits = [k for k in kits if not only or k.name[4:20] in only]
+    for g in only:
+        if not any(k.name[4:20] == g for k in kits):
+            raise Problem(f'{g}: no unsigned kit in {src} (kits.py build --unsigned --only {g})')
+    if not kits:
+        raise Problem(f'no unsigned kit in {src} (kits.py build --unsigned --only <title ID>)')
+    for k in kits:
+        to = f'{PHONE_DOWNLOAD}/{k.name}'
+        adb(serial, 'push', str(k), to)
+        if adb(serial, 'shell', 'sha256sum', to).split()[:1] != [sha(k.read_bytes())]:
+            raise Problem(f'{to} on {serial} is not the file sent')
+        adb(serial, 'shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', f'file://{to}')
+    return (f'{len(kits)} unsigned kits in {PHONE_DOWNLOAD} on {serial}: turn on Settings › App › Build kits › Allow unsigned build kits, then Use a kit file…, '
+            'pick the kit and answer the question')
 
 
 def twice(repo, games, version):
@@ -674,13 +827,14 @@ def next_versions(repo, d, games, date=None):
     """A version on top of the notes of each game whose folder changed since its newest version, or whose kit in d is not the one that version stands for: a draft
     with the kind, the sentence, the authors and the pull requests from the commits, to be put in better words before it is committed"""
     out, date = [], date or datetime.date.today().isoformat()
+    kit_skip = rules(repo)['skip_top']   # build.gradle's nxKits skip list (README.md, the seeds, pc_build.tsv)
     rows = read_manifest(one_manifest(d))[1] if Path(d).is_dir() and list(Path(d).glob('kits-[0-9]*.tsv')) else {}
     for g in games:
         p, folder = repo / GAME_NOTES / f'{g}.tsv', f'dm/games/{g}'
         versions = game_notes(repo, g)
         since = git(repo, 'log', '-1', '--format=%H', '--', f'{GAME_NOTES}/{g}.tsv').strip() if versions else ''
         span = [f'{since}..HEAD'] if since else []
-        skip = lambda f: f.endswith(('README.md', '.py')) or f.startswith('mod_ports/')
+        skip = lambda f: f.endswith(('README.md', '.py')) or f.startswith('mod_ports/') or f in kit_skip   # what no kit carries
         commits, changed = [], set()
         for c in git(repo, 'log', '--reverse', '--format=%H', *span, '--', folder).split():
             files = [f[len(folder) + 1:] for f in git(repo, 'diff-tree', '--root', '-r', '--no-commit-id', '--name-only', c, '--', folder).split('\n') if f]
@@ -798,36 +952,42 @@ def adb(serial, *args):
     return r.stdout
 
 
-def install(repo, d, serial, only=()):
-    """The kits (only these games' with only) and the whole manifest into the test app's cache, files/peanuts/kits/<sha256>.zip and manifest.tsv, as
-    Kits.fetch leaves them: the app builds with them and fetches nothing it has. The test app's version must be the manifest's (Kits.manifest)"""
+def install(repo, d, serial, only=(), app=TEST_APP):
+    """The kits (only these games' with only), the whole manifest and the game index into a test app's cache, files/peanuts/kits/<sha256>.zip, manifest.tsv
+    and index.tsv, as Kits.fetch and Kits.refresh leave them: the app builds with them and fetches nothing it has, and from its next start lists the games
+    the index adds (Kits.overlay). The test app's version must be the manifest's (Kits.manifest). Never the Peanuts Native app"""
+    if app == RELEASE_APP or not re.fullmatch(r'dev\.nxnative\.android\.[a-z][a-z0-9.]*', app):
+        raise Problem(f'{app}: kits.py installs into a test app only (dev.nxnative.android.<suffix>), never the Peanuts Native app')
     m = one_manifest(d)
     head, rows = read_manifest(m)
     for g in only:
         if g not in rows:
             raise Problem(f'{g}: no kit in {d}')
-    v = re.search(r'versionName=(\S+)', adb(serial, 'shell', 'dumpsys', 'package', TEST_APP))
+    v = re.search(r'versionName=(\S+)', adb(serial, 'shell', 'dumpsys', 'package', app))
     if not v:
-        raise Problem(f'{TEST_APP} is not installed on {serial}')
+        raise Problem(f'{app} is not installed on {serial}')
     if v[1] != head['app']:
         raise Problem(f'the test app is {v[1]}, the kits are for {head["app"]}: the app takes a manifest of its own version only (kits.py build --version {v[1]})')
-    adb(serial, 'shell', 'run-as', TEST_APP, 'mkdir', '-p', 'files/peanuts/kits')
+    adb(serial, 'shell', 'run-as', app, 'mkdir', '-p', 'files/peanuts/kits')
 
     def put(src, name, want):
         tmp = f'/data/local/tmp/pn-{name}'
         adb(serial, 'push', str(src), tmp)
         try:
-            adb(serial, 'shell', 'run-as', TEST_APP, 'cp', tmp, f'files/peanuts/kits/{name}')
+            adb(serial, 'shell', 'run-as', app, 'cp', tmp, f'files/peanuts/kits/{name}')
         finally:
             adb(serial, 'shell', 'rm', '-f', tmp)
-        got = adb(serial, 'shell', 'run-as', TEST_APP, 'sha256sum', f'files/peanuts/kits/{name}').split()[:1]
+        got = adb(serial, 'shell', 'run-as', app, 'sha256sum', f'files/peanuts/kits/{name}').split()[:1]
         if got != [want]:
             raise Problem(f'files/peanuts/kits/{name} on {serial} is not the file sent')
     games = list(only) or list(rows)
     for g in games:
         put(Path(d) / rows[g]['file'], rows[g]['sha256'] + '.zip', rows[g]['sha256'])
     put(m, 'manifest.tsv', sha(m.read_bytes()))
-    return f'{len(games)} kits and {m.name} in {TEST_APP} on {serial}'
+    index = Path(d) / f'kits-index-{head["app"]}.tsv'
+    if index.is_file():
+        put(index, 'index.tsv', sha(index.read_bytes()))
+    return f'{len(games)} kits, {m.name}{" and " + index.name if index.is_file() else ""} in {app} on {serial} (force-stop the app: it reads the index at its start)'
 
 
 # ----- mod kits (BUILD-KITS.md, "Mod kits"): the tree
@@ -1063,12 +1223,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='kits.py', description=__doc__.split('\n\n')[0], epilog='Developed by @davdxpx.')
     sub = ap.add_subparsers(dest='cmd', required=True)
     only = dict(action='append', default=[], metavar='TITLE_ID')
-    p = sub.add_parser('build'); p.add_argument('--only', **only); p.add_argument('--version')
+    p = sub.add_parser('build'); p.add_argument('--only', **only); p.add_argument('--add', **only); p.add_argument('--version')
+    p.add_argument('--unsigned', action='store_true'); p.add_argument('--source', default=UNSIGNED_SOURCE)
     p = sub.add_parser('verify'); p.add_argument('dir', nargs='?'); p.add_argument('--complete', action='store_true'); p.add_argument('--only', **only)
     p.add_argument('--twice', action='store_true'); p.add_argument('--version'); p.add_argument('--allow-dev-seeds', action='store_true')
     p = sub.add_parser('equivalence'); p.add_argument('--only', **only)
     p = sub.add_parser('diff'); p.add_argument('old'); p.add_argument('new'); p.add_argument('--kits', action='append', default=[])
     p = sub.add_parser('install'); p.add_argument('dir', nargs='?'); p.add_argument('--serial', required=True); p.add_argument('--only', **only)
+    p.add_argument('--app', default=TEST_APP); p.add_argument('--unsigned', action='store_true')
     p = sub.add_parser('next'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--date')
     p = sub.add_parser('stamp'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--again', action='store_true')
     p = sub.add_parser('history'); p.add_argument('file', nargs='?')
@@ -1084,15 +1246,24 @@ def main(argv=None):
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(newline='\n', encoding='utf-8')   # release-kits.sh reads the output (a manifest, kit names): no CR LF on Windows
     repo = REPO
-    for g in getattr(a, 'only', None) or []:
+    for g in (getattr(a, 'only', None) or []) + (getattr(a, 'add', None) or []):
         if not ID.fullmatch(g):
             ap.error(f'not a title ID: {g}')
     d = Path(getattr(a, 'dir', None) or repo / DIR)
     try:
-        if a.cmd in ('build', 'verify') and a.only and (bad := [g for g in a.only if g not in release_games(repo)]):
-            raise Problem(f'not a release game (android/app/gradle.properties nxGames): {" ".join(bad)}')
-        if a.cmd == 'build':
-            build(repo, a.only or release_games(repo), a.version or version_of(repo))
+        if a.cmd in ('build', 'verify') and a.only and (bad := added_problems(repo, [g for g in a.only if g not in release_games(repo)])):
+            raise Problem('not a release game (android/app/gradle.properties nxGames), and a build kit cannot add it: ' + '; '.join(bad))
+        if a.cmd == 'build' and a.unsigned:
+            games = list(dict.fromkeys(a.only + a.add))
+            if not games:
+                raise Problem('build --unsigned makes the kits of the games named with --only or --add, one at least')
+            if bad := added_problems(repo, games):
+                raise Problem('an unsigned kit is data only: ' + '; '.join(bad))
+            build(repo, games, a.version or version_of(repo))
+            for p in make_unsigned(repo, d, games, source=a.source):
+                print(f'unsigned kit: {p.relative_to(repo).as_posix() if p.is_relative_to(repo) else p} (SHA-256 {sha(p.read_bytes())})')
+        elif a.cmd == 'build':
+            build(repo, list(dict.fromkeys((a.only or release_games(repo)) + a.add)), a.version or version_of(repo))
         elif a.cmd == 'verify':
             problems = twice(repo, a.only or release_games(repo), a.version or version_of(repo)) if a.twice else []
             problems += verify(repo, d, a.complete, a.only, a.allow_dev_seeds)
@@ -1113,8 +1284,10 @@ def main(argv=None):
             print(f'equivalence: for all {len(games)} games a remote tools.zip with the kit placed holds what a bundled one does')
         elif a.cmd == 'diff':
             print('\n'.join(diff(repo, a.old, a.new, a.kits)))
+        elif a.cmd == 'install' and a.unsigned:
+            print(install_unsigned(repo, a.serial, a.only))
         elif a.cmd == 'install':
-            print(install(repo, d, a.serial, a.only))
+            print(install(repo, d, a.serial, a.only, a.app))
         elif a.cmd == 'next':
             print('\n'.join(next_versions(repo, d, a.only or release_games(repo), a.date)) or 'no game changed since its newest version')
         elif a.cmd == 'stamp':

@@ -97,3 +97,10 @@ General host changes first needed here; each applies to every game:
 - Texture layout: NVN's automatic block height now truncates for every game (`pick_tile(ah * 3 / 16)`), which matters for this game's sparse textures; not re-checked here ([Automatic block height truncates](../../../docs/reference/rendering.md#automatic-block-height-truncates)).
 - The 53 geometry shaders and the 121 fully dynamic handles (type 4) are not supported.
 - 8- and 16-bit integer formats feeding float inputs still go through the CPU conversion (red line 99).
+
+## Engine frame-limit row (`fps_lock`)
+
+`fps_lock c9a3dd7702075ecd90101f4555389582 fps_f32 0x1295b3f0/0x434` (16.0.2; until 2026-12 a row of `hle_fpslock.c`'s `k_locks`): RE Engine's frame limit, a float at
+`[main+0x1295b3f0]+0x434` (the pointer is a global in main's bss). The frame loop (`main+0x6b106c8`) sleeps until `[+0x430]` / `[+0x434]` sixtieths of a second have passed (`[+0x430]` = 60)
+and steps the game by the time that really passed (`+0x41c`), so a higher limit runs the game faster in frames at the same speed. The game sets 30 after boot; it also asks for present
+interval 2, which the profile's `present_interval display` ignores. From masagrator's FPSLocker config for this build (FPSLocker-Warehouse, `patches/0100B04011742000/C9A3DD7702075ECD.yaml`).
