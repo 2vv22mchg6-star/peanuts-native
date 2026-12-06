@@ -104,6 +104,11 @@ final class Profile {
             if (row.startsWith(mainBuild + ",")) return true;
         return false;
     }
+    /** Display's one line where Fill is not offered (issue #362), null where it is: no shape rows at all, or aspect_plan rows only for other builds than the pack's */
+    static String noFill(Profile p, String mainBuild) {
+        if (p != null && p.fillable(mainBuild)) return null;
+        return p != null && !p.aspectPlan.isEmpty() ? "Fill: not available for this version of the game yet" : "Fill: not available for this game yet";
+    }
     // PEANUTS begin: tuning is opt-in for an exact device model and pack build.
     boolean threadTuningMatches(String model, String mainBuild) {
         if (mainBuild == null || threadTuning.isEmpty()) return false;

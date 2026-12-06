@@ -765,6 +765,7 @@ final class GameSettings {
     // 1.6.0's) offered it, and the game then started at 16:9
     static boolean fillable(Profile p, String mainBuild) { return p != null && p.fillable(mainBuild); }
     static boolean fillable(android.content.Context a, String id) { return fillable(Profile.of(id), mainBuild(a, id)); }
+    static String noFill(android.content.Context a, String id) { return Profile.noFill(Profile.of(id), mainBuild(a, id)); }   // Display's line where Fill is not offered, else null
     static boolean filling(android.content.Context a, String id) { Profile p = Profile.of(id); return p != null && p.filling(mainBuild(a, id), ScreenShape.CHOICE.equals(Prefs.aspect(a, id))); }
     // The opened card's own build (#701 review): two cards of one title on different builds (a 1.6.0 folder and a 1.9.0 .nup) took the card played last here,
     // so the dialog could offer Fill while its checked item and the row's value came from the other card
@@ -795,9 +796,12 @@ final class GameSettings {
     }
     // PEANUTS end
     private static void display(MainActivity a, Game g, Runnable done) {
-        boolean fill = fillable(Profile.of(g.titleId), mainBuild(g));   // PEANUTS: a third choice for a game that can fill (this pack's build, #362)
+        String why = Profile.noFill(Profile.of(g.titleId), mainBuild(g));   // null for a game that can fill, else the line that says why Fill is not offered
+        boolean fill = why == null;   // PEANUTS: a third choice for a game that can fill (this pack's build, #362)
         boolean guess = fill && Profile.of(g.titleId).aspectUntested;   // PEANUTS: rows nobody has run on a device (not in peanuts/aspect-tested.tsv)
-        String[] names = fill ? new String[] {Prefs.DISPLAY_NAMES[0], Prefs.DISPLAY_NAMES[1], FILL_NAME + (guess ? ". Untested on this game: it may look wrong or not start; pick Fit to go back" : "")} : Prefs.DISPLAY_NAMES;   // PEANUTS
+        String[] labels = {Prefs.DISPLAY_NAMES[0], Prefs.DISPLAY_NAMES[1], fill ? FILL_NAME + (guess ? ". Untested on this game: it may look wrong or not start; pick Fit to go back" : "") : why};   // PEANUTS
+        // where Fill is not offered, its line is greyed and can be neither picked nor focused (capItems, as Frame rate cap's)
+        android.widget.ListAdapter names = capItems(a, labels, new boolean[] {true, true, fill});
         new PadFocus.Builder(a).setTitle("Display: " + g.name).setSingleChoiceItems(names, filling(a, g) ? 2 : Prefs.stretch(a, g.titleId) ? 1 : 0, (x, w) -> {   // PEANUTS: names, Fill (the opened card's, #701 review)
             setDisplay(a, g, w);   // PEANUTS: setDisplay (Fill)
             x.dismiss();

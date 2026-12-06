@@ -240,6 +240,15 @@ public final class ProfileOptionsJvmTest {
         check(fill.fillable(v190), "the host's camera patch (aspect rows) holds for every build");
         fill.aspectPlan = "";
         check(fill.fillable(v190), "and with no aspect_plan rows at all");
+        // Display's line where Fill is not offered (#362): none where it is, one for a game with no shape rows, another for a version the rows do not cover
+        String noGame = "Fill: not available for this game yet", noVersion = "Fill: not available for this version of the game yet";
+        check(Profile.noFill(fill, v190) == null, "a game that can fill: no line");
+        check(noGame.equals(Profile.noFill(null, v190)) && noGame.equals(Profile.noFill(null, null)), "no profile: not for this game");
+        Profile none = Profile.parse(oldLine).get(0);
+        check(noGame.equals(Profile.noFill(none, v160)) && noGame.equals(Profile.noFill(none, null)), "no shape rows: not for this game");
+        none.aspectPlan = v160 + ",ratio_fmov,m0xe0ad68,0018211e";
+        check(Profile.noFill(none, v160) == null && Profile.noFill(none, null) == null, "rows for the pack's build, or its build not known: no line");
+        check(noVersion.equals(Profile.noFill(none, v190)), "rows for another build only: not for this version");
 
         // PEANUTS: two cards of one title on two builds (#701 review): a 1.6.0 folder and a 1.9.0 .nup, Fill stored for the title. Each card's dialog, checked item and
         // row value follow its own pack's build, not the card played last
