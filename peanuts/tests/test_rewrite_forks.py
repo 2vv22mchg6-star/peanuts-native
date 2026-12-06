@@ -279,8 +279,8 @@ class Wiring(unittest.TestCase):
 
     # the files before each later rewriter change of the same output, oldest first: #654 (scheduled offset jump tables through x18), #863 (the table base
     # between the check and the load in check_before_copy), #120's Round 65 (the spin wait search and the x18 scan decode each word once), Round 68 (the spin wait search
-    # in C through rwspin_native), #1310 (a br x18 table bounded by the same check on every path into it)
-    CHAIN = ('d98ba837b4c1', 'aa0f78aee5ab', '8e3599f57768', '5b7e6a2af704', '92ddfa4de33d')
+    # in C through rwspin_native), #1310 (a br x18 table bounded by the same check on every path into it), the pool's workers with the system's SIGTERM (pool_worker)
+    CHAIN = ('d98ba837b4c1', 'aa0f78aee5ab', '8e3599f57768', '5b7e6a2af704', '92ddfa4de33d', '6eb250120879')
 
     def test_the_pack_script_runs_it_in_the_worker(self):
         pack = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')

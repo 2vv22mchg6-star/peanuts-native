@@ -766,8 +766,21 @@ def in_parallel(fn, jobs, phase=None):
     try: import _multiprocessing   # noqa: F401
     except ImportError: return in_forks(fn, jobs, phase)
     # PEANUTS end
-    with multiprocessing.get_context('fork').Pool(min(WORKERS, len(jobs))) as pool:
+    with fork_pool(min(WORKERS, len(jobs))) as pool:
         return pool.starmap(fn, jobs)
+
+def fork_pool(n):
+    """in_parallel's pool of n forked workers. A SIGTERM while the workers start waits until each has its own (pool_worker)"""
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try: return multiprocessing.get_context('fork').Pool(n, pool_worker)
+    finally: signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+def pool_worker():
+    """A pool worker takes the system's SIGTERM, which ends it, instead of the script's handler. The pool's terminate() at the end of every `with`
+    sends each worker SIGTERM while it waits for its next task: with the handler, a worker raised SystemExit at that point, could wait for ever on a
+    lock it held, and the rewrite never ended."""
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 
 def in_spawned(fn, jobs, phase=None):
     """PEANUTS(upstream-candidate): in_parallel where there is no fork (Windows). A spawned worker cannot import this script, whose top level is the rewrite
