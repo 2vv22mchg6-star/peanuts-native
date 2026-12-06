@@ -14,7 +14,7 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       the unsigned kits into the phone's Download folder (shared storage, never an app's own files): pick one with Use a kit file… and answer the question.
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
       each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules, and each kit's
-      baseline within the release's gate epochs (docs/env_switches.tsv); --twice runs nxKits twice first and wants the same bytes both times.
+      baseline within the release's default-gate epochs (docs/env_switches.tsv); --twice runs nxKits twice first and wants the same bytes both times.
   kits.py equivalence [--only <title ID>...]
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
   kits.py diff <old manifest> <new manifest> [--kits <dir>...]
@@ -992,7 +992,7 @@ def published(new, old, history=None, repo=REPO):
     return out
 
 
-# ----- baselines: the gate epoch each game's kit was checked at (BUILD-KITS.md, "Baselines")
+# ----- baselines: the default-gate epoch each game's kit was checked at (BUILD-KITS.md, "Baselines")
 
 EPOCH = re.compile('0|[1-9][0-9]{0,5}')   # a baseline, as game.py takes it
 
@@ -1020,7 +1020,7 @@ def check_baselines(repo, d, app, rows):
     """What is wrong with the kits' baselines: one outside the release's window F to E (each kit's game.tsv's, every version), and from 0.2.0 on a manifest row
     without one or with another than its kit's"""
     sys.path.insert(0, str(REPO / 'dm/tools'))   # here, not at the top: the subcommands that check no window run without dm/tools
-    import env_switches  # the gates' table and the window F to E (docs/development.md "Gates")
+    import env_switches  # the default gates' table and the window F to E (docs/development.md "Default gates")
     (floor, top), out = env_switches.window(repo), []
     for g, row in rows.items():
         b = row.get('baseline')
@@ -1039,14 +1039,14 @@ def check_baselines(repo, d, app, rows):
         if b is not None and b != kit:
             out.append(f'{g}: the manifest says baseline {b}, its kit\'s game.tsv {kit}')
         if kit > top:
-            out.append(f'{g}: baseline {kit} is above this release\'s newest epoch {top} (docs/env_switches.tsv): the kit needs a newer app')
+            out.append(f'{g}: baseline {kit} is above this release\'s newest default-gate epoch {top} (docs/env_switches.tsv): the kit needs a newer app')
         elif kit < floor:
-            out.append(f'{g}: baseline {kit} is below this release\'s floor {floor} ({env_switches.RETIRED}): the old defaults it keeps are gone, raise its baseline in a new version')
+            out.append(f'{g}: baseline {kit} is below this release\'s default-gate floor {floor} ({env_switches.RETIRED}): the old defaults it keeps are gone, raise its baseline in a new version')
     return out
 
 
 def baseline_notes(g, changed, old_game, new_game, note):
-    """The notes of a game's next version: note, and a changed row when its baseline rose (it takes the newer default of each gate in between that it does not
+    """The notes of a game's next version: note, and a changed row when its baseline rose (it takes the newer default of each default gate in between that it does not
     hold); that row in note's place when the rise is all that changed"""
     was, now = game_baseline(old_game, f'{g}: game.tsv before'), game_baseline(new_game, f'{g}: game.tsv')
     if now <= was:

@@ -74,10 +74,11 @@ its kit carries them.
 
 ## Baselines
 
-A game's `baseline` in its `game.tsv` (0 without one) is the gate epoch it was checked at ([docs/development.md, Gates](../../docs/development.md#gates)). It
-travels in the kit, and from 0.2.0 on the manifest names it in its last column. A release plays kits within its window: from F, the newest retired epoch, to E,
-the newest epoch (`dm/tools/env_switches.py --epoch`). `kits.py verify` fails a kit whose baseline is above E, which needs a newer app, or below F, whose old
-defaults the app no longer has. Raising a game's baseline is a new version of its kit, published without an app release: `kits.py next` drafts its `changed` row.
+A game's `baseline` in its `game.tsv` (0 without one) is the default-gate epoch it was checked at
+([docs/development.md, Default gates](../../docs/development.md#default-gates)). It travels in the kit, and from 0.2.0 on the manifest names it in its last
+column. A release plays kits within its window: from F, the newest retired epoch, to E, the newest epoch (`dm/tools/env_switches.py --epoch`). `kits.py verify`
+fails a kit whose baseline is above E, which needs a newer app, or below F, whose old defaults the app no longer has. Raising a game's baseline is a new version
+of its kit, published without an app release: `kits.py next` drafts its `changed` row.
 
 ## The versions
 

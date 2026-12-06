@@ -924,7 +924,7 @@ if (nxGenericHost) {
                 new File(out, name).bytes = zip
                 def notes = new File(kitNotes, "${g}.tsv")
                 def version = notes.isFile() ? notes.readLines('UTF-8').find { it.startsWith('version\t') }.split('\t')[1] : '1.0.0'
-                // the gate epoch the game was checked at: game.tsv's baseline as game.py reads it, 0 without one. From 0.2.0 on the manifest names it
+                // the default-gate epoch the game was checked at: game.tsv's baseline as game.py reads it, 0 without one. From 0.2.0 on the manifest names it
                 // (kits.py has_baselines); a 0.1.x manifest keeps the seven columns its own kits.py wants. Apps before 0.2.0 read seven columns only (Kits.parse)
                 def game = new String(files["dm/games/$g/game.tsv".toString()] ?: new byte[0], 'UTF-8').readLines().findAll { it.trim() && !it.trim().startsWith('#') }
                 def row = game.collect { it.split('\t', -1) }.find { it[0].trim() == 'baseline' }

@@ -68,7 +68,7 @@ def in_kit(g, files):
 
 
 class Tree:
-    """A small tree: android/app/build.gradle (this repository's: its real rules), dm/tools/env_switches.py (the gates' window verify reads), gradle.properties'
+    """A small tree: android/app/build.gradle (this repository's: its real rules), dm/tools/env_switches.py (the default gates' window verify reads), gradle.properties'
     nxGames, the profiles, and build/nxkits"""
 
     def __init__(self, root, games=(A, B), version=V):
@@ -187,15 +187,15 @@ class Verify(unittest.TestCase):
         self.assertProblem(f'{A}: its manifest row has a baseline, which a manifest of {V} has not')
 
     def test_baseline_window(self):
-        self.assertEqual(self.problems(), [], 'no gates: every kit is at 0 and in the window')
+        self.assertEqual(self.problems(), [], 'no default gates: every kit is at 0 and in the window')
         (self.t.root / 'docs').mkdir()
         (self.t.root / 'docs/env_switches.tsv').write_text(env_switches.HEAD + 'DM_VK_A\tswitch\tA.\t2\t1\t2027-01-04\nDM_VK_B\tswitch\tB.\n', encoding='utf-8')
         self.with_baseline(A, 2)
         self.assertEqual(self.problems(), [])
         self.with_baseline(A, 3)
-        self.assertEqual(self.problems(), [f"{A}: baseline 3 is above this release's newest epoch 2 (docs/env_switches.tsv): the kit needs a newer app"])
+        self.assertEqual(self.problems(), [f"{A}: baseline 3 is above this release's newest default-gate epoch 2 (docs/env_switches.tsv): the kit needs a newer app"])
         (self.t.root / env_switches.RETIRED).write_text('name\tepoch\nDM_VK_OLD\t3\n', encoding='utf-8')
-        self.assertEqual(self.problems(), [f"{B}: baseline 0 is below this release's floor 3 ({env_switches.RETIRED}): the old defaults it keeps are gone, "
+        self.assertEqual(self.problems(), [f"{B}: baseline 0 is below this release's default-gate floor 3 ({env_switches.RETIRED}): the old defaults it keeps are gone, "
                                            'raise its baseline in a new version'])
         self.with_baseline(A, 7)
         self.assertIn(f"{A}: its kit's game.tsv: baseline '07' is not an epoch, a whole number from 0", kits.check_baselines(self.t.root, self.t.d, V, {
