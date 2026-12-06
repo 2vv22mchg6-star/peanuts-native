@@ -915,7 +915,17 @@ def people(repo, commits):
     left out and named on stderr; who only landed a commit (its committer) is no author of it"""
     authors, prs = [], []
     login = lambda mail: (re.fullmatch(r'(?:\d+\+)?([A-Za-z0-9-]+)@users\.noreply\.github\.com', mail) or [None, None])[1]
-    ask = lambda path, jq: subprocess.run(['gh', 'api', path, '--jq', jq], cwd=repo, capture_output=True, text=True).stdout.split() if shutil.which('gh') else []
+
+    def ask(path, jq):
+        """gh api's answer, split; nothing without gh, and nothing when the call fails, which stderr says: its error output is no login and no pull request"""
+        if not shutil.which('gh'):
+            return []
+        r = subprocess.run(['gh', 'api', path, '--jq', jq], cwd=repo, capture_output=True, text=True)
+        if r.returncode:
+            why = (r.stderr.strip() or r.stdout.strip() or f'exit {r.returncode}').splitlines()[0]
+            print(f'kits.py: gh api {path} failed ({why}): nothing from GitHub for it', file=sys.stderr)
+            return []
+        return r.stdout.split()
     for c in commits:
         mail, committer, subject, also = git(repo, 'show', '-s', '--format=%ae%n%ce%n%s%n%(trailers:key=Co-authored-by,valueonly,separator=%x09)', c).split('\n')[:4]
         base = 'repos/{owner}/{repo}/commits/' + c

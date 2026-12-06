@@ -947,6 +947,26 @@ class Versions(unittest.TestCase):
         self.assertEqual(self.next(), [f'{A} 2.0.0: Builds version 1.0.0 no more. (igawa6)'])
         self.assertEqual(kits.check_steps(kits.game_notes(self.t.root, A)), [])
 
+    def test_a_failed_gh_call_gives_nothing(self):
+        """gh api that fails (no network, no login, a commit GitHub does not know) gives no login and no pull request: stderr says so, and its error output
+        never goes into the notes"""
+        self.change({f'dm/games/{A}/shader_map.tsv': b'k1\nk2\nk3\n'}, 'A change without its number', author='x@example.invalid')
+        run, err = subprocess.run, io.StringIO()
+
+        def fake(args, **kw):
+            if args[0] == 'gh':   # what gh prints for a commit GitHub does not know: the body on stdout, the error on stderr, exit 1
+                return subprocess.CompletedProcess(args, 1, stdout='{"message":"Not Found","status":"404"}\n', stderr='gh: Not Found (HTTP 404)\n')
+            return run(args, **kw)
+        with unittest.mock.patch.object(kits.shutil, 'which', lambda x: 'gh'), unittest.mock.patch.object(kits.subprocess, 'run', fake), \
+                unittest.mock.patch.object(kits.sys, 'stderr', err):
+            out = kits.next_versions(self.t.root, self.t.d, [A, B], date='2026-12-02')
+        self.assertEqual(out, [f'{A} 1.0.1: New shader list. (no author found)'])
+        self.assertEqual([n[2:] for n in kits.game_notes(self.t.root, A)[0]['notes']], [('', '')], 'no login, no pull request')
+        self.assertIn('kits.py: gh api repos/{owner}/{repo}/commits/', err.getvalue())
+        self.assertIn('failed (gh: Not Found (HTTP 404)): nothing from GitHub for it', err.getvalue())
+        self.assertIn('has no known GitHub login: add it by hand', err.getvalue())
+        self.assertNotIn('Not Found', (self.t.root / kits.GAME_NOTES / f'{A}.tsv').read_text(encoding='utf-8'))
+
     def test_a_delta_manifest(self):
         text = delta().format_manifest('0123456789ab', A, '456789abcdef', {'0000000000000001': '00000000000000aa'}).encode()
         self.change({f'dm/games/{A}/{kits.DELTA}': text}, 'Shader delta manifest (#14)')
