@@ -91,10 +91,14 @@ class ImpactLines(unittest.TestCase):
             vk_impact.write_report(vk_impact.report_path(work, mb, head), mb, head, ('111111111111', '222222222222'),
                                    {G: (1, c), H: (25, {**c, 'changed': 0, 'failing': 0, 'stages': {}})})
             out = self.impact('--vk-work', work)
-        self.assertIn('translator entries (vk_impact.py, library v-111111111111 against v-222222222222): 1 of 2 local game(s) change', out)
-        self.assertIn(f'Release Game ({G}, release, route): 7 of 100 entries change (pixel 5, vertex 2), 1 built at the base and not now', out)
-        self.assertIn(f'Source Game ({H}, source-built): 0 of 100 entries change, a sample of every 25th', out)
+        self.assertIn('shader impact of the translator (vk_impact.py, library v-111111111111 against v-222222222222): 1 of 2 local game(s) change', out)
+        self.assertIn('| game | title ID | kind | route | entries changed | stages | new | gone | no longer built | sample |', out)
+        self.assertIn(f'| Release Game | {G} | release | yes | 7 of 100 | pixel 5, vertex 2 | 0 | 0 | 1 | all |', out)
+        self.assertIn(f'| Source Game | {H} | source-built | no | 0 of 100 | - | 0 | 0 | 0 | every 25th |', out)
         self.assertIn(f'run their routes: {G}', out)
+        # pasted into a pull request body, it is a per-game impact table: the word impact, then table rows that start a line (indented as pr_ready prints them)
+        self.assertRegex(out, r'(?is)\bimpact\b.*\n\s*\|[^\n]*\|')
+        self.assertRegex(out, r'\n\s*\n\s*\| game \|', 'an empty line before the table, so Markdown sees a table')
 
 
 if __name__ == '__main__':

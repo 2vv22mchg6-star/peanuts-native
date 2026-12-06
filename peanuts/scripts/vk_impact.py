@@ -135,9 +135,10 @@ def read_report(path):
 
 
 def impact_lines(work, base, head, paths, cwd=None):
-    """The report's lines for pr_ready.py --impact and regress.py impact, [] when no changed path can change a library: each game measured (release or
-    source-built, whether it has a route) with its counts, the games whose entries change and have a route, or how to measure them. cwd: the checkout (None:
-    the current folder, as pr_ready.py's own git)"""
+    """The report's lines for pr_ready.py --impact and regress.py impact, [] when no changed path can change a library: a Markdown table of the games measured
+    (release or source-built, whether it has a route, the counts), which pasted under the pull request's impact heading is its per-game impact table, then the
+    games whose entries change and have a route; or how to measure them. Empty lines keep the table apart in Markdown. cwd: the checkout (None: the current
+    folder, as pr_ready.py's own git)"""
     if not any(CHAIN.match(p) for p in paths): return []
     mb, h = revs(base, head, cwd)
     rp = report_path(work, mb, h) if work else None
@@ -149,15 +150,16 @@ def impact_lines(work, base, head, paths, cwd=None):
     release = set(show('peanuts/release-titles.txt').stdout.split())
     routes = []
     changed = sum(1 for _, c in rows.values() if c['changed'] or c['failing'])
-    out = [f'translator entries (vk_impact.py, library v-{vb} against v-{vh}): {changed} of {len(rows)} local game(s) change']
+    out = [f'shader impact of the translator (vk_impact.py, library v-{vb} against v-{vh}): {changed} of {len(rows)} local game(s) change', '',
+           '| game | title ID | kind | route | entries changed | stages | new | gone | no longer built | sample |', '|---|---|---|---|---|---|---|---|---|---|']
     for g, (every, c) in sorted(rows.items()):
         name = next((l.split('\t')[1] for l in show(f'dm/games/{g}/game.tsv').stdout.splitlines() if l.startswith('name\t') and '\t' in l), g)
         route = show(f'dm/games/{g}/smoke.tsv').returncode == 0
         if route and (c['changed'] or c['failing']): routes.append(g)
-        what = [f'{c["changed"]} of {c["entries"]} entries change' + (f' ({", ".join(f"{s} {v}" for s, v in c["stages"].items())})' if c['stages'] else '')]
-        what += [f'{c[k]} {k}' for k in ('new', 'gone') if c[k]] + ([f'{c["failing"]} built at the base and not now'] if c['failing'] else []) + ([f'a sample of every {every}th'] if every > 1 else [])
-        out.append(f'  {name} ({g}, {"release" if g in release else "source-built"}{", route" if route else ""}): {", ".join(what)}')
-    if routes: out.append(f'  run their routes: {", ".join(routes)} (dm/games/<id>/smoke.tsv; scripts/regress.py check --games {",".join(routes)})')
+        cells = [name.replace('|', '\\|'), g, 'release' if g in release else 'source-built', 'yes' if route else 'no', f'{c["changed"]} of {c["entries"]}',
+                 ', '.join(f'{s} {v}' for s, v in c['stages'].items()) or '-', c['new'], c['gone'], c['failing'], f'every {every}th' if every > 1 else 'all']
+        out.append('| ' + ' | '.join(map(str, cells)) + ' |')
+    if routes: out += ['', f'run their routes: {", ".join(routes)} (dm/games/<id>/smoke.tsv; scripts/regress.py check --games {",".join(routes)})']
     return out
 
 

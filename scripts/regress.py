@@ -1480,7 +1480,7 @@ def cmd_impact(a):
     vk_impact = load_module('vk_impact', REPO / 'peanuts/scripts/vk_impact.py')
     try: vk = vk_impact.impact_lines(a.vk_work, rng.split('..')[0], rng.split('..')[1] or 'HEAD', list(r['changed']), REPO)
     except RuntimeError as e: raise HarnessError(f'impact: {e}') from None
-    if vk: L += ['', '### Translator entries', '', *(f'- {l.strip()}' for l in vk)]
+    if vk: L += ['', '### Translator entries', '', *(l.strip() for l in vk)]   # Markdown as it comes: its table stays a table
     md = '\n'.join(L) + '\n'
     out = Path(a.out) if a.out else ROOT / 'reports' / f'{datetime.datetime.now():%Y%m%d-%H%M%S}-impact' if a.root and ROOT.is_dir() else None   # without a harness root, the report is only printed
     if out:
