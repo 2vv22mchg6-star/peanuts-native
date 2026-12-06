@@ -415,15 +415,123 @@ class Equivalence(unittest.TestCase):
             self.assertEqual(kits.added_problems(t.root, [A]), [])
 
     def test_rules_refuse_tables_in_a_remote_tools_zip(self):
+        bundled = "if (nxKits != 'remote') include 'dm/games/*/patches.tsv'"
         with tempfile.TemporaryDirectory() as d:
             t = Tree(d)
             g = t.root / 'android/app/build.gradle'
-            g.write_text(g.read_text(encoding='utf-8').replace(kits.TABLES_BUNDLED, kits.TABLES_BUNDLED + "\n            include 'dm/games/*/patches.tsv'"), encoding='utf-8')
+            text = g.read_text(encoding='utf-8')
+            self.assertIn(bundled, text)
+            g.write_text(text.replace(bundled, bundled + "\n            include 'dm/games/*/patches.tsv'"), encoding='utf-8')
             with self.assertRaisesRegex(kits.Problem, 'remote tools.zip too'):
                 kits.rules(t.root)
-            g.write_text(g.read_text(encoding='utf-8').replace(kits.TABLES_BUNDLED + "\n", ''), encoding='utf-8')
-            with self.assertRaisesRegex(kits.Problem, 'no longer has'):
+            g.write_text(text.replace(bundled, "if (nxKits == 'remote') include 'dm/games/*/patches.tsv'"), encoding='utf-8')
+            with self.assertRaisesRegex(kits.Problem, 'remote tools.zip too'):
                 kits.rules(t.root)
+            g.write_text(text.replace("include 'dm/games/*/patches.py'", "if (nxKits != 'remote') include 'dm/games/*/patches.py'"), encoding='utf-8')
+            with self.assertRaisesRegex(kits.Problem, "every profile's patches.py"):
+                kits.rules(t.root)
+
+    def test_rules_refuse_a_line_they_cannot_read(self):
+        """An include or exclude of nxPackTools in a form kits.py does not read stops it, rather than model less than Gradle zips"""
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            g = t.root / 'android/app/build.gradle'
+            text = g.read_text(encoding='utf-8')
+            anchor = "            exclude 'dm/games/*/mod_ports/**'"
+            for line in ('            nxGames.each { include "dm/games/$it/extra.tsv" }', "            if (nxPackEngine == 'native') include 'dm/games/*/x.tsv'",
+                         "            if (nxKits != 'remote') exclude 'dm/games/*/x.tsv'"):
+                g.write_text(text.replace(anchor, anchor + '\n' + line), encoding='utf-8')
+                with self.assertRaises(kits.Problem, msg=line):
+                    kits.rules(t.root)
+            g.write_text(text.replace(anchor, anchor + "\n            from(new File(repo, 'dm/games')) { include '*/x.tsv' }"), encoding='utf-8')
+            with self.assertRaisesRegex(kits.Problem, 'more than the repository root'):
+                kits.rules(t.root)
+
+    def test_includes_come_from_build_gradle(self):
+        """tools_files takes nxPackTools' own patterns: a new include of a game's file there (a patch table's data file, say) is in the model with no edit to
+        kits.py, in the mode and for the games the line says"""
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            for g in (A, B):
+                (t.root / f'dm/games/{g}/patches.tsv').write_text('format\t1\n')
+                (t.root / f'dm/games/{g}/frame_step_helpers.tsv').write_text('# moved code\n')
+            r = kits.rules(t.root)
+            self.assertNotIn(f'dm/games/{A}/frame_step_helpers.tsv', kits.tools_files(t.root, A, 'remote', r))
+            g = t.root / 'android/app/build.gradle'
+            anchor = "            exclude 'dm/games/*/mod_ports/**'"
+            g.write_text(g.read_text(encoding='utf-8').replace(anchor, anchor + "\n            if (nxKits == 'remote') include 'dm/games/*/frame_step_helpers.tsv'"),
+                         encoding='utf-8')
+            r = kits.rules(t.root)
+            self.assertIn(f'dm/games/{A}/frame_step_helpers.tsv', kits.tools_files(t.root, A, 'remote', r))
+            self.assertIn(f'dm/games/{B}/frame_step_helpers.tsv', kits.tools_files(t.root, B, 'remote', r, apk=False))
+            self.assertNotIn(f'dm/games/{B}/frame_step_helpers.tsv', kits.tools_files(t.root, B, 'bundled', r, apk=False))
+            self.assertIn(f'dm/games/{A}/frame_step_helpers.tsv', kits.tools_files(t.root, A, 'bundled', r))
+
+    def test_files_the_tables_name(self):
+        """The files a patches.tsv's rows name below the profile folder (variant_rows, variant_pin, step_reloc_block) are data: in the kit and a bundled
+        tools.zip, not a remote one; equivalence finds one the folder lacks or build.gradle leaves out, verify a kit that lacks one"""
+        tables = ('format\t1\n'
+                  f'variant_rows\t60\t{"a" * 32}\tspeedfix60/main.tsv\t{"b" * 64}\tA mod (someone)\n'
+                  f'variant_pin\t60\tspeedfix60/romfs.tsv\t{"c" * 64}\n'
+                  f'step_reloc_block\t{"a" * 32}\tframe_step_helpers.tsv\t{"d" * 64}\tA mod (someone)\n')
+        self.assertEqual(kits.table_files(tables), {'speedfix60/main.tsv': 'b' * 64, 'speedfix60/romfs.tsv': 'c' * 64, 'frame_step_helpers.tsv': 'd' * 64})
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            gd = t.root / f'dm/games/{A}'
+            (gd / 'patches.tsv').write_text(tables)
+            (gd / 'speedfix60').mkdir()
+            for n in ('speedfix60/main.tsv', 'speedfix60/romfs.tsv', 'frame_step_helpers.tsv'):
+                (gd / n).write_text('# rows\n')
+            r = kits.rules(t.root)
+            kit, bundled, remote = kits.kit_files(t.root, A, r), kits.tools_files(t.root, A, 'bundled', r), kits.tools_files(t.root, A, 'remote', r)
+            for n in ('patches.tsv', 'speedfix60/main.tsv', 'speedfix60/romfs.tsv', 'frame_step_helpers.tsv'):
+                self.assertIn(f'dm/games/{A}/{n}', kit)
+                self.assertIn(f'dm/games/{A}/{n}', bundled)
+                self.assertNotIn(f'dm/games/{A}/{n}', remote)
+            self.assertEqual(kits.equivalence(t.root, [A, B]), [])
+            files = {n: f.read_bytes() for n, f in kit.items()}
+            self.assertFalse(any('the kit lacks' in x for x in kits.table_problems(A, files)), kits.table_problems(A, files))
+            del files[f'dm/games/{A}/frame_step_helpers.tsv']
+            self.assertIn(f'{A}: its patches.tsv names frame_step_helpers.tsv, which the kit lacks', kits.table_problems(A, files))
+            (gd / 'speedfix60/romfs.tsv').unlink()
+            self.assertEqual(kits.equivalence(t.root, [A]), [f'{A}: its patches.tsv names speedfix60/romfs.tsv, which dm/games/{A}/ lacks'])
+            (gd / 'speedfix60/romfs.tsv').write_text('# rows\n')
+            (gd / 'patches.tsv').write_text(tables.replace('speedfix60/romfs.tsv', 'obj/romfs.tsv'))
+            (gd / 'obj').mkdir()
+            (gd / 'obj/romfs.tsv').write_text('# rows\n')
+            self.assertEqual(kits.equivalence(t.root, [A]), [f'{A}: its patches.tsv names obj/romfs.tsv, which build.gradle leaves out of a bundled tools.zip'])
+
+
+class ToolsZipModel(unittest.TestCase):
+    """kits.py's model of a game's files in tools.zip and in its kit against build.gradle's lines, spelled out here, for every profile in dm/games: as a
+    release game (nxGames.each) and as any other profile (the dm/games/*/ lines only). A tools.zip Gradle made for both modes matched it file for file"""
+
+    def test_every_profile(self):
+        r = kits.rules(REPO)
+        tools = kits.block((REPO / 'android/app/build.gradle').read_text(encoding='utf-8'), "tasks.register('nxPackTools', Zip)")
+        for line in ('nxGames.each { include nxKits == \'remote\' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }', "include 'dm/games/*/patches.py'",
+                     "if (nxKits != 'remote') include 'dm/games/*/patches.tsv'", "exclude 'dm/games/*/mod_ports/**'",
+                     "exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin', 'dm/games/*/pc_build.tsv'",
+                     "exclude 'dm/games/*/thread_cuts.py'"):
+            self.assertIn(line, tools, 'a line this test spells out')
+        defaults = [kits.ant(p) for p in kits.DEFAULT_EXCLUDES]
+        out = lambda sub: (sub in ('README.md', 'vk_prewarm.bin', 'vk_programs.bin', 'pc_build.tsv', 'thread_cuts.py') or sub.startswith('mod_ports/')
+                           or bool(set(sub.split('/')[:-1]) & {'bin', 'obj', '__pycache__'}) or sub.split('/')[-1] == '.DS_Store' or any(e.match('x/' + sub) for e in defaults))
+        games = sorted(p.name for p in (REPO / 'dm/games').iterdir() if (p / 'game.tsv').is_file())
+        self.assertGreater(len(games), 200)
+        for g in games:
+            files = kits.walk(REPO, g)
+            have = lambda *subs: {f'dm/games/{g}/{s}' for s in subs if s in files}
+            self.assertEqual(set(kits.tools_files(REPO, g, 'bundled', r, files)), {f'dm/games/{g}/{s}' for s in files if not out(s)}, g)
+            self.assertEqual(set(kits.tools_files(REPO, g, 'remote', r, files)), have('game.tsv', 'patches.py'), g)
+            self.assertEqual(set(kits.tools_files(REPO, g, 'bundled', r, files, apk=False)), have('patches.py', 'patches.tsv'), g)
+            self.assertEqual(set(kits.tools_files(REPO, g, 'remote', r, files, apk=False)), have('patches.py'), g)
+            kit = kits.kit_files(REPO, g, r, files)
+            self.assertEqual(set(kit), {f'dm/games/{g}/{s}' for s in files if not out(s) and not s.endswith('.py')}, g)
+            # every file its patch tables name rides in the kit and a bundled tools.zip, with the bytes its row pins
+            for n, h in (kits.table_files(files['patches.tsv'].read_text(encoding='utf-8')) if 'patches.tsv' in files else {}).items():
+                self.assertIn(f'dm/games/{g}/{n}', kit, f'{g}: {n}')
+                self.assertEqual(kits.sha(files[n].read_bytes()), h, f'{g}: {n}')
 
 
 class Gradle(unittest.TestCase):

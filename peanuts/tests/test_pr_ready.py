@@ -45,11 +45,13 @@ class PrReady(unittest.TestCase):
         """build.gradle's kit rule as the head carries it (kits.rules reads the two blocks); skip: nxKits' skipped names"""
         self.write('android/app/build.gradle', textwrap.dedent(f'''\
             tasks.register('nxPackTools', Zip) {{
-                nxGames.each {{ include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }}
-                include 'dm/games/*/patches.py'
-                if (nxKits != 'remote') include 'dm/games/*/patches.tsv'
-                exclude 'dm/games/*/mod_ports/**'
-                exclude '**/__pycache__/**'
+                from(repo) {{
+                    nxGames.each {{ include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }}
+                    include 'dm/games/*/patches.py'
+                    if (nxKits != 'remote') include 'dm/games/*/patches.tsv'
+                    exclude 'dm/games/*/mod_ports/**'
+                    exclude '**/__pycache__/**'
+                }}
             }}
             tasks.register('nxKits') {{
                 def skip = {{ String rel -> rel.startsWith('mod_ports/') || rel in ['README.md', {skip}] || rel.split('/').any {{ it in ['__pycache__'] }} || rel.endsWith('.py') }}

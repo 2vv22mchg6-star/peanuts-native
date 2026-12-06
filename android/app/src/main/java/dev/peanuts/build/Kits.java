@@ -770,7 +770,7 @@ public final class Kits {
         if (!manifest(c).containsKey(id) && !baked(c).containsKey(id)) return "this app version has no game " + id;
         String dirPrefix = "dm/games/" + id + "/", playPrefix = "profiles/" + id + ".";
         for (String n : files.keySet()) {
-            if (n.endsWith(".py")) return "it holds code (" + n + ")";
+            if (n.endsWith(".py") || n.endsWith(".pyc")) return "it holds code (" + n + ")";   // compiled code too, as an unsigned kit (unsignedInfo)
             if (!n.equals("kit.tsv") && !n.startsWith(dirPrefix) && !n.startsWith(playPrefix)) return "it holds a file of another game (" + n + ")";
             if (n.contains("..")) return "it holds a file outside its folder (" + n + ")";
         }

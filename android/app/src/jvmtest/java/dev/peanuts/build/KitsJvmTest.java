@@ -224,6 +224,8 @@ public final class KitsJvmTest {
                 "profiles/" + ID + ".profile.bin", "PNRP");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tThe APK's\n",
                 "dm/games/" + ID + "/patches.py", "import os\n")), apk), "holds code"), "a kit file with code");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tThe APK's\n",
+                "dm/games/" + ID + "/__pycache__/patches.cpython-314.pyc", "x")), apk), "holds code"), "a kit file with compiled code");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tChanged\n")), apk),
                 "game.tsv is not the app's own"), "a kit file that changes game.tsv");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tThe APK's\n",
@@ -466,6 +468,15 @@ public final class KitsJvmTest {
                 "holds code"), "patches.py is refused, with why");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", g + "tool.pyc", "x"})), apk, fullTable),
                 "holds code"), "compiled code too");
+        // the files a patches.tsv's rows name below the profile folder (a variant's rows, a frame step's moved code: variant_rows, variant_pin,
+        // step_reloc_block) are data: an unsigned kit may carry them, in a folder of the game's too, and the player is asked as for any other
+        byte[] withData = ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", g + "patches.tsv", "format\t1\n", g + "frame_step_helpers.tsv", "# moved code\n",
+                g + "speedfix60/main.tsv", "# rows\n", g + "speedfix60/romfs.tsv", "# rows\n"});
+        Kits.Taken dataKit = Kits.importFile(c, new ByteArrayInputStream(withData), apk, fullTable);
+        check(dataKit.ask != null && dataKit.ask.titleId.equals(ID) && !dataKit.unsigned && Kits.pending(c, sha(withData)).isFile(), "an unsigned kit with the tables' data files is asked about");
+        Kits.declineUnsigned(c, sha(withData));
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", g + "speedfix60/rows.pyc", "x"})), apk, fullTable),
+                "holds code"), "compiled code in a folder of the game's too");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\nNot A Key\tx\n"})), apk, fullTable),
                 "not a key"), "a malformed game.tsv row is refused");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "title_id\t" + OTHER + "\n"})), apk, fullTable),
