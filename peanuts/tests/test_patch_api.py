@@ -8,8 +8,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 IMPORTS = {'nso_asm', 'struct'}
 CTX = {'here', 'emit', 'state', 'site', 'put', 'render_scale'}
-# a profile that may import more, with the reason
-EXCEPTIONS = {'01006F8002326000': ({'hashlib', 'os'}, 'reads the speed-fix files it pins by SHA-256 beside its patches.py')}
+# a profile that may import more, with the reason (none: Animal Crossing's pinned rows files are patches.tsv variant_rows now)
+EXCEPTIONS = {}
 
 
 def nso_asm_names():

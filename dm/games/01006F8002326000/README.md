@@ -21,7 +21,7 @@ Android's Frame rate cap offers **Game owned** (the game's own 30 fps, the game 
 ["ACNH 60 FPS + SpeedFix"](https://github.com/tmouh/acnh-60fps) v1.4.5 by **tmouh** (CC BY-NC 4.0, [speedfix60/NOTICE.md](speedfix60/NOTICE.md)): the game's
 per-frame speeds halved and its frame counts doubled, so it plays at normal speed at 60 fps. Thanks to tmouh. Nothing to install: a pick applies at the next start.
 
-- **Code**: `patches.py` `VARIANT_CUTS['60']` for main build `ff1d1c05…` (3.0.3) reads [speedfix60/main.tsv](speedfix60/main.tsv), the mod's 6,810-record IPS
+- **Code**: [patches.tsv](patches.tsv) `variant_rows` (`VARIANT_CUTS['60']`) for main build `ff1d1c05…` (3.0.3) reads [speedfix60/main.tsv](speedfix60/main.tsv), the mod's 6,810-record IPS
   converted to cut rows with the game's original bytes (`dm/tools/ips_rows.py`); the pack's `60/main.*` is main rewritten a second time with them
   (`variant 60 main 60fps`). Another main build gets no variant.
 - **Game data**: the mod changes four files (`Bcsv/ItemNpcFtrActionParam.bcsv`, `Bcsv/ItemNpcWherearenFtrActionParam.bcsv`, `Bcsv/NpcInterest.bcsv`,

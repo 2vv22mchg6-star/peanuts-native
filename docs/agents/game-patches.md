@@ -133,7 +133,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### Animal Crossing: New Horizons
 
-[Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md), `01006F8002326000`, [patches.py](../../dm/games/01006F8002326000/patches.py).
+[Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md), `01006F8002326000`, [patches.tsv](../../dm/games/01006F8002326000/patches.tsv).
 
 - **`build`**, frame rate, at goal, judgement: Animal Crossing: New Horizons' 60 fps variant (VARIANT_CUTS['60']: tmouh's ACNH 60 FPS + SpeedFix v1.4.5, speedfix60/main.tsv). A third-party mod's patch for one main build, used as its author made it: another main build needs the author's patch for that build
 
@@ -406,11 +406,11 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### Hyrule Warriors: Age of Calamity
 
-[Hyrule Warriors: Age of Calamity](../../dm/games/01002B00111A2000/README.md), `01002B00111A2000`, [patches.py](../../dm/games/01002B00111A2000/patches.py).
+[Hyrule Warriors: Age of Calamity](../../dm/games/01002B00111A2000/README.md), `01002B00111A2000`, [patches.tsv](../../dm/games/01002B00111A2000/patches.tsv).
 
 - **`build` → `game`**, frame rate, blocked: frame-step stubs have no function-matched form yet, judgement: 60 fps frame step: the KIDS frame task and frame-rate block. The game's own frame code; only the host's frame-step state page is shared. Fire Emblem: Three Houses and Taiko Risshiden V DX run on KTGL too, with other frame code
 
-- **1.3.0 `main`** `c3cf52bf…` ([patches.py:182](../../dm/games/01002B00111A2000/patches.py#L182))
+- **1.3.0 `main`** `c3cf52bf…` ([patches.tsv:18](../../dm/games/01002B00111A2000/patches.tsv#L18))
   - frame step `+0x857d7c`: scene timeline frame advance: once a 1/30 s tick of game time (state +0x14; target 0 = every update)
   - frame step `+0x857da0`: scene timeline frames left: counted once a 1/30 s tick of game time (state +0x14; target 0 = every update)
   - frame step `+0x8d94b0`: KTGL device config present interval: 1 above a 30 fps cap, else the game's 2 (state page target fps)
@@ -1015,11 +1015,11 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### Metroid Dread
 
-[Metroid Dread](../../dm/games/010093801237C000/README.md), `010093801237C000`, [patches.py](../../dm/games/010093801237C000/patches.py).
+[Metroid Dread](../../dm/games/010093801237C000/README.md), `010093801237C000`, [patches.tsv](../../dm/games/010093801237C000/patches.tsv).
 
 - **`build` → unreviewed**, frame rate, unreviewed, judgement: cutscene frame time from the game clock at a 60 fps target. The engine's per-frame function picks the cutscene's audio clock over the game clock by a predicate at a fixed offset
 
-- **2.1.0 `main`** `646761f6…` ([patches.py:31](../../dm/games/010093801237C000/patches.py#L31))
+- **2.1.0 `main`** `646761f6…` ([patches.tsv:15](../../dm/games/010093801237C000/patches.tsv#L15))
   - frame step `+0x119a320`: cutscene frame time: the audio clock only below a 60 fps target (state page target fps; 0 and 30 = the original predicate)
 
 ### Monster Hunter Rise
@@ -1090,7 +1090,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### Paper Mario: The Thousand-Year Door
 
-[Paper Mario: The Thousand-Year Door](../../dm/games/0100ECD018EBE000/README.md), `0100ECD018EBE000`, [patches.tsv](../../dm/games/0100ECD018EBE000/patches.tsv), [patches.py](../../dm/games/0100ECD018EBE000/patches.py).
+[Paper Mario: The Thousand-Year Door](../../dm/games/0100ECD018EBE000/README.md), `0100ECD018EBE000`, [patches.tsv](../../dm/games/0100ECD018EBE000/patches.tsv).
 
 - **`build` → `game`**, frame rate, blocked: frame-step stubs have no function-matched form yet, judgement: frame step floor 2 → 1 vsync, and its frame step. The game's own clock floor and step
 
@@ -1350,7 +1350,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### The Legend of Zelda: Breath of the Wild
 
-[The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md), `01007EF00011E000`, [patches.tsv](../../dm/games/01007EF00011E000/patches.tsv), [patches.py](../../dm/games/01007EF00011E000/patches.py).
+[The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md), `01007EF00011E000`, [patches.tsv](../../dm/games/01007EF00011E000/patches.tsv).
 
 - **`build` → `game`**, frame rate, gap, judgement: interval controller: the lower bound and the GPU-time path. Sead::GameFrameworkNx's interval controller in this build; Tears of the Kingdom shares sead but not this code
 - **`build` → `game`**, frame rate, blocked: frame-step stubs have no function-matched form yet, judgement: 60 fps frame step and render scale (ksys::VFR). The game's own frame code; the frame-step state page is general
@@ -1392,11 +1392,11 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### The Legend of Zelda: Tears of the Kingdom
 
-[The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md), `0100F2C0115B6000`, [patches.py](../../dm/games/0100F2C0115B6000/patches.py).
+[The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md), `0100F2C0115B6000`, [patches.tsv](../../dm/games/0100F2C0115B6000/patches.tsv).
 
 - **`build` → `game`**, frame rate, blocked: frame-step stubs have no function-matched form yet, judgement: 60 fps frame step and render scale. The game's own timing object
 
-- **1.4.3 `main`** `277178b7…` ([patches.py:139](../../dm/games/0100F2C0115B6000/patches.py#L139))
+- **1.4.3 `main`** `277178b7…` ([patches.tsv:12](../../dm/games/0100F2C0115B6000/patches.tsv#L12))
   - frame step `+0xd5cc0`: view render size x the host render scale (1.0 = original)
   - frame step `+0xd5d80`: dynamic resolution only at render scale 1.0
   - frame step `+0x1fbc80`: D-pad menu fade starts at full rate under fractional steps (FPSLocker)

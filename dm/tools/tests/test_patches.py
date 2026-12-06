@@ -80,16 +80,14 @@ class Registry(unittest.TestCase):
                             f'{where}: no BINDING (docs/agents/game-patches.md, "Binding")')
 
     def test_game_code_files_hold_only_code(self):
-        # a game's tables are patches.tsv rows (data a build kit could carry); its patches.py keeps code only: FRAME_STEP functions, and a table it computes (VARIANT_CUTS read
-        # from a rows file). A literal table there belongs in patches.tsv (dm/games/README.md)
+        # a game's tables are patches.tsv rows (data a build kit could carry, a variant's pinned rows file included); its patches.py keeps code only: FRAME_STEP functions
+        # (dm/games/README.md)
         for p in MODS:
             if p.name != 'patches.py' or p.parent.parent != REPO / 'dm/games': continue
             for n in ast.parse(p.read_text(encoding='utf-8')).body:
                 names = [t.id for t in (n.targets if isinstance(n, ast.Assign) else []) if isinstance(t, ast.Name)]
                 for k in names:
-                    self.assertNotIn(k, ('CUTS', 'OBS', 'CAPABILITIES', 'MATCH_CUTS'), f'{p}: {k} is data: its rows go in patches.tsv')
-                    if k == 'VARIANT_CUTS':
-                        with self.assertRaises(ValueError, msg=f'{p}: a literal VARIANT_CUTS is data: its rows go in patches.tsv'): ast.literal_eval(n.value)
+                    self.assertNotIn(k, ('CUTS', 'OBS', 'CAPABILITIES', 'MATCH_CUTS', 'VARIANT_CUTS'), f'{p}: {k} is data: its rows go in patches.tsv (variant_cut, or variant_rows for a rows file)')
 
     def test_unreviewed_goals_stay_in_a_games_own_build_bound_patches(self):
         e = {'what': 'a cut', 'now': 'build', 'goal': 'unreviewed', 'purpose': 'memory', 'why': 'found at bring-up'}
@@ -352,6 +350,115 @@ BINDING = [{{'what': 'a cut', 'now': 'build', 'goal': 'game', 'purpose': 'frame 
         (self.d / 'game.tsv').unlink()
         with self.assertRaisesRegex(nso_match.TableError, 'no game.tsv'): self.read([])
 
+    STEP_PY = """from nso_asm import ADRP, B, NOP
+def frame_step(ctx):
+    ctx.site(0x1000, 'fd7bbea9'); ctx.site(0x2000, 'e0031faae0031faa')
+    start = ctx.here(); ctx.emit(ADRP(16, ctx.here(), ctx.state)); ctx.emit(0xb9400211)
+    ctx.emit(ADRP(17, ctx.here(), 0x1e93890)); ctx.emit(0xf9444a31)
+    ctx.emit(B(ctx.here(), 0x1004))
+    ctx.put(0x1000, [B(0x1000, start)], 'a stub')
+    second = ctx.here(); ctx.emit(0xa9bf47f0); ctx.emit(B(ctx.here(), start)); ctx.emit(B(ctx.here(), second))
+    ctx.put(0x2000, [B(0x2000, second), NOP], 'two words'); ctx.render_scale = 1
+FRAME_STEP = {'%s': frame_step}
+"""
+    STEP_ROWS = ['step_site\t{b}\t0x1000\tfd7bbea9', 'step_site\t{b}\t0x2000\te0031faae0031faa', 'step_label\t{b}\tfirst', 'step_adrp\t{b}\tx16\tstate\tthe state page',
+                 'step_word\t{b}\tb9400211\tldr w17,[x16]', 'step_adrp\t{b}\tx17\t0x1e93890\ta page', 'step_word\t{b}\tf9444a31\tldr x17,[x17,#0x890]',
+                 'step_b\t{b}\t0x1004\tback', 'step_put\t{b}\t0x1000\tb:first\ta stub', 'step_label\t{b}\tsecond', 'step_word\t{b}\ta9bf47f0\tstp',
+                 'step_b\t{b}\tfirst\tto the first stub', 'step_b\t{b}\tsecond\ta loop', 'step_put\t{b}\t0x2000\tb:second,d503201f\ttwo words', 'step_render_scale\t{b}']
+
+    @staticmethod
+    def record(fn, base, state):
+        words, sites, puts, pos = [], [], [], [base]
+        def emit(w): words.append(w); pos[0] += 4
+        ctx = type('ctx', (), {})(); ctx.here = lambda: pos[0]; ctx.emit = emit; ctx.state = state; ctx.render_scale = 0
+        ctx.site = lambda off, orig: sites.append((off, orig)); ctx.put = lambda off, ws, why: puts.append((off, list(ws), why))
+        fn(ctx)
+        return words, sites, puts, ctx.render_scale
+
+    def test_step_rows_give_the_frame_step_a_patches_py_defines(self):
+        py = self.d / 'patches.py'; py.write_text(self.STEP_PY % self.BID, encoding='utf-8')
+        want = nso_match.load_patch_file(str(py))['FRAME_STEP'][self.BID]
+        got = self.read([r.format(b=self.BID) for r in self.STEP_ROWS])
+        self.assertEqual(list(got), ['FRAME_STEP'])
+        for base, state in ((0x3000000, 0x2ff0000), (0x8000000, 0x9000000), (0x10000, 0x4000)):   # the same words wherever the patch area and the state page are
+            self.assertEqual(self.record(got['FRAME_STEP'][self.BID], base, state), self.record(want, base, state))
+        self.assertEqual(self.record(want, 0x8000000, 0x9000000)[3], 1)
+
+    def test_malformed_step_rows_are_refused(self):
+        b, ok = self.BID, [r.format(b=self.BID) for r in self.STEP_ROWS]
+        bad = {
+            f'step_site\t{self.SDK}\t0x10\t1f2003d5': 'sdk build',
+            f'step_site\t{self.NRO}\t0x10\t1f2003d5': 'frame step stubs are a main',
+            f'step_site\t{b}\t0x10\t1f2003': 'whole 4-byte words',
+            f'step_word\t{b}\t1f2003d51f2003d5\tnote': 'one instruction',
+            f'step_word\t{b}\t1F2003D5\tnote': 'one instruction',
+            f'step_word\t{b}\t1f2003d5\t ': 'no note',
+            f'step_word\t{b}\t1f2003d5': 'cells',
+            f'step_adrp\t{b}\tx31\tstate\tn': 'x0 to x30',
+            f'step_adrp\t{b}\tw16\tstate\tn': 'x0 to x30',
+            f'step_adrp\t{b}\tx16\tState\tn': 'target',
+            f'step_b\t{b}\tnowhere\tn': 'not defined above',
+            f'step_b\t{b}\t0x010\tn': 'leading zeros',
+            f'step_label\t{b}\tFirst': 'lower case',
+            f'step_put\t{b}\t0x3000\tb:nowhere\tr': 'not defined above',
+            f'step_put\t{b}\t0x3000\tnop\tr': 'put word',
+            f'step_put\t{b}\t0x3000\td503201f\t ': 'no reason',
+            f'step_render_scale\t{b}': 'repeated',
+            f'step_label\t{b}\tfirst': 'defined twice',
+            f'step_site\t{b}\t0x1000\tfd7bbea9': 'repeated',
+            f'step_put\t{b}\t0x1000\td503201f\tr': 'repeated',
+            f'step_jump\t{b}': 'unknown row',
+        }
+        for row, why in bad.items():
+            with self.assertRaisesRegex(nso_match.TableError, why, msg=row): self.read(ok + [row])
+        with self.assertRaisesRegex(nso_match.TableError, 'put nothing'): self.read([f'step_word\t{b}\td503201f\tnop'])
+        with self.assertRaisesRegex(nso_match.TableError, 'never used'): self.read(ok + [f'step_label\t{b}\tspare'])
+        with self.assertRaisesRegex(nso_match.TableError, 'not defined above'):   # a label is the position at its row: a branch goes back to one above it
+            self.read([f'step_put\t{b}\t0x1000\tb:later\tr', f'step_label\t{b}\tlater', f'step_word\t{b}\td503201f\tnop'])
+
+    ROWS_FILE = '# a header\n#\n# speed x1/2\n0x10\t08102e1e\t08102c1e\n\n0x20\t0b339352\t8b999952\n# frame counts x2\n0x1469c48\t0b3393520b339352\t8b9999528b999952\n'
+
+    def rows_files(self, rows=None, romfs=b'file\tx\n'):
+        import hashlib
+        (self.d / 'v').mkdir(exist_ok=True)
+        (self.d / 'v/main.tsv').write_text(self.ROWS_FILE if rows is None else rows, encoding='utf-8'); (self.d / 'v/romfs.tsv').write_bytes(romfs)
+        return [hashlib.sha256((self.d / f).read_bytes()).hexdigest() for f in ('v/main.tsv', 'v/romfs.tsv')]
+
+    def test_variant_rows_read_the_rows_file_it_pins(self):
+        sm, sr = self.rows_files()
+        rows = [f'variant_rows\t60\t{self.BID}\tv/main.tsv\t{sm}\tA mod (its author)', f'variant_pin\t60\tv/romfs.tsv\t{sr}']
+        self.assertEqual(self.read(rows), {'VARIANT_CUTS': {'60': {self.BID: [(0x10, '08102e1e', '08102c1e', 'A mod (its author): speed x1/2'),
+                                                                               (0x20, '0b339352', '8b999952', 'A mod (its author): speed x1/2'),
+                                                                               (0x1469c48, '0b3393520b339352', '8b9999528b999952', 'A mod (its author): frame counts x2')]}}})
+        self.assertEqual(self.read(rows[:1] + [f'variant_cut\t43\t{self.BID}\t0x40\t00000000\t11111111\t4:3'])['VARIANT_CUTS'].keys(), {'60', '43'})
+        (self.d / 'v/romfs.tsv').unlink()   # a file of the variant missing (an APK without the game's folder): no variant, nothing else stops
+        self.assertEqual(self.read(rows + [f'cut\t{self.BID}\t0x0\t00000000\t1f2003d5\tr']), {'CUTS': {self.BID: [(0, '00000000', '1f2003d5', 'r')]}})
+        self.rows_files(romfs=b'file\ty\n')   # a file that is there but not as pinned stops the rewrite
+        with self.assertRaisesRegex(nso_match.TableError, 'not the file this row pins'): self.read(rows)
+        sm, sr = self.rows_files()
+        bad = {
+            f'variant_rows\t60\t{self.BID}\tv/main.tsv\t{sm.upper()}\tsrc': 'SHA-256',
+            f'variant_rows\t60\t{self.BID}\t../main.tsv\t{sm}\tsrc': 'inside the profile folder',
+            f'variant_rows\t60\t{self.BID}\t/abs/main.tsv\t{sm}\tsrc': 'inside the profile folder',
+            f'variant_rows\t6:0\t{self.BID}\tv/main.tsv\t{sm}\tsrc': 'variant',
+            f'variant_rows\t60\t{self.SDK}\tv/main.tsv\t{sm}\tsrc': 'sdk build',
+            f'variant_rows\t60\t{self.BID}\tv/main.tsv\t{sm}\t ': 'no source',
+            f'variant_rows\t60\t{self.BID}\tv/main.tsv\t{sm}': 'cells',
+        }
+        for row, why in bad.items():
+            with self.assertRaisesRegex(nso_match.TableError, why, msg=row): self.read([row])
+        with self.assertRaisesRegex(nso_match.TableError, 'without a variant_rows'): self.read([f'variant_pin\t60\tv/romfs.tsv\t{sr}'])
+        with self.assertRaisesRegex(nso_match.TableError, 'repeated'): self.read(rows + rows[:1])
+        with self.assertRaisesRegex(nso_match.TableError, 'one or the other'): self.read(rows + [f'variant_cut\t60\t{self.BID}\t0x40\t00000000\t11111111\tr'])
+
+    def test_malformed_rows_files_are_refused(self):
+        for text, why in (('# r\n0x10\t0810\t2c1e\n', 'whole 4-byte words'), ('# r\n16\t08102e1e\t08102c1e\n', 'offset'), ('# r\n0x10\t08102e1e\n', '3 cells'),
+                          ('# r\n0x10\t08102e1e\t08102c1e08102c1e\n', 'differ in length'), ('# r\n0x10\t08102e1e\t08102c1e\r\n', 'carriage return'),
+                          ('# r\n0x10\t08102e1e\t08102c1e\n0x10\t08102e1e\t08102c1e\n', 'repeated'), ('# only a comment\n', 'no rows')):
+            sm, _ = self.rows_files(text)
+            with self.assertRaisesRegex(nso_match.TableError, why, msg=text): self.read([f'variant_rows\t60\t{self.BID}\tv/main.tsv\t{sm}\tsrc'])
+        self.assertEqual(nso_match.cut_rows('0x10\t08102e1e\t08102c1e\n', 'src'), [(0x10, '08102e1e', '08102c1e', 'src')])   # no comment above: the source alone
+
     def test_repository_files_read(self):
         for p in sorted((REPO / 'dm/games').glob('*/patches.tsv')):
             self.assertTrue(nso_match.read_patch_table(str(p)), p)
@@ -363,11 +470,11 @@ class RewriteKey(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('build_ipa_from_nsp', REPO / 'scripts/build_ipa_from_nsp.py')
         nsp = importlib.util.module_from_spec(spec); spec.loader.exec_module(nsp)
         tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
-        gid = '0100ECD018EBE000'   # Paper Mario: The Thousand-Year Door: a main in its own patches.py, an sdk build in sdk_patches.py
+        gid = '0100ECD018EBE000'   # Paper Mario: The Thousand-Year Door: a main in its own patches.tsv, an sdk build in sdk_patches.py
         for bid, m in builds_of(gid).items():
             if m in ('main', 'sdk'): (tmp / m).write_bytes(b'NSO0' + bytes(0x3c) + bytes.fromhex(bid))
         got = nsp.patch_files(REPO, tmp, ['main', 'sdk'])
-        own = [REPO / 'dm/games' / gid / 'patches.tsv', REPO / 'dm/games' / gid / 'patches.py']   # its main's cuts (data) and frame step (code)
+        own = [REPO / 'dm/games' / gid / 'patches.tsv']   # its main's cuts and frame step stubs (data)
         self.assertEqual(got, [REPO / 'dm/tools/sdk_patches.py'] + own)
         (tmp / 'main').write_bytes(b'NSO0' + bytes(0x3c) + bytes(16)); (tmp / 'sdk').write_bytes(b'NSO0' + bytes(0x3c) + bytes(16))
         sdk_wide = REPO / 'dm/tools/sdk_patches.py'   # its SDK-wide MATCH_CUTS apply to any build, so it always counts

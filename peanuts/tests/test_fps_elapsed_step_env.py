@@ -1,6 +1,6 @@
 """The elapsed-time frame step is a profile fact, not a build ID in the host (peanuts/docs/ARCHITECTURE.md P5): game.tsv fps_step_elapsed 1 (Profile.elapsedFrameStep)
 makes the launcher pass DM_FPS_ELAPSED_STEP=1, which loader.c reads under the same condition it had (Android, a frame-rate target). The state page it writes exists only
-for the main build a profile's patches.py FRAME_STEP names, so the step stays gated by that build: every profile with the key names a FRAME_STEP build that is one of
+for the main build a profile's frame step names (patches.py FRAME_STEP or patches.tsv step_* rows), so the step stays gated by that build: every profile with the key names a FRAME_STEP build that is one of
 its build rows."""
 import re
 import unittest
@@ -32,6 +32,8 @@ class ElapsedStepEnv(unittest.TestCase):
             mains = {m for l in lines if l.startswith('build\t') for m in re.findall(r'\bmain=([0-9a-f]{32})\b', l)}
             pp = t.parent / 'patches.py'
             steps = re.findall(r"'([0-9a-f]{32})'\s*:", re.search(r'(?m)^FRAME_STEP\s*=\s*\{[^}]*\}', pp.read_text(encoding='utf-8')).group(0)) if pp.is_file() else []
+            pt = t.parent / 'patches.tsv'   # or its patches.tsv step_* rows (nso_match.py frame_step_program), each naming its build
+            steps += sorted({c[1] for l in (pt.read_text(encoding='utf-8').splitlines() if pt.is_file() else []) for c in [l.split('\t')] if c[0].startswith('step_') and len(c) > 1 and re.fullmatch(r'[0-9a-f]{32}', c[1])})
             self.assertTrue(steps and set(steps) <= mains, f'{t.parent.name}: FRAME_STEP builds {steps}, build rows {sorted(mains)}')
             found.append(t.parent.name)
         self.assertEqual(found, ['01007300020FA000', '0100F2C0115B6000'], 'ASTRAL CHAIN and Tears of the Kingdom, the two builds loader.c named before')

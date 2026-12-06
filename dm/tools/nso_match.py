@@ -261,12 +261,13 @@ def resolve(image, text_end, rules, report=print, outcomes=None, red=True):
 
 
 # ---- A game's patch tables as data: dm/games/<id>/patches.tsv (dm/games/README.md "patches.tsv"), read by patch_nso.py load_patches beside the profile's patches.py,
-# which keeps only code (FRAME_STEP). The rows give exactly the tables a patches.py would define (CUTS, OBS, CAPABILITIES, VARIANT_CUTS, MATCH_CUTS, BINDING), with
+# which keeps only code. The rows give exactly the tables a patches.py would define (CUTS, OBS, CAPABILITIES, VARIANT_CUTS, MATCH_CUTS, FRAME_STEP, BINDING), with
 # the same types; anything else is refused, never guessed: an unknown row, a wrong cell count, a build ID the profile's game.tsv (in the same folder) does not
-# list for a module other than sdk, a malformed hex or offset, a repeated row
+# list for a module other than sdk, a malformed hex or offset, a repeated row. A variant's cuts may come from a rows file beside the table (variant_rows, pinned by
+# its SHA-256: cut_rows reads it); a main's frame step stubs are step_* rows, which frame_step_program runs through the same ctx a patches.py FRAME_STEP gets
 PATCH_TABLE = 'patches.tsv'
 PATCH_TABLE_FORMAT = '1'
-TABLE_KINDS = ('CUTS', 'OBS', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'BINDING')
+TABLE_KINDS = ('CUTS', 'OBS', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'FRAME_STEP', 'BINDING')
 BINDING_KEYS = ('what', 'now', 'goal', 'purpose', 'why', 'blocked', 'kept', 'checked')
 
 
@@ -287,6 +288,55 @@ def profile_builds(game_tsv):
     return out
 
 
+def cut_rows(text, source, where='rows'):
+    """[(offset, original hex, new hex, reason)] of a variant's rows file (dm/tools/ips_rows.py writes it): <offset> <original> <new> rows, each group under a
+    comment line that is its reason, prefixed with source (`<source>: <comment>`; source alone without one). Offsets 0x and lower-case hex without leading zeros, bytes lower-case hex in
+    whole 4-byte words, original and new of one length; LF line ends; blank lines between rows. Raises TableError on anything else"""
+    import re
+    out, why, seen = [], None, set()
+    lines = text.split('\n')
+    if lines and lines[-1] == '': lines.pop()
+    for n, line in enumerate(lines, 1):
+        def bad(m): raise TableError(f'{where}:{n}: {m}')
+        if '\r' in line: bad('a carriage return (LF line ends only)')
+        if not line.strip(): continue
+        if line.startswith('#'): why = line[1:].strip(); continue
+        c = line.split('\t')
+        if len(c) != 3: bad(f'3 cells (<offset> <original> <new>), not {len(c)}')
+        if not re.fullmatch(r'0x[0-9a-f]+', c[0]) or f'{int(c[0], 16):#x}' != c[0]: bad(f'offset {c[0]!r}: 0x and lower-case hex digits, no leading zeros')
+        for x in c[1:]:
+            if not re.fullmatch(r'(?:[0-9a-f]{8})+', x): bad(f'bytes {x!r}: lower-case hex, whole 4-byte words')
+        if len(c[1]) != len(c[2]): bad('original and replacement differ in length')
+        o = int(c[0], 16)
+        if o in seen: bad(f'offset {c[0]} repeated')
+        seen.add(o); out.append((o, c[1], c[2], f'{source}: {why}' if why else source))
+    if not out: raise TableError(f'{where}: no rows')
+    return out
+
+
+def frame_step_program(ops):
+    """A FRAME_STEP function (ctx) from a main's step_* rows (read_patch_table): each row one call of the ctx a patches.py frame step gets (patch_nso.py "Frame step in
+    whole vsyncs"): site → ctx.site, label → the patch area's position (ctx.here()), word → ctx.emit, adrp → ctx.emit(ADRP to the state page or a module offset),
+    b → ctx.emit(B to a module offset or a label), put → ctx.put (b:<label> items a branch from that word to the label), render_scale → ctx.render_scale = 1"""
+    from nso_asm import ADRP, B
+    ops = tuple(ops)
+
+    def frame_step(ctx):
+        at = {}
+        for op in ops:
+            k = op[0]
+            if k == 'site': ctx.site(op[1], op[2])
+            elif k == 'label': at[op[1]] = ctx.here()
+            elif k == 'word': ctx.emit(op[1])
+            elif k == 'adrp': ctx.emit(ADRP(op[1], ctx.here(), ctx.state if op[2] is None else op[2]))
+            elif k == 'b': ctx.emit(B(ctx.here(), at[op[1]] if isinstance(op[1], str) else op[1]))
+            elif k == 'put': ctx.put(op[1], [B(op[1] + 4 * i, at[x]) if isinstance(x, str) else x for i, x in enumerate(op[2])], op[3])
+            elif k == 'render_scale': ctx.render_scale = 1
+            else: raise AssertionError(op)
+    frame_step.ops = ops   # the program, for docs and tests
+    return frame_step
+
+
 def read_patch_table(path, builds=None, modules=None):
     """The tables of a patches.tsv: {kind: table} for each kind it has rows of, as a patches.py defines them. builds: {build ID: module} the rows may name (default:
     profile_builds of game.tsv beside the file); modules: the module names MATCH_CUTS may name (default: game.tsv's modules row). Raises TableError"""
@@ -305,6 +355,7 @@ def read_patch_table(path, builds=None, modules=None):
     except UnicodeDecodeError as e: raise TableError(f'{path}: not UTF-8 ({e})') from e
     hexw = re.compile(r'[0-9a-f]+')
     tables, seen, rule, fn = {}, set(), None, None
+    steps, files = {}, {}   # {build ID: step program state}; {variant: [variant_rows / variant_pin rows]}
 
     def bad(n, why): raise TableError(f'{path}:{n}: {why}')
     def off(n, s, what='offset'):
@@ -343,7 +394,8 @@ def read_patch_table(path, builds=None, modules=None):
         if not fmt:
             if [k] + c != ['format', PATCH_TABLE_FORMAT]: bad(n, f'the first row must be format<TAB>{PATCH_TABLE_FORMAT}')
             fmt = True; continue
-        want = {'cut': 5, 'obs': 5, 'capability': 2, 'variant_cut': 6, 'match': (2, 4), 'match_function': 2, 'match_cut': 4}
+        want = {'cut': 5, 'obs': 5, 'capability': 2, 'variant_cut': 6, 'match': (2, 4), 'match_function': 2, 'match_cut': 4, 'variant_rows': 5, 'variant_pin': 3,
+                'step_site': 3, 'step_label': 2, 'step_word': 3, 'step_adrp': 4, 'step_b': 3, 'step_put': 4, 'step_render_scale': 1}
         if k == 'binding':
             if not c: bad(n, 'binding without fields')
             e = {}
@@ -391,8 +443,77 @@ def read_patch_table(path, builds=None, modules=None):
         elif k == 'match_cut':
             if fn is None: bad(n, 'match_cut outside a function (a match row with a size, or a match_function row)')
             fn['cuts'].append(cut(n, c))
+        elif k in ('variant_rows', 'variant_pin'):
+            if not re.fullmatch(r'[0-9A-Za-z_]+', c[0]): bad(n, f'variant {c[0]!r}: letters, digits, _')
+            b = build(n, c[1]) if k == 'variant_rows' else None
+            rel, digest = c[-3:-1] if k == 'variant_rows' else c[1:3]
+            if not re.fullmatch(r'[0-9A-Za-z_][0-9A-Za-z_.-]*(?:/[0-9A-Za-z_][0-9A-Za-z_.-]*)*', rel) or '..' in rel.split('/'):
+                bad(n, f'file {rel!r}: a path inside the profile folder, / between names')
+            if not re.fullmatch(r'[0-9a-f]{64}', digest): bad(n, f'SHA-256 {digest!r}: 64 lower-case hex digits')
+            once(n, ('variant file', c[0], rel))
+            if k == 'variant_rows':
+                once(n, ('variant_rows', c[0], b))
+                if not c[4].strip(): bad(n, 'no source')
+            files.setdefault(c[0], []).append((n, k, b, rel, digest, c[4] if k == 'variant_rows' else None))
+        elif k.startswith('step_'):
+            b = build(n, c[0])
+            if builds[b] != 'main': bad(n, f'{k}: build {b} is a {builds[b]} build (frame step stubs are a main\'s)')
+            st = steps.setdefault(b, {'ops': [], 'labels': set(), 'used': set(), 'puts': 0, 'scale': False})
+            def label(s, use=True):
+                if not re.fullmatch(r'[a-z][a-z0-9_]*', s): bad(n, f'label {s!r}: lower case, digits, _')
+                if use:
+                    if s not in st['labels']: bad(n, f'label {s} is not defined above (a branch to a label goes back to it)')
+                    st['used'].add(s)
+                return s
+            def note(s):
+                if not s.strip(): bad(n, 'no note')
+            if k == 'step_site':
+                o = off(n, c[1]); once(n, ('step_site', b, o)); st['ops'].append(('site', o, words(n, c[2], 'original')))
+            elif k == 'step_label':
+                if label(c[1], use=False) in st['labels']: bad(n, f'label {c[1]} defined twice')
+                st['labels'].add(c[1]); st['ops'].append(('label', c[1]))
+            elif k == 'step_word':
+                if not re.fullmatch(r'[0-9a-f]{8}', c[1]): bad(n, f'word {c[1]!r}: one instruction, 8 lower-case hex digits')
+                note(c[2]); st['ops'].append(('word', int(c[1], 16)))
+            elif k == 'step_adrp':
+                m = re.fullmatch(r'x([0-9]|[12][0-9]|30)', c[1])
+                if not m: bad(n, f'register {c[1]!r}: x0 to x30')
+                note(c[3]); st['ops'].append(('adrp', int(m.group(1)), None if c[2] == 'state' else off(n, c[2], 'target (state or a module offset)')))
+            elif k == 'step_b':
+                note(c[2]); st['ops'].append(('b', label(c[1]) if not c[1].startswith('0x') else off(n, c[1], 'target')))
+            elif k == 'step_put':
+                o = off(n, c[1]); once(n, ('step_put', b, o)); items = []
+                for x in c[2].split(','):
+                    if x.startswith('b:'): items.append(label(x[2:]))
+                    elif re.fullmatch(r'[0-9a-f]{8}', x): items.append(int(x, 16))
+                    else: bad(n, f'put word {x!r}: b:<label> or 8 lower-case hex digits')
+                st['puts'] += 1; st['ops'].append(('put', o, tuple(items), reason(n, c[3])))
+            elif k == 'step_render_scale':
+                if st['scale']: bad(n, 'step_render_scale repeated')
+                st['scale'] = True; st['ops'].append(('render_scale',))
     if not fmt: raise TableError(f'{path}: no rows (a file without tables is left out)')
     close_rule(len(lines))
+    for b, st in steps.items():
+        if not st['puts']: bad(len(lines), f'the frame step rows of build {b} put nothing (no step_put row)')
+        if st['labels'] - st['used']: bad(len(lines), f'label(s) {", ".join(sorted(st["labels"] - st["used"]))} of build {b}: never used')
+        tables.setdefault('FRAME_STEP', {})[b] = frame_step_program(st['ops'])
+    # a variant's rows files: when every file its rows name is here, each is checked against its pinned SHA-256 and its cut rows read; when one is missing (an
+    # APK that does not carry this game's folder) the variant is not there, and nothing else stops
+    for var, fs in files.items():
+        if not any(k == 'variant_rows' for _, k, *_ in fs): bad(fs[0][0], f'variant {var}: variant_pin without a variant_rows row')
+        paths = [(x, os.path.join(here, *x[3].split('/'))) for x in fs]
+        if not all(os.path.isfile(p) for _, p in paths): continue
+        got = {}
+        for (n, k, b, rel, digest, source), p in paths:
+            with open(p, 'rb') as f: data = f.read()
+            if hashlib.sha256(data).hexdigest() != digest: bad(n, f'{rel}: not the file this row pins (its SHA-256 is {hashlib.sha256(data).hexdigest()})')
+            if k == 'variant_rows':
+                try: got[b] = cut_rows(data.decode('utf-8'), source, rel)
+                except UnicodeDecodeError as e: bad(n, f'{rel}: not UTF-8 ({e})')
+        vc = tables.setdefault('VARIANT_CUTS', {}).setdefault(var, {})
+        for b, rs in got.items():
+            if b in vc: bad(len(lines), f'variant {var} of build {b}: variant_cut rows and a variant_rows file (one or the other)')
+            vc[b] = rs
     return tables
 
 
@@ -408,7 +529,7 @@ def load_patch_file(path):
 
 
 _LOADS = []
-PATCH_KINDS = ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'BINDING')   # what a patches.py may define (FRAME_STEP only there: code)
+PATCH_KINDS = ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'BINDING')   # what a patch file may define
 
 
 def registered_cuts(build_id):

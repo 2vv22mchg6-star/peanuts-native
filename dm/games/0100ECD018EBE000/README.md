@@ -36,8 +36,8 @@ Later chapters and the sewers, stock Qualcomm at 60 fps, and the complete on-dev
 
 | Setting | Where | Why |
 |---|---|---|
-| Frame step floor 2 → 1 | [`patches.py`](patches.py), `main` `0effe4af…` at `main+0x2e77a4` | with the floor at 2 a frame shown every vsync still stepped two vsyncs: double speed; see [Frame rate](#frame-rate) |
-| Frame-step stub, `fps_target 60` | `patches.py` `FRAME_STEP` (site `main+0x2e77f8`), [`game.tsv`](game.tsv) | the base clock steps by the host's vsyncs, so game time = real time at any rate |
+| Frame step floor 2 → 1 | [`patches.tsv`](patches.tsv), `main` `0effe4af…` at `main+0x2e77a4` | with the floor at 2 a frame shown every vsync still stepped two vsyncs: double speed; see [Frame rate](#frame-rate) |
+| Frame-step stub, `fps_target 60` | `patches.tsv` `FRAME_STEP` (site `main+0x2e77f8`), [`game.tsv`](game.tsv) | the base clock steps by the host's vsyncs, so game time = real time at any rate |
 | `fps_hold off` | `game.tsv` | holding late frames left the render workers idle and the hold stuck at 20 fps |
 | Allocator address space 62 GB → 4.06 GB | the host's StandardAllocator cap (`hle_svc.c`), every build | `StandardAllocator::Initialize(nullptr, 0xf80000000, false)` does not fit a phone; see [Memory](#memory) |
 | Node area 1 GB → 62 MB, regions of 4 MB and more aligned to 2 MB (SDK 20's) | `dm/tools/sdk_patches.py` SDK-wide rules, `sdk` build `86188952…` (`sdk+0x12e0f0` / `+0x12e184`, `+0x12e2d8` / `+0x12e2e0` / `+0x12e2e4`) | Absolum's cuts on this build: the malloc region was placed 0.69 GB past the 1 GB node area |

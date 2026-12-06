@@ -670,7 +670,10 @@ def derived_key(profile_dir):
     return profile_dir.with_name(profile_dir.name + '.derived.key')
 
 
-def frame_step_builds(path):   # the build IDs of the FRAME_STEP table of a patches.py, read without running the file (empty: no table)
+def frame_step_builds(path):   # the build IDs of the FRAME_STEP table of a patches.py, read without running the file, or of a patches.tsv's step rows (empty: no table)
+    if path.name == 'patches.tsv':
+        try: return {l.split('\t')[1] for l in path.read_text(encoding='utf-8').split('\n') if l.startswith('step_') and l.count('\t') >= 1}
+        except (OSError, UnicodeError): return set()
     try:
         for n in ast.parse(path.read_text(encoding='utf-8')).body:
             if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'FRAME_STEP' for t in n.targets) and isinstance(n.value, ast.Dict):
@@ -698,7 +701,7 @@ def derive_profile(g, pdir, ver, d, mods, app=None, shader_only=False):
     if app is not None and app != g.title_id:   # the host reports the program ID and answers save data queries for it (hle_svc.c, hle_fs.c)
         ids = {'title_id': f'title_id{T}{app:016X}', 'program_id': f'program_id{T}{(pg.npdm(d / "ExeFS/main.npdm")[1] or app):016X}'}
         out.insert(1, f'# under title ID {app:016X}, not the profile\'s {g.title_id:016X}')
-    stubs = frame_step_builds(g.dir / 'patches.py')
+    stubs = frame_step_builds(g.dir / 'patches.py') | frame_step_builds(g.dir / 'patches.tsv')
     own_step = shader_only or not stubs or not (d / 'ExeFS/main').exists() or build_id(d / 'ExeFS/main') in stubs
     for line in (g.dir / 'game.tsv').read_text(encoding='utf-8').splitlines():
         if not own_step and line.split(T, 1)[0] == 'fps_target' and line.partition(T)[2].strip() != '0':
