@@ -7,7 +7,8 @@
 #        python3 scripts/regress.py baseline [--rev REV] [--quick] [--games ID,...] [--runs N]
 #        python3 scripts/regress.py chain    [--baseline REV] [--candidate REV|worktree] [--games ID,...]          (the static checks only, no game runs)
 #        python3 scripts/regress.py usage    [--rev REV] [--games ID,...] [--write]                            (a game's usage manifest, dm/games/<id>/usage.tsv: dm/tools/usage.py)
-#        python3 scripts/regress.py impact   <base>..<head> | <commit>                                         (the games whose manifests hold what the change touches)
+#        python3 scripts/regress.py impact   <base>..<head> | <commit> [--vk-work DIR]                         (the games whose manifests hold what the change touches; with
+#                                                                                                      peanuts/scripts/vk_impact.py's DIR, the translator entries of the games it measured)
 #        python3 scripts/regress.py list                                                                       (the games found, their routes, stored baselines and last green chain)
 #        python3 scripts/regress.py capture  [--rev REV] [--games ID,...] [--repeat N]                     (each route's capture frame, and its replay noise)
 #        python3 scripts/regress.py replay   [--baseline REV] [--candidate REV|worktree] [--games ID,...] [--repeat N]   (those captures replayed by two revisions)
@@ -1475,6 +1476,11 @@ def cmd_impact(a):
     if st['unknown'] and not a.all: L += ['', f"Unknown (no usage.tsv): {st['unknown']} profiles (--all lists them)."]
     L += ['', '### Why', ''] + [f'- `{p}` ← {w}' for p, w in r['patterns']] + [f'- `{k}:{n}` ← {w}' for k, n, w in r['names'][:30]] + (['- … more entry points'] if len(r['names']) > 30 else [])
     if r['unmapped']: L += ['', 'Changed files no rule maps (add them to dm/tools/impact_map.tsv): ' + ', '.join(f'`{f}`' for f in r['unmapped'])]
+    # PEANUTS: the translator entries of the games peanuts/scripts/vk_impact.py measured (--vk-work), or how to measure them, for a change that can change a library
+    vk_impact = load_module('vk_impact', REPO / 'peanuts/scripts/vk_impact.py')
+    try: vk = vk_impact.impact_lines(a.vk_work, rng.split('..')[0], rng.split('..')[1] or 'HEAD', list(r['changed']), REPO)
+    except RuntimeError as e: raise HarnessError(f'impact: {e}') from None
+    if vk: L += ['', '### Translator entries', '', *(l.strip() for l in vk)]   # Markdown as it comes: its table stays a table
     md = '\n'.join(L) + '\n'
     out = Path(a.out) if a.out else ROOT / 'reports' / f'{datetime.datetime.now():%Y%m%d-%H%M%S}-impact' if a.root and ROOT.is_dir() else None   # without a harness root, the report is only printed
     if out:
@@ -1623,6 +1629,7 @@ def main():
     p = sub.add_parser('impact', help='the games a change can affect'); p.add_argument('range', help='<base>..<head>, or one commit')
     p.add_argument('--manifest', action='append', default=[], help='a usage.tsv not in the profiles yet (<root>/<id>/usage/<tree>.tsv)')
     p.add_argument('--all', action='store_true', help='list the games without a manifest too'); p.add_argument('--out')
+    p.add_argument('--vk-work', help='the --work folder of peanuts/scripts/vk_impact.py: its translator entries go into the report')   # PEANUTS
     sub.add_parser('list', help='the games, routes and baselines')
     a = ap.parse_args()
     missing = [o for o, v in (('--root (REGRESS_ROOT)', a.root), ('--games-dir (REGRESS_GAMES)', a.games_dir)) if not v]

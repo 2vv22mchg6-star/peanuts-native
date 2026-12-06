@@ -34,7 +34,7 @@ def kit_zip(g, files, tsv_edit=None, time=kits.KIT_TIME, comment=b'Developed by 
     """A kit as nxKits writes it (kit.tsv first, then the files by name, the fixed time, the developer's credit as the zip comment), written here without
     kits.py's code: the zip bytes, the build digest and the play digest"""
     names = sorted(files)
-    dig = lambda part: sha(''.join(f'{n}\t{sha(files[n])}\n' for n in names if n.startswith(part)).encode())
+    dig = lambda part: sha(''.join(f'{n}\t{sha(files[n])}\n' for n in names if n.startswith(part) and not n.endswith('/vk_delta.tsv')).encode())   # in no digest
     profile = files.get(f'profiles/{g}.profile.bin', b'')
     tsv = '\n'.join(['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex()}', f'build\t{dig("dm/games/")}', f'play\t{dig("profiles/")}']
                     + [f'file\t{n}\t{sha(files[n])}' for n in names]) + '\n'
@@ -52,6 +52,13 @@ def game_files(g, shaders=b'k1\nk2\n', builds=('1.0.0',)):
     return {f'dm/games/{g}/game.tsv': b'name\tGame ' + g[-3:].encode() + b'\n' + game, f'dm/games/{g}/shader_map.tsv': shaders,
             f'dm/games/{g}/README.md': b'notes\n', f'dm/games/{g}/vk_prewarm.bin': b'seed', f'profiles/{g}.profile.bin': b'RPNP\x01\x02\x03\x04rest',
             f'profiles/{g}.seed': b'S' * 16}
+
+
+def delta():
+    """dm/gfx/tools/vk_android_delta.py, which writes and reads the shader delta manifest"""
+    sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
+    import vk_android_delta
+    return vk_android_delta
 
 
 def in_kit(g, files):
@@ -165,6 +172,26 @@ class Verify(unittest.TestCase):
             self.assertProblem('more than the app takes')
         finally:
             kits.MAX_KIT = old
+
+    def test_delta_manifest(self):
+        """The shader delta manifest rides in the kit, in neither digest (a kit that only gains one asks no phone to rebuild), and only as hashes of its own game"""
+        manifest = lambda game, extra=b'': delta().format_manifest('0123456789ab', game, '456789abcdef', {'0000000000000001': '00000000000000aa', '0000000000000002': '-'}).encode() + extra
+        before = self.t.rows[A]
+        (self.t.d / before['file']).unlink()
+        self.t.profile(A, {**self.t.files[A], f'dm/games/{A}/{kits.DELTA}': manifest(A)})
+        row = self.t.kit(A, version='1.0.1')
+        self.t.notes(A, ('1.0.1', '2026-12-05', [('shaders', kits.DELTA_TEXT)]), FIRST)
+        self.t.manifest()
+        kits.stamp(self.t.root, self.t.d)
+        self.assertEqual(self.problems(), [])
+        self.assertEqual((row['build'], row['play']), (before['build'], before['play']))
+        self.assertEqual(kits.classify(before, row), 'delta only')
+        for text, part in ((manifest(A, b'<dump folder>/Game.nsp\t1\n'), 'is not hashes only'), (manifest(B), f'is of game {B}')):
+            with self.subTest(part=part):
+                self.t.profile(A, {**self.t.files[A], f'dm/games/{A}/{kits.DELTA}': text})
+                self.t.kit(A, version='1.0.1')
+                self.t.manifest()
+                self.assertProblem(part)
 
     def test_code_in_a_kit(self):
         self.t.profile(A, {**self.t.files[A], f'dm/games/{A}/patches.py': b'# cuts\n'})
@@ -566,7 +593,8 @@ class ReleaseProfiles(unittest.TestCase):
         text = kits.history_text(REPO)
         self.assertTrue(text.startswith(kits.HISTORY_HEAD + '\n'))
         for line in text.split('\n')[1:-1]:
-            self.assertRegex(line, r'^(version\t[0-9A-F]{16}\t-\t[0-9.]+\t\d{4}-\d{2}-\d{2}\t[0-9.]+|note\t[0-9A-F]{16}\t-\t[0-9.]+\t[a-z]+\t[^\t]+\.(\t[A-Za-z0-9,-]*(\t[0-9,]+)?)?)$')
+            self.assertRegex(line, r'^(version\t[0-9A-F]{16}\t-\t[0-9.]+\t\d{4}-\d{2}-\d{2}\t[0-9.]+|note\t[0-9A-F]{16}\t-\t[0-9.]+\t[a-z]+\t[^\t]+\.(\t[A-Za-z0-9,-]*(\t[0-9,]+)?)?'
+                                   r'|known\t[0-9A-F]{16}\t-\t-\t[^\t]+\.(\t[A-Za-z0-9,-]*(\t[0-9,]+)?)?)$')
 
 
 class Notes(unittest.TestCase):
@@ -591,6 +619,17 @@ class Notes(unittest.TestCase):
                     head + 'new\tA.\tigawa6\t12\tmore\n', head + 'new\tA.\n' + head + 'new\tB.\n', head.replace('0.1.9', '0.1.9\tabc') + 'new\tA.\n', head.replace('1.0.0', '1.0') + 'new\tA.\n'):
             with self.assertRaises(kits.Problem, msg=bad):
                 self.read(bad)
+
+    def test_known_issues(self):
+        text = 'known\tThe sound stays off after the background.\t\t\nknown\tA pile draws purple.\tigawa6\t12\nversion\t1.0.0\t2026-11-29\t0.1.9\nnew\tA.\n'
+        self.assertEqual(self.read(text)[0]['notes'], [('new', 'A.', '', '')], 'known rows are no version\'s notes')
+        self.assertEqual(kits.known_notes(self.p), [('The sound stays off after the background.', '', ''), ('A pile draws purple.', 'igawa6', '12')])
+        head = 'version\t1.0.0\t2026-11-29\t0.1.9\nnew\tA.\n'
+        for bad in (head + 'known\tBelow a version.\n', 'known\tNo full stop\n' + head, 'known\tA \u2013 B.\n' + head):
+            with self.assertRaises(kits.Problem, msg=bad):
+                self.read(bad)
+        with self.assertRaises(kits.Problem):
+            self.read('known\tA mod kit has none.\nversion\t1.0.0\t2026-11-29\t2\nnew\tA.\n', mod=True)
 
     def test_the_version_rule(self):
         def steps(*versions):
@@ -671,6 +710,12 @@ class Versions(unittest.TestCase):
         self.assertEqual(self.next(), [f'{A} 2.0.0: Builds version 1.0.0 no more. (igawa6)'])
         self.assertEqual(kits.check_steps(kits.game_notes(self.t.root, A)), [])
 
+    def test_a_delta_manifest(self):
+        text = delta().format_manifest('0123456789ab', A, '456789abcdef', {'0000000000000001': '00000000000000aa'}).encode()
+        self.change({f'dm/games/{A}/{kits.DELTA}': text}, 'Shader delta manifest (#14)')
+        self.assertEqual(self.next(), [f'{A} 1.0.1: {kits.DELTA_TEXT} (igawa6)'])
+        self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('shaders', kits.DELTA_TEXT, 'igawa6', '14')])
+
     def test_only_the_play_files(self):
         (self.t.d / self.t.rows[A]['file']).unlink()
         self.t.kit(A, files=in_kit(A, {**self.t.files[A], f'profiles/{A}.seed': b'T' * 16}))
@@ -681,6 +726,13 @@ class Versions(unittest.TestCase):
         (self.t.root / kits.GAME_NOTES / f'{B}.tsv').unlink()
         self.commit('without notes')
         self.assertEqual(self.next(), [f'{B} 1.0.0: Builds version 1.0.0. (igawa6)'])
+
+    def test_known_in_the_history(self):
+        p = self.t.root / kits.GAME_NOTES / f'{A}.tsv'
+        p.write_text(p.read_text(encoding='utf-8').replace(kits.NOTES_HEAD + '\n', kits.NOTES_HEAD + '\nknown\tThe sky flickers at dusk.\tigawa6\n'), encoding='utf-8', newline='\n')
+        h = kits.history_text(self.t.root, [A]).split('\n')
+        self.assertEqual(h[1], f'known\t{A}\t-\t-\tThe sky flickers at dusk.\tigawa6', 'first, with no version: an older app leaves it out')
+        self.assertTrue(h[2].startswith(f'version\t{A}\t-\t'))
 
     def test_history(self):
         self.t.notes(A, ('1.0.1', '2026-12-01', [('about', 'From nxnative.'), ('fixed', 'The sky is right.', 'igawa6', '12')]), FIRST)
@@ -895,6 +947,31 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertRegex(r.stdout, rf'would run: gh release upload kits \S+/kits-index-{V}\.tsv \S+/kits-index-{V}\.tsv\.sig --repo owner/kits --clobber')
         self.assertRegex(r.stdout, r'would run: gh release upload kits \S+/kits-history\.tsv \S+/kits-history\.tsv\.sig --repo owner/kits --clobber')
         self.assertIn('2 uploaded', r.stdout)
+
+    def test_a_line_of_its_own(self):
+        """From 0.2.0 a version's kits go to its line's release (kits-0.2, what Kits.tag reads); 0.1.x keeps the kits release (test_first_publish)"""
+        root = Path(self.tmp.name) / 'line'
+        self.t = Tree(root, version='0.2.0')
+        (root / 'peanuts/scripts').mkdir(parents=True)
+        for f in ('kits.py', 'release-kits.sh'):
+            shutil.copy(REPO / 'peanuts/scripts' / f, root / 'peanuts/scripts' / f)
+        (root / '.gitignore').write_text('android/app/build/\n')
+        self.t.build()
+        self.git('init', '-q')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'release')
+        self.git('tag', 'v0.2.0-1')
+        r = self.run_script(version='0.2.0')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('would run: gh release create kits-0.2 --repo owner/kits --prerelease --title Build kits 0.2', r.stdout)
+        self.assertRegex(r.stdout, r'would run: gh release upload kits-0\.2 \S+/kits-0\.2\.0\.tsv \S+/kits-0\.2\.0\.tsv\.sig --repo owner/kits --clobber')
+        self.assertNotRegex(r.stdout, r'gh release \S+ kits ', 'nothing of 0.2.0 goes to the release of 0.1.x')
+        self.assertIn('gh release view kits-0.2 --repo owner/kits', (self.gh / 'log').read_text())
+
+    def test_the_tag_of_a_version(self):
+        """kits.py tag and Kits.tag (KitsJvmTest) name the same release for a version"""
+        for v, tag in (('0.1.11', 'kits'), ('0.1.11.1', 'kits'), ('0.1-bringup', 'kits'), ('', 'kits'), ('0.2.0', 'kits-0.2'), ('0.2.3-test', 'kits-0.2'), ('1.0.0', 'kits-1.0')):
+            self.assertEqual(kits.release_tag(v), tag, v)
 
     def test_a_stale_version_stops_before_anything(self):
         files = dict(self.t.files[A], **{f'dm/games/{A}/shader_map.tsv': b'k9\n'})

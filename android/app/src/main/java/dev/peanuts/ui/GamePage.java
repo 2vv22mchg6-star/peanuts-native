@@ -34,7 +34,7 @@ import dev.nxnative.android.R;
 
 /**
  * A game's page in areas: the game at the left (its cover, name, version,
- * publisher, play time and Play), its areas at the right (GameAreas: Graphics, Mods &amp; Cheats, Saves, Game options, Controls, Companion, Files,
+ * publisher, play time, its build kit's What's new and Play), its areas at the right (GameAreas: Graphics, Mods &amp; Cheats, Saves, Game options, Controls, Companion, Files,
  * Help, Advanced) as tiles that say what is set, and an area's rows in their place once it is opened. Upstream's GameSettings and MainActivity.gameTab
  * build every row as before (dev.nxnative.android.GamePagePort takes them off their tabs); this lays them out, gives each its Peanuts icon, and keeps
  * the rows' own listeners, dialogs and values.
@@ -93,6 +93,9 @@ public final class GamePage {
     private static final Map<String, TextView> tileLines = new HashMap<>();   // the tiles' lines, for the ones that change while the page shows (Companion)
     private static View shaderView;    // the optional shader update's line (shaderLine), null when there is none
     private static CharSequence shaderWords;   // its card's words, for its sheet and the second screen
+    private static View newsView;      // the build kit's What's new line (newsLine), null when its history has nothing
+    private static List<dev.peanuts.build.KitNotes.Version> news;   // that history, newest first, of the game newsFor
+    private static String newsFor;
     private static final Presses playPress = new Presses();   // Y's presses the page saw (playKey): the panel's and the pane's, a press on one may come up on the other
 
     // ---- Hooks ----
@@ -170,6 +173,8 @@ public final class GamePage {
         explained = null;
         shaderView = null;
         shaderWords = null;
+        newsView = null;
+        if (!f.titleId.equals(newsFor)) { newsFor = f.titleId; news = dev.peanuts.build.Kits.history(a, f.titleId); }   // read once a game, not at every area
         Got got = new Got(a, f);
         GamePage.got = got;
         shown.clear();
@@ -251,6 +256,8 @@ public final class GamePage {
         if (played != null) PUi.add(col, PUi.small(a, played), 6);
         head.addView(col, PUi.weight());
         PUi.add(p, head, 8);
+        View whatsNew = newsLine(a, f);
+        if (whatsNew != null) PUi.add(p, whatsNew, 12);
         View pb = f.play == null ? primaryButton(a, f) : null;
         if (f.play != null) {
             Button b = playButton(a, f);
@@ -364,6 +371,8 @@ public final class GamePage {
             pt.setMaxLines(2);
             PUi.add(side, pt, 6);
         }
+        View whatsNew = newsLine(a, f);
+        if (whatsNew != null) PUi.add(side, whatsNew, 10);
         if (got != null && got.shader != null) PUi.add(side, shaderLine(a, got.shader), 12);   // the optional shader update: one line, not a card over the tiles
         side.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1));
         View pb = f.play == null ? primaryButton(a, f) : null;
@@ -622,6 +631,70 @@ public final class GamePage {
         shaderView = t;
         shaderWords = words;
         return t;
+    }
+
+    // ---- The build kit's What's new: one line, every version in a sheet ----
+
+    /**
+     * The build kit's What's new as one line of the game's, under its facts (a phone: between them and Play): the newest version, its day and its first
+     * sentence. A or a tap opens every version (KitsUi.history, the sheet the Build area's row opens); the second screen shows the three newest while it has
+     * the focus. None when the app has no history of the game's kit (an APK without baked kits, before a first fetch)
+     */
+    private static View newsLine(Activity a, Facts f) {
+        List<dev.peanuts.build.KitNotes.Version> h = news;
+        if (h == null || h.isEmpty()) return null;
+        dev.peanuts.build.KitNotes.Version v = h.get(0);
+        String day = KitsUi.day(v.date), said = firstSentence(v);
+        LinearLayout t = PUi.row(a);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setMinimumHeight(PUi.dp(a, 52));
+        t.setPadding(PUi.dp(a, 8), PUi.dp(a, 6), PUi.dp(a, 10), PUi.dp(a, 6));
+        t.setBackground(PUi.ripple(a, PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 14), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1))));
+        t.addView(rowTile(a, "history"), new LinearLayout.LayoutParams(PUi.dp(a, 36), PUi.dp(a, 36)));
+        LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(PUi.dp(a, 10), 0, 0, 0);
+        TextView name = PUi.text(a, "What's new", 14, R.color.bn_text, 600);
+        name.setSingleLine(true);
+        col.addView(name);
+        String when = v.version + (day == null ? "" : ", " + day);
+        TextView line = PUi.text(a, said == null ? when : when + ": " + said, 12, R.color.bn_text_2, 400);
+        line.setSingleLine(true);
+        line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        col.addView(line);
+        t.addView(col, PUi.weight());
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setContentDescription("What's new in the build kit. " + when + (said == null ? "" : ". " + said));
+        t.setOnClickListener(Feel.row(x -> KitsUi.history(a, f.titleId, f.name, inUse(f))));
+        newsView = t;
+        return t;
+    }
+
+    /** A version's first sentence for players (where the kit comes from left out), null without one */
+    private static String firstSentence(dev.peanuts.build.KitNotes.Version v) {
+        for (dev.peanuts.build.KitNotes.Note n : v.notes) if (!n.kind.equals(dev.peanuts.build.KitNotes.ABOUT)) return n.text;
+        return v.notes.isEmpty() ? null : v.notes.get(0).text;
+    }
+
+    /** The kit version the game's build was made with, "" when it keeps none */
+    private static String inUse(Facts f) { return f.packDir == null ? "" : dev.peanuts.build.Kits.keptVersion(new File(f.packDir)); }
+
+    /** The What's new line: the three newest versions, each with its day and first sentence */
+    private static void explainNews() {
+        Facts f = facts;
+        List<dev.peanuts.build.KitNotes.Version> h = news;
+        if (f == null || h == null) return;
+        BottomScreen.Explain e = start("news", "history", "What's new", f.name + ", build kit", null);
+        String used = inUse(f);
+        e.rows = new ArrayList<>();
+        for (int i = 0; i < h.size() && i < 3; i++) {
+            dev.peanuts.build.KitNotes.Version v = h.get(i);
+            String day = KitsUi.day(v.date), said = firstSentence(v);
+            e.rows.add(new CharSequence[] {v.version + (day == null ? "" : ", " + day) + (v.version.equals(used) ? ", in use" : ""), said});
+        }
+        e.keys = keys(new String[] {"A", "All versions"}, playKeyIf(), new String[] {"B", area == null ? "Home" : "Back"});
+        show(e);
     }
 
     /** The shader update's words in the app's sheet: Update shaders (the card's own button, so upstream's action) or Later */
@@ -1129,6 +1202,7 @@ public final class GamePage {
         if (buildBody != null && isIn(now, buildBody) && facts != null && facts.sheet != null && facts.sheet.explain(now)) return true;
         if (now == play) { if (facts != null && facts.play == null && facts.sheet != null) facts.sheet.explainPrimary(); else explainPlay(); return true; }
         if (now == shaderView) { explainShader(); return true; }
+        if (now == newsView) { explainNews(); return true; }
         if (localTile != null && isIn(now, localTile)) { explainLocal(); return true; }   // Peanuts Local
         for (View v = now; v != null && v != pane; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
             if (v.getTag() instanceof Tile) { explainArea(((Tile) v.getTag()).key); return true; }

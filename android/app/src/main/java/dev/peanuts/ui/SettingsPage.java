@@ -173,6 +173,7 @@ public final class SettingsPage {
         if (dev.peanuts.mods.CheatsPage.onBack(a)) return true;   // a game's Mods & Cheats: back to the game's page
         if (GamePage.onBack(a)) return true;   // a game's page in areas: an area back to its tiles
         if (BuildsPage.onBack(a)) return true;   // the Builds page: back to Home
+        if (AboutPage.onBack(a)) return true;   // About's game search: out of the field first
         if (!tablet || atHub || a != owner || pane == null || !pane.isAttachedToWindow()) return false;
         toHub();
         return true;

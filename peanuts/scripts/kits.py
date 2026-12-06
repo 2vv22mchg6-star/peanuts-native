@@ -18,7 +18,7 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
   kits.py equivalence [--only <title ID>...]
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
   kits.py diff <old manifest> <new manifest> [--kits <dir>...]
-      each game unchanged, play only, build, new or gone; with the kits at hand, the files that changed.
+      each game unchanged, delta only (its shader delta manifest alone), play only, build, new or gone; with the kits at hand, the files that changed.
   kits.py install --serial <serial> [--only <title ID>...] [--app <package>] [<dir>]
       the kits, the manifest and the game index into a test app's cache over adb (dev.nxnative.android.test.peanuts, or another test app with --app, never
       the Peanuts Native app), for a test without GitHub.
@@ -43,6 +43,8 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       for release-kits.sh: the published list with this tree's versions. A published version whose recipe changed is refused: a change is a new version.
   kits.py mods install --serial <serial> [<dir>]
       the list and the mod kits into the test app's cache over adb, for a test without GitHub.
+  kits.py tag [<version>]
+      the kits release of an app version's line (default peanuts/VERSION): kits for 0.1.x, kits-<major>.<minor> from 0.2.0 on (Kits.tag).
   kits.py keygen <private key file>
       a new signing key: the private half to that file, outside the repository (whoever publishes the kits keeps it), the public half to
       peanuts/kits/signing-key.pub, which every remote APK carries.
@@ -82,6 +84,7 @@ KIT_TIME = (1980, 2, 1, 0, 0, 0)   # nxKits' fixed entry time, new GregorianCale
 KIT_COMMENT = b'Developed by @davdxpx'   # every kit's zip comment, as nxKits writes it
 PLAY = ('profile.bin', 'seed', 'programs')
 KINDS = ('about', 'new', 'game', 'fixed', 'changed', 'shaders', 'not')   # KitNotes: where it comes from, new, a game version, fixed, another default, shaders, no longer (or not) in it
+KNOWN = 'known'   # a build kit's known issue: a row above its versions for as long as it is true (KitNotes.KNOWN, the game's page in About › Games)
 SHADER_TABLES = ('shader_map.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
 ID = re.compile('[0-9A-F]{16}')
 UNSIGNED_DIR = 'android/app/build/nxkits-unsigned'   # kits.py build --unsigned: kits no manifest names, for a test of Allow unsigned build kits
@@ -294,7 +297,7 @@ def kit_tsv(g, files, hashes=None):
     SHA-256s, their own when None (kit_digest)"""
     names = sorted(files)
     hashes = hashes or {n: sha(files[n]) for n in names}
-    digest = lambda part: sha(''.join(f'{n}\t{hashes[n]}\n' for n in names if n.startswith(part)).encode('utf-8'))
+    digest = lambda part: sha(''.join(f'{n}\t{hashes[n]}\n' for n in names if n.startswith(part) and not is_delta(n)).encode('utf-8'))
     build, play = digest('dm/games/'), digest('profiles/')
     profile = files.get(f'profiles/{g}.profile.bin')
     head = ['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex() if profile else ""}', f'build\t{build}', f'play\t{play}']
@@ -306,6 +309,52 @@ def kit_listing(path, g):
     _, files = read_kit(path)
     rows = [line.split('\t') for line in files.get('kit.tsv', b'').decode('utf-8').splitlines()]
     return {c[1]: c[2] for c in rows if c[0] == 'file' and len(c) == 3}, files.get(f'dm/games/{g}/game.tsv', b'')
+
+
+# ----- shader delta manifests (BUILD-KITS.md, "Shader updates")
+
+DELTA = 'vk_delta.tsv'   # dm/games/<title ID>/vk_delta.tsv (dm/gfx/tools/vk_android_delta.py): each shader's library entry hash for one translator version
+DELTA_TEXT = 'After an app update, only the shaders that changed are prepared again.'   # next's sentence for a version that brings only a new one
+VK_HEADER = 'dm/gfx/nvn/dmsh_chain_vk.h'   # DMSH_VK_CHAIN: the translator version this tree's APK makes (build.gradle NX_DMSH_VK_CHAIN)
+
+
+def is_delta(name):
+    """Whether a kit file is its game's shader delta manifest, which neither the build nor the play digest counts: it shortens the shader update after an app
+    update and changes no library (vk_android_build.py checks every kept entry against it), so a kit that only gains one asks no phone to rebuild (Kits.fix)"""
+    return name.startswith('dm/games/') and name.endswith('/' + DELTA)
+
+
+def delta_only(a, b):
+    """Two manifest rows of one game whose kits differ (their SHA-256) in the shader delta manifest alone: kit.tsv holds nothing the two digests do not cover"""
+    return (a['build'], a['play']) == (b['build'], b['play'])
+
+
+def kit_delta(repo, g, files):
+    """What is wrong with a kit's shader delta manifest, [] without one. Every phone takes the kit, so the manifest must be hashes only (vk_android_delta.py
+    manifest_problems: every line one of its fixed hex forms, so no path or name rides along) and of this game. One the phones of this tree cannot use (another
+    translator version or other shader inputs: they translate every shader, as without one) is named on stderr and not refused, since a chain bump makes every
+    manifest so until each is published again"""
+    text = files.get(f'dm/games/{g}/{DELTA}')
+    if text is None:
+        return []
+    if str(REPO / 'dm/gfx/tools') not in sys.path:
+        sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
+    import vk_android_delta   # this checkout's reader: the manifest's form is its code's
+    try:
+        m = vk_android_delta.parse_manifest(text.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as e:
+        return [f'{g}: its {DELTA} is not hashes only: {e}']
+    if m['game'] != g:
+        return [f'{g}: its {DELTA} is of game {m["game"]}']
+    header = repo / VK_HEADER
+    if header.is_file():
+        version = re.search(r'#define DMSH_VK_CHAIN "([0-9a-f]{12})"', header.read_text(encoding='utf-8'))
+        r = subprocess.run([sys.executable, str(repo / 'dm/gfx/tools/dmsh_chain.py'), '--inputs'], env={**os.environ, 'DM_GAME': g}, capture_output=True, text=True)
+        now = (version and version[1], r.stdout.strip())
+        if (m['version'], m['inputs']) != now:
+            print(f'kits.py: {g}: its {DELTA} is of shader version {m["version"]} and inputs {m["inputs"]}, this tree makes {now[0]} and {now[1] or "?"}: phones '
+                  'translate every shader of the game until a new one is published (BUILD-KITS.md, "Shader updates")', file=sys.stderr)
+    return []
 
 
 # ----- verify
@@ -365,6 +414,7 @@ def check_kit(repo, d, row, r, seeds, generated, allow_dev_seeds):
     prefix, play_names = f'dm/games/{g}/', {f'profiles/{g}.{x}' for x in PLAY}
     out += [f'{g}: {n} is neither in the game\'s folder nor one of its play files' for n in sorted(files) if not n.startswith(prefix) and n not in play_names]
     out += [f'{g}: {n} is code, which only the APK brings' for n in sorted(files) if n.endswith('.py')]
+    out += kit_delta(repo, g, files)
     out += table_problems(g, files)
     # the game's folder: exactly what a bundled tools.zip takes of it from this tree, but its code
     bundled = {path: sha(f.read_bytes()) for path, f in tools_files(repo, g, 'bundled', r).items() if not path.endswith('.py')}
@@ -587,7 +637,8 @@ def equivalence(repo, games):
 # ----- diff
 
 def classify(a, b):
-    return 'new' if a is None else 'gone' if b is None else 'unchanged' if a['sha256'] == b['sha256'] else 'play only' if a['build'] == b['build'] else 'build'
+    return ('new' if a is None else 'gone' if b is None else 'unchanged' if a['sha256'] == b['sha256'] else 'delta only' if delta_only(a, b)
+            else 'play only' if a['build'] == b['build'] else 'build')
 
 
 def diff(repo, old, new, kit_dirs=()):
@@ -601,7 +652,7 @@ def diff(repo, old, new, kit_dirs=()):
         count[kind] = count.get(kind, 0) + 1
         version = f'{a["version"]} to {b["version"]}' if a and b and a['version'] != b['version'] else (b or a)['version']
         out.append(f'{g}  {kind:<9}  {version:<14}  {game_name(repo, g)}'.rstrip())
-        if kit_dirs and kind in ('build', 'play only'):
+        if kit_dirs and kind in ('build', 'play only', 'delta only'):
             pa, pb = find(a['file']), find(b['file'])
             if not pa or not pb:
                 out.append(f'    ({", ".join(x["file"] for x, p in ((a, pa), (b, pb)) if not p)} not at hand)')
@@ -610,7 +661,7 @@ def diff(repo, old, new, kit_dirs=()):
             for p in sorted(set(la) | set(lb)):
                 if la.get(p) != lb.get(p):
                     out.append(f'    {"added" if p not in la else "removed" if p not in lb else "changed":<8} {p}')
-    out.append(', '.join(f'{count[k]} {k}' for k in ('unchanged', 'play only', 'build', 'new', 'gone') if k in count))
+    out.append(', '.join(f'{count[k]} {k}' for k in ('unchanged', 'delta only', 'play only', 'build', 'new', 'gone') if k in count))
     return out
 
 
@@ -648,14 +699,15 @@ def kit_notes(path, mod=False):
             if out and version_key(c[1]) >= version_key(out[-1]['version']):
                 raise Problem(f'{p.name}:{n}: {c[1]} is not older than {out[-1]["version"]} above it (newest first)')
             out.append(dict(version=c[1], date=c[2], notes=[], **(dict(needs=int(c[3])) if mod else dict(app=c[3], digest=''.join(c[4:])))))
-        elif c[0] in KINDS and 2 <= len(c) <= 4 and out:
+        elif (c[0] in KINDS and out or c[0] == KNOWN and not out and not mod) and 2 <= len(c) <= 4:   # a known issue: above the versions (known_notes)
             c += [''] * (4 - len(c))
             why = player_text(c[1]) or ('' if re.fullmatch(AUTHORS, c[2]) else 'authors are GitHub logins with commas') or ('' if re.fullmatch(r'([1-9]\d*(,[1-9]\d*)*)?', c[3]) else 'PRs are numbers with commas')
             if why:
                 raise Problem(f'{p.name}:{n}: {why}')
-            out[-1]['notes'].append(tuple(c))
+            if c[0] != KNOWN:
+                out[-1]['notes'].append(tuple(c))
         else:
-            raise Problem(f'{p.name}:{n}: not a row ("version <1.0.0> <YYYY-MM-DD> <{"port level" if mod else "app version> [<digest>]"}>", or {", ".join(KINDS)}, a text, authors and PRs)')
+            raise Problem(f'{p.name}:{n}: not a row ({"" if mod else "known rows above the versions, "}"version <1.0.0> <YYYY-MM-DD> <{"port level" if mod else "app version> [<digest>]"}>", or {", ".join(KINDS)}, a text, authors and PRs)')
     if not out or any(not v['notes'] for v in out):
         raise Problem(f'{p.name}: no version, or one without a note')
     return out
@@ -674,6 +726,19 @@ def check_steps(versions):
     return out
 
 
+def known_notes(path):
+    """A build kit's known issues, the known rows above its versions: [(text, authors, PRs)]; kit_notes checks them"""
+    kit_notes(path)
+    out = []
+    for line in Path(path).read_text(encoding='utf-8').split('\n')[1:]:
+        c = line.split('\t')
+        if c[0] == 'version':
+            break
+        if c[0] == KNOWN:
+            out.append(tuple((c + ['', ''])[1:4]))
+    return out
+
+
 def game_notes(repo, g):
     """A game's versions, newest first, [] without any"""
     p = Path(repo) / GAME_NOTES / f'{g}.tsv'
@@ -681,9 +746,12 @@ def game_notes(repo, g):
 
 
 def history_text(repo, only=()):
-    """The build kits' history as the app reads it (Kits.history): a version row and its note rows for each version of each game"""
+    """The build kits' history as the app reads it (Kits.history, Kits.known): each game's known issues (no version: an app before them leaves them out), then a
+    version row and its note rows for each version"""
     out = [HISTORY_HEAD]
     for p in sorted((Path(repo) / GAME_NOTES).glob('*.tsv')):
+        if not only or p.stem in only:
+            out += ['\t'.join([KNOWN, p.stem, '-', '-', *n]).rstrip('\t') for n in known_notes(p)]
         for v in game_notes(repo, p.stem) if not only or p.stem in only else []:
             out.append('\t'.join(['version', p.stem, '-', v['version'], v['date'], v['app']]))
             out += ['\t'.join(['note', p.stem, '-', v['version'], *n]).rstrip('\t') for n in v['notes']]
@@ -777,6 +845,8 @@ def change(changed, old_game, new_game):
         return 'game', f'Builds version{names(gained)} too.'
     if set(changed) & set(SHADER_TABLES):
         return 'shaders', 'New shader list.'
+    if changed and set(changed) <= {DELTA}:
+        return 'shaders', DELTA_TEXT
     return 'fixed', 'Changes to how the game runs.' if not changed else 'Updated build files.'
 
 
@@ -1199,6 +1269,17 @@ def mods(repo, a):
         print(mod_install(d, a.serial))
 
 
+# ----- the release a line's kits are on
+
+def release_tag(version):
+    """The kits release of an app version's line, as Kits.tag: kits for 0.1.x (and a version that is not X.Y...), kits-<major>.<minor> from 0.2.0 on"""
+    m = re.match(r'(\d+)\.(\d+)', version or '')
+    if not m:
+        return 'kits'
+    major, minor = int(m.group(1)), int(m.group(2))
+    return 'kits' if major == 0 and minor <= 1 else f'kits-{major}.{minor}'
+
+
 # ----- the command line
 
 def main(argv=None):
@@ -1223,6 +1304,7 @@ def main(argv=None):
     p = m.add_parser('verify'); p.add_argument('dir', nargs='?')
     p = m.add_parser('merge'); p.add_argument('published'); p.add_argument('new')
     p = m.add_parser('install'); p.add_argument('dir', nargs='?'); p.add_argument('--serial', required=True)
+    p = sub.add_parser('tag'); p.add_argument('version', nargs='?')
     p = sub.add_parser('keygen'); p.add_argument('private')
     p = sub.add_parser('sign'); p.add_argument('private'); p.add_argument('files', nargs='+')
     a = ap.parse_args(argv)
@@ -1279,6 +1361,8 @@ def main(argv=None):
             print(f'{n} digests in {GAME_NOTES}')
             if left:
                 raise Problem(f'{len(left)} games without')
+        elif a.cmd == 'tag':
+            print(release_tag(a.version or version_of(repo)))
         elif a.cmd == 'history':
             (Path(a.file).write_text(history_text(repo), encoding='utf-8', newline='\n') if a.file else sys.stdout.write(history_text(repo)))
         elif a.cmd == 'published':

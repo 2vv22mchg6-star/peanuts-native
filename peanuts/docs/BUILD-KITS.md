@@ -11,7 +11,7 @@ Build kits are developed by [@davdxpx](https://github.com/davdxpx), and every ki
 
 | | `-PnxKits=bundled` | `-PnxKits=remote` |
 |---|---|---|
-| When | the default, for every build: dev, test, CI, `-PnxGames` bring-up apps, the fake engine, and a release until its kits are published | `-PnxKits=remote`, for a release whose kits are on the kits release |
+| When | the default, for every build: dev, test, CI, `-PnxGames` bring-up apps, the fake engine, and a release until its kits are published | `-PnxKits=remote`, for a release whose kits are on its line's kits release ([One release a line](#one-release-a-line)) |
 | `tools.zip` | every game's `dm/games/<title ID>/` | each game's `game.tsv` only (`PackCheck`), and every `patches.py` (`patch_nso.py` loads only the game's own and `sdk_patches.py`; the others are no longer needed there). No `patches.tsv`: a game's comes with its kit |
 | A build | reads the tables from `tools.zip` | gets the game's kit first, then reads it |
 | Settings › App | as before | **Build kits** under Updates |
@@ -30,7 +30,7 @@ A remote APK is about 59 MB smaller for 95 games, and a game added later costs a
   title ID, version, file, size, SHA-256, the build digest and the play digest. A remote APK carries it as `assets/kits/manifest.tsv`.
 - A game's version is the newest of its notes ([The versions](#the-versions)), so the manifest in an APK and the one published agree.
 - `kits-index-<version>.tsv`, the game index: a first line `# build kit index`, `format 1`, `app <version>`, then each game's `NX_PROFILES`
-  row as `Profile.parse` reads it, made from the same rows. A fix on the `kits` release can so change what the app knows of a game, a new
+  row as `Profile.parse` reads it, made from the same rows. A fix on the kits release can so change what the app knows of a game, a new
   build row for one, without an app update. A fetched index replaces the rows of games the APK has, and only a row with as
   many columns as the APK's row of the game: a cut row never loses a game's keys. When `Profile.parse` cannot take the result, the app
   starts with the APK's own rows.
@@ -93,6 +93,11 @@ A change is a row. The kinds, and what What's new shows for them:
 | `shaders` | Shaders | its shader tables or the shaders prepared before play |
 | `not` | No longer in it (a mod kit: Not in it) | something taken away |
 
+**Known issues.** A build kit's notes may start with `known` rows, above the first version: a problem players meet with the game as it is now, in the same
+columns (a text, who found it, pull requests). The game's page in Settings › About › Games lists them under Known issues; they come with the history, so a
+kits release changes them without an app update, and an app before them leaves them out (their history rows have no version). When it is fixed, the row
+goes and the fixing version gets a `fixed` row.
+
 **The numbers.** 1.0.0 is the first time Peanuts Native offered the game. `new`, `game` and `not` raise the middle number, the other kinds the last. The first
 number rises only where builds made before no longer work or a game version is no longer built. The commits of one pull request are one version. Notes,
 tests and tools are none. `kits.py verify` checks the numbers.
@@ -113,15 +118,62 @@ A later app may add kinds and columns: an earlier one shows a sentence of a kind
 2. Put the sentence in better words, and check the names. A break needs its number by hand.
 3. `kits.py build`, then `kits.py stamp` writes the digest. Commit `peanuts/kits/games/`.
 
+## One release a line
+
+Each line of app versions has its own kits release: `kits` for 0.1.x, `kits-<major>.<minor>` from 0.2.0 on (`kits-0.2` for every 0.2.x). The app takes the
+tag from its own version (`Kits.tag`), and `kits.py tag [<version>]` says the same for the scripts. So a line's manifests, history, index and mod kit list
+change nothing for the apps of another line: a list that a later line needs a new row kind for never reaches an earlier line's app. The 0.1.x apps keep
+reading `kits`, which takes no other line's files.
+
+Within a line, a patch version still reads lists made for a later one of the same line (0.2.0 reads what 0.2.3 needs), so the rules below for rows an
+app does not know still hold.
+
 ## Publishing
 
-`peanuts/scripts/release-kits.sh <version>` puts the kits, the manifest, the index and the history on the `kits` pre-release of this repository. It
+`peanuts/scripts/release-kits.sh <version>` puts the kits, the manifest, the index and the history on the kits pre-release of the version's line ([One release a line](#one-release-a-line)) in this repository. It
 uploads only kits that are not there yet. A fix of a game's tables is a new `kits.py build` from the release's tree with the fixed profile,
 then the script again: the new manifest replaces the old one, and phones use it at their next build. A fix must not change the tools, since
 the app version's own tools and host read the kit, nor a `patches.py`, which no kit carries: both need an app release, and the script refuses a
 fix with either. A fix may change a game's `patches.tsv`, which its kit carries. Its rows are in the game's rewrite key, so for players that game's pack
 rewrites its game code once, when they rebuild it with the fix (**Rebuild now**; the shaders are kept), and the script names such games. `kits.py verify`
 reads each kit's `patches.tsv` with the rewriter's own reader first. It signs the manifest, the index and the history with `PN_KITS_KEY` before it uploads anything.
+
+## Shader updates
+
+An app version that changes the shader translator (`DMSH_VK_CHAIN`, [android/SHADERS.md](../../android/SHADERS.md)) makes every game built before it
+prepare its shaders again. A game's kit may carry the game's shader delta manifest, `dm/games/<title ID>/vk_delta.tsv`: the hash of each shader's library
+entry for one translator version, hashes only, from a full build of the game on a computer ([Delta updates](../../android/SHADERS.md#delta-updates)). With
+a manifest of its own version, a phone keeps every shader of the game's older library whose entry is unchanged and translates only the others. Every entry
+of the library is then the full build's (the shaders step checks each against the manifest); a kept entry keeps the older library's compressed bytes. The
+older library plays meanwhile. Without a manifest, the phone translates every shader.
+
+- **In the kit.** The manifest is one of the game's files: the kit carries it, `Kits.place` puts it where the shaders step reads it, and a bundled APK has
+  it in `tools.zip`. The game index carries its `from` and `stamp` rows (`Profile.delta`, `Profile.stamp`) while it is of the tree's version and holds exactly the
+  shaders Prepare builds. It is in
+  neither the build nor the play digest, since it changes no library: a kit that only gains one asks no phone to rebuild. `Kits.fix` takes such a kit as
+  a play fix, so it is downloaded ahead and the next shader update uses it.
+- **Checked.** `kits.py verify` refuses a kit whose manifest has a line that is not one of the manifest's fixed hex forms (`vk_android_delta.py
+  manifest_problems`), or that names another game. A manifest of another translator version or other shader inputs than the tree's is named and not
+  refused: phones then translate every shader of that game, as without one.
+- **A version of its own.** A new manifest is a kit version of kind `shaders`, which `kits.py next` drafts with the sentence "After an app update, only
+  the shaders that changed are prepared again." `kits.py diff` shows a game whose kit changed in its manifest alone as `delta only`.
+
+At a translator change:
+
+1. **The pull request that moves `DMSH_VK_CHAIN`** gives, for each game its author has, how many shaders change (its shader impact report,
+   [CONTRIBUTING.md](../../CONTRIBUTING.md), "The shader chain"), and names the games whose `vk_delta.tsv` it makes stale. It changes no profile, so it
+   carries no manifest.
+2. **Once it is on `dev`, each game's owner**, one of the named authors in its kit notes who has the game, builds its library with `dev`'s tools on a
+   computer (`scripts/pack_android.py`, or `peanuts/scripts/peanuts_build.py`). `vk_android_build.py --publish-delta <its v-<V> folder> [<an older v-<V>
+   folder>]` writes `dm/games/<title ID>/vk_delta.tsv`; an older library named adds its `from` row, Prepare's estimate of what its update translates.
+   Commit it, then [the next version](#the-versions) with `kits.py next --only <title ID>`: one pull request with the game's folder and notes alone.
+3. **The release** builds every kit from its tree, so a game whose manifest is of the release's translator gets the shorter shader update from the first
+   day. `kits.py verify` names the manifests that are not. A manifest made on `dev` is of `dev`'s translator: when `dev` changes it again before the
+   release, step 2 runs again.
+4. **After the release**, a manifest of the release's translator comes as a fix, for a release whose `nxKits` leaves it out of the build digest (a release
+   before that would ask every player of the game to rebuild): on a branch from the release's tag that changes only the game's folder
+   and its notes, `kits.py build --version <version> --only <title ID>`, then `release-kits.sh <version> --only <title ID>`. Phones whose shaders are
+   updated already keep them; the others take the delta at their next shader update.
 
 ## Trust
 
@@ -215,11 +267,12 @@ one kit file at a time, and data only.
 | `kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]` | `./gradlew nxKits` for the release's games (`nxGames` in `android/app/gradle.properties`, as the release APK) or these, with the fake pack engine, so no stage is needed. `--version` defaults to `peanuts/VERSION`. For a release, set `PN_PREWARM_SEEDS` as for the APK (CONTRIBUTING.md): the games in `peanuts/prewarm-sha256.tsv` carry the release's seeds. |
 | `kits.py verify [<dir>] [--complete]` | Each kit in `<dir>` (`android/app/build/nxkits`) is a zip whose `kit.tsv` is format 1, of its game, lists every file with its SHA-256 and is what `nxKits` writes. Its `dm/games/<title ID>/` holds exactly what a bundled `tools.zip` takes of the game, and its `patches.tsv`, when it has one, is one the rewriter's reader takes. Its play files are there, the APK's own when the build folder has them, and a seed in `peanuts/prewarm-sha256.tsv` is the release's. Its version is the newest of its notes and stands for this kit. Each manifest row matches its file: the name's 12 hex digits, size, SHA-256, build and play digests. No kit without a row, no row without a kit. The index has a well formed row for each game of the manifest and no other. `--complete`: a kit for every release game. `--twice` runs `nxKits` twice first and wants the same bytes. `--allow-dev-seeds` takes generated seeds, for a phone test. |
 | `kits.py equivalence` | From the tree alone, for every release game: a remote `tools.zip` with the kit placed over it, as `Kits.place` does, holds what a bundled `tools.zip` holds. A remote APK builds exactly what a bundled one builds. Both rules come from `build.gradle` itself, and `test_kits_tools.py` runs this for every profile. |
-| `kits.py diff <old manifest> <new manifest> [--kits <dir>...]` | Each game: unchanged, play only, build, new or gone, with its versions. With the kits at hand, which files changed. |
+| `kits.py diff <old manifest> <new manifest> [--kits <dir>...]` | Each game: unchanged, delta only ([its shader delta manifest](#shader-updates) alone), play only, build, new or gone, with its versions. With the kits at hand, which files changed. |
 | `kits.py next [--only <title ID>...] [<dir>] [--date D]`, `kits.py stamp [<dir>] [--only <title ID>...] [--again]` | A draft of the next version of each game that changed, and the digest of its kit into it ([The versions](#the-versions)). `stamp` leaves a version that stands for another kit; `--again` replaces it, for before the first publish. |
 | `kits.py history [<file>]`, `kits.py published <new manifest> [<published manifest>...] [--history <file>]` | The history the app reads, from the notes, and that no published version changes. |
 | `kits.py install --serial <serial> [--only <title ID>...] [--app <package>]` | Below. |
 | `kits.py build --unsigned (--only <title ID>... \| --add <title ID>...) [--source TEXT]`, `kits.py install --unsigned --serial <serial> [--only <title ID>...]` | An unsigned kit for a test, and onto the phone's Download folder ([An unsigned kit for a test](#an-unsigned-kit-for-a-test)). |
+| `kits.py tag [<version>]` | The kits release of a version's line, `peanuts/VERSION`'s without one ([One release a line](#one-release-a-line)). |
 | `kits.py keygen <private key file>`, `kits.py sign <private key file> <file>...` | The signing key, and `<file>.sig` for each file ([Trust](#trust)). Both need `openssl`. |
 
 `release-kits.sh <version> [--only <title ID>]... [--allow] [--dry-run]` checks before it uploads anything: `PN_KITS_KEY` is set, `kits.py
@@ -239,13 +292,13 @@ deletes and writes nothing.
    through `/data/local/tmp` and `run-as`, checks the test app's version first and each file's SHA-256 after. It never touches the Peanuts
    Native app. The app reads the index at its start, so stop it once.
 4. Leave **Download build kits** off: the app builds with these kits and fetches nothing. Turned on, it asks the release for a newer
-   manifest of its version, which would replace yours, so then use a version the `kits` release has none of.
+   manifest of its version, which would replace yours, so then use a version the kits release has none of.
 
 ## In the app (`dev.peanuts.build.Kits`)
 
 - **Build**: before anything is imported, `Kits.fetch` gets this version's newest manifest (four seconds at most, the one in hand
   otherwise), then the game's kit when the cache lacks it, from
-  `https://github.com/igawa6/peanuts-native/releases/download/kits/<file>`. The SHA-256 must match the manifest's, or the file is not used.
+  `https://github.com/igawa6/peanuts-native/releases/download/<the line's release>/<file>`. The SHA-256 must match the manifest's, or the file is not used.
   A failure stops the build before anything is written (`BuildListener.NO_KIT`): the card and the Builds page offer **Try again** and **Use a kit file…**.
   Before the player allowed downloads, a kit on the phone still builds, and a missing one stops the build with **Allow build kit downloads** in place of
   **Try again**.
@@ -302,7 +355,7 @@ plays. A kit is data only. It holds no code, nothing of the game and nothing of 
 |---|---|---|
 | File | `kit-<title ID>-<sha12>.zip` | `modkit-<title ID>-<port>-<sha12>.zip` |
 | Holds | the game's tables and play files | one recipe, `dm/games/<title ID>/mod_ports/<port>.tsv`, and `kit.tsv` |
-| List | `kits-<app version>.tsv`, for one app version | `modkits.tsv`, one for all app versions |
+| List | `kits-<app version>.tsv`, for one app version | `modkits.tsv`, one for all app versions of a line |
 | Versions and their notes | `peanuts/kits/games/` | `peanuts/kits/mods/`, the same shape |
 | Which app | the manifest's app version | any that has the port level the kit needs |
 | In the APK | a bundled APK has every game's tables | every APK has the list (`assets/kits/mods/modkits.tsv`), a bundled one each port's newest kit too |
@@ -316,7 +369,7 @@ Signing, downloading, the player's yes, the cache and **Use a kit file…** are 
 The list names each port's mod and the files it is known by (`mod` and `match` rows, from the recipe), so the app knows CTGP Deluxe before its kit is
 there: in a zip by its entries, before anything is extracted, in a folder by its files (`ModKits.of`). Then it gets the kit (`dev.peanuts.ui.ModKitGet`):
 
-1. Downloads allowed: the newest list and the port's newest kit this app can run, from the `kits` release. 64 KB for CTGP Deluxe.
+1. Downloads allowed: the newest list and the port's newest kit this app can run, from the line's kits release. 64 KB for CTGP Deluxe.
 2. Not allowed yet: it asks. Without a kit on the phone, **Allow downloads**, **Use a kit file…** or **Cancel**; a bundled APK, which has one, offers
    **Allow downloads** for the newest or **Use 1.0.0**. Nothing is fetched before the yes.
 3. The download fails: **Try again**, **Use a kit file…** or **Cancel**, with the reason. A kit that is on the phone is used instead.
@@ -400,7 +453,7 @@ when an app update no longer brings it.
 | `kits.py mods verify [<dir>]` | the kits are what this tree makes, one recipe each, no code, the level fits, the texts are words for players |
 | `kits.py mods merge <published list> <new list>` | the published list with this tree's versions |
 | `kits.py mods install --serial <serial> [<dir>]` | list and kits into the test app's cache, for a test without GitHub |
-| `PN_KITS_KEY=<private key file> release-kits.sh --mods [--dry-run]` | checks all of it, signs the list and uploads to the `kits` release. It deletes nothing: a player can go back to every version. A version's publish without `--only` does the same: its APK names the kits. |
+| `PN_KITS_KEY=<private key file> release-kits.sh --mods [--dry-run]` | checks all of it, signs the list and uploads to the kits release of the tree's line (`peanuts/VERSION`). It deletes nothing: a player can go back to every version. A version's publish without `--only` does the same: its APK names the kits. |
 
 A fix of a conversion: change the recipe, add its version on top of the port's text, open a pull request, and after its merge run
 `release-kits.sh --mods`. It needs no app release unless it needs a higher port level.

@@ -31,7 +31,7 @@ READ = r'(?:getenv\(|environ(?:\.get\(|\[))\s*["\'](' + NAME + r')["\']'   # a l
 
 def tracked():
     # android/app/src/main/cpp: the launcher's JNI shim (nxlaunch.c), which reads the game process's own switches (DM_TEST_CRASH)
-    out = subprocess.run(['git', 'ls-files', 'dm', 'scripts', 'docs', 'README.md', 'android/app/src/main/cpp'], cwd=REPO, capture_output=True, text=True, check=True).stdout.split('\n')
+    out = subprocess.run(['git', 'ls-files', 'dm', 'scripts', 'docs', 'README.md', 'android/app/src/main/cpp'], cwd=REPO, capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\n')
     return [p for p in out if p and 'third_party' not in p.split('/')]
 
 
@@ -41,7 +41,7 @@ def scan():
     for p in tracked():
         path = REPO / p
         if not path.is_file(): continue
-        text = path.read_text(errors='replace')
+        text = path.read_text(encoding='utf-8', errors='replace')
         if p.endswith('.md'):
             for n in set(re.findall(r'`(' + NAME + r')', text)): docs.setdefault(n, set()).add(p)
             continue
@@ -68,7 +68,7 @@ def vendored():
     """{switch: module} from VENDORED; the module's own sources are checked when its directory exists"""
     out = {}
     if VENDORED.exists():
-        for l in VENDORED.read_text().split('\n'):
+        for l in VENDORED.read_text(encoding='utf-8').split('\n'):
             f = l.split('\t')
             if len(f) == 2 and f[0].startswith(('DM_', 'DMSH_VK_')): out[f[0]] = f[1]
     return out
@@ -81,7 +81,7 @@ def vendored_reads(reads):
         if d.is_dir():
             found = set()
             for f in d.rglob('*'):
-                if f.is_file() and f.suffix in CODE: found |= set(re.findall(READ, f.read_text(errors='replace')))
+                if f.is_file() and f.suffix in CODE: found |= set(re.findall(READ, f.read_text(encoding='utf-8', errors='replace')))
             if n not in found: continue
         reads.setdefault(n, set()).add('dm/third_party/' + mod)
 
@@ -91,11 +91,11 @@ def fork_rows():
     """The table's rows whose name has another prefix than NAME's, as they stand, for the table's end: each is kept while a tracked source still reads its name
     with getenv (a row for a switch nothing reads any more loses its place, like any other)"""
     if not TABLE.exists(): return []
-    have = [l for l in TABLE.read_text().split('\n') if len(l.split('\t')) == 3 and re.fullmatch(r'[A-Z][A-Z0-9_]*', l.split('\t')[0]) and not l.startswith(('DM_', 'DMSH_VK_'))]
+    have = [l for l in TABLE.read_text(encoding='utf-8').split('\n') if len(l.split('\t')) == 3 and re.fullmatch(r'[A-Z][A-Z0-9_]*', l.split('\t')[0]) and not l.startswith(('DM_', 'DMSH_VK_'))]
     if not have: return []
     read = set()
     for p in tracked():
-        if p.endswith(CODE) and (REPO / p).is_file(): read |= set(re.findall(r'(?:getenv|env_int)\(\s*"([A-Z][A-Z0-9_]*)"', (REPO / p).read_text(errors='replace')))   # env_int: peanuts_gpufloor.c's getenv wrapper (#457)
+        if p.endswith(CODE) and (REPO / p).is_file(): read |= set(re.findall(r'(?:getenv|env_int)\(\s*"([A-Z][A-Z0-9_]*)"', (REPO / p).read_text(encoding='utf-8', errors='replace')))   # env_int: peanuts_gpufloor.c's getenv wrapper (#457)
     return [l + '\n' for l in have if l.split('\t')[0] in read]
 # PEANUTS end
 
@@ -175,10 +175,10 @@ def rows():
     """(table text, vka_gates.h text, rows without a meaning or with an unknown class, what keeps a default gate from holding, names the docs quote that nothing reads)"""
     reads, docs = scan()
     vendored_reads(reads)
-    player = {l.split('\t')[0] for l in (REPO / 'dm/games/settings.tsv').read_text().split('\n') if l.startswith('DM_')}
+    player = {l.split('\t')[0] for l in (REPO / 'dm/games/settings.tsv').read_text(encoding='utf-8').split('\n') if l.startswith('DM_')}
     kept = {}
     if TABLE.exists():
-        for l in TABLE.read_text().split('\n'):
+        for l in TABLE.read_text(encoding='utf-8').split('\n'):
             f = l.split('\t')
             if len(f) in (3, 6) and f[0].startswith(('DM_', 'DMSH_VK_')): kept[f[0]] = f[1:]
     out, bad, gates = [], [], {}
