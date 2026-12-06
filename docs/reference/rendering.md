@@ -131,6 +131,7 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Symptom:** an abort in Metal's validation: `newSliceRange.length(1) must be a multiple of (6)`.
 - **Cause:** environment maps are 6-layer textures (target 2D array, depth 6) sampled through views with target CUBEMAP and layers 0 + 1. As in the hardware's texture header, a cube view counts its layers in cubes; Metal counts faces.
 - **Fix:** a cube view whose layer count is not a multiple of 6 now takes its layers as cubes when the texture has that many faces (`tex_by_id`; else it is read as a 2D array with a red line).
+- **Fix (Vulkan):** the same rule for every game (`vka_tex.c` `cube_view_layers`): first layer and count times 6 when the view's target is a cube and a cube-compatible image has that many faces; a view of another target that the shader samples as a cube takes the six faces from its first layer. Before, such a view had no cube view and read as unbound (Bayonetta's black characters, then a per-game option). `DM_VK_CUBE_VIEW_FIX=0` is the diagnostic off-switch.
 - **Found on:** [Pokémon Sword](../../dm/games/0100ABF008968000/README.md) (as the player first walks out of the house).
 
 ### A 2D texture in a cube slot binds the zero cube

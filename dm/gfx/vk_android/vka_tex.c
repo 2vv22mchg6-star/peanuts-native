@@ -30,6 +30,7 @@
 #include "vka_texcontent.h"   // PEANUTS: which first-sampled textures take their content from their storage, NVN2 and NVN1 (dm/host/tests/t_android_texcontent.c)
 #include "vka_wbfollow.h"
 #include "vka_raw32.h"   // PEANUTS: profile image_raw32 (id_view)
+#include "vka_cubeview.h"   // PEANUTS(upstream-candidate): a cube view's layers, NVN cubes as Vulkan faces (view_of, storage_subres)
 #include "vka_sparse_plain.h"   // PEANUTS: profile sparse_plain_all (storage_mode, mirror_mip_storage, vka_tex_mirror_mip)
 #include "vka_block_linear_spv.h"   // PEANUTS: the block-linear write-back shader (block_linear.comp)
 #include "../nvn/nvn_tex.h"
@@ -3710,6 +3711,23 @@ static int fb_pin_of(int sid) {
 // The aspects of such views since the last vka_tex_fb_loop_take, on the recording thread (views of a pass's own target are never memoized: view_of runs at each draw)
 static _Thread_local uint32_t t_fb_loop;
 uint32_t vka_tex_fb_loop_take(void) { uint32_t m = t_fb_loop; t_fb_loop = 0; return m; }
+// PEANUTS(upstream-candidate) begin: a cube view's layer range as Vulkan counts it, faces (vka_cubeview.h cube_view_range: NVN counts a cube view's layers in cubes).
+// v: the registration's view; tgt: its NVN target; shader_cube: the shader declares a cube or cube array. Returns 0 (unchanged), 1 (counted in cubes) or 2 (sampled as a cube)
+// DM_VK_CUBE_VIEW_FIX=0 (diagnostic): the counts are taken as faces, as before (a cube view of one layer then has no cube view: it reads as unbound)
+static int cube_view_layers(const view_t *v, const vka_img *im, int tgt, int shader_cube, uint32_t *a0, uint32_t *na) {
+    if (!v) return 0;
+    uint32_t b0 = *a0, bn = *na;
+    int how = cube_view_range(v->set_layers, v->min_layer, v->nlayers, tgt == NVN_TEXTURE_TARGET_CUBEMAP || tgt == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY, shader_cube,
+                              (im->cflags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) != 0, im->layers, &b0, &bn);
+    if (!how || !VKA_ENV("DM_VK_CUBE_VIEW_FIX", 1)) return 0;
+    *a0 = b0; *na = bn;
+    static _Atomic int k; int c = atomic_fetch_add_explicit(&k, 1, memory_order_relaxed) + 1;
+    if (c <= 4) VLOG("cube view fix: texture serial %llu (%ux%u, %u faces), NVN target %d, layers %u + %u%s: widened to its six faces (layers %u + %u)", (unsigned long long)im->serial, im->w, im->h,
+                     im->layers, tgt, (unsigned)v->min_layer, (unsigned)v->nlayers, how == 1 ? " counted in cubes" : " sampled as a cube", b0, bn);
+    else if (!(c & (c - 1))) VLOG("cube view fix: %d cube view requests widened to their faces so far", c);
+    return how;
+}
+// PEANUTS(upstream-candidate) end
 static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int storage, VkFormat ovr, int strict, VkFormat *actual) {   // PEANUTS
     vka_fmt f; const view_t *v = e->has_v ? &e->v : NULL;
     if (!vka_fmt_of(v && v->set_format ? v->format : e->t.d.format, &f)) f = im->f;
@@ -3723,6 +3741,7 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     int img3d = im->d.target == NVN_TEXTURE_TARGET_3D;
     uint32_t dmax = img3d ? (im->depth ? im->depth : 1) : im->layers;
     uint32_t a0 = v && v->set_layers ? v->min_layer : 0, na = v && v->set_layers && v->nlayers ? v->nlayers : (a0 < dmax ? dmax - a0 : 1);
+    cube_view_layers(v, im, v && v->set_target ? v->target : e->t.d.target, vt_want == VK_IMAGE_VIEW_TYPE_CUBE || vt_want == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY, &a0, &na);   // PEANUTS(upstream-candidate): cubes → faces
     if (l0 >= im->levels || a0 >= dmax) return VK_NULL_HANDLE;
     if (l0 + nl > im->levels) nl = im->levels - l0;
     if (a0 + na > dmax) na = dmax - a0;
@@ -3751,21 +3770,8 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     if (img3d ? (vt != VK_IMAGE_VIEW_TYPE_3D && vt != VK_IMAGE_VIEW_TYPE_2D && vt != VK_IMAGE_VIEW_TYPE_2D_ARRAY) : vt == VK_IMAGE_VIEW_TYPE_3D) return VK_NULL_HANDLE;
     if (img3d && vt != VK_IMAGE_VIEW_TYPE_3D) nl = 1;   // PEANUTS: a slice view of a 3D image is one level (Vulkan: levelCount 1 for a 2D/2D-array view of a 3D image)
     if (vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) {
-        // PEANUTS(upstream-candidate): NVN cube views count cubes, while Vulkan counts faces: one cube over a six-layer texture is its six faces (Bayonetta's characters drew
-        // black without it). On for every game: without it such a view is none (VK_NULL_HANDLE below) and reads as unbound. DM_VK_CUBE_VIEW_FIX=0: no view, as before
-        if (VKA_ENV("DM_VK_CUBE_VIEW_FIX", 1) &&
-            !storage &&
-            vt == VK_IMAGE_VIEW_TYPE_CUBE &&
-            im->w == im->h &&
-            im->layers == 6 &&
-            im->samples == 1 &&
-            a0 == 0 && na == 1) {
-            na = 6;
-            static _Atomic int cube_noted;
-            if (!atomic_exchange(&cube_noted, 1))
-                VLOG("cube view fix: a cube view of one layer over a six-layer texture widened to its six faces (DM_VK_CUBE_VIEW_FIX=0: no view)");
-        }
-        if (im->w != im->h || im->layers < 6 || im->layers % 6 || im->samples > 1 || na < 6) return VK_NULL_HANDLE;
+        // (a cube view needs a cube-compatible image, img_create: not a sparse one, nor a 3D or 1D one)
+        if (!(im->cflags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) || im->w != im->h || im->layers < 6 || im->layers % 6 || im->samples > 1 || na < 6) return VK_NULL_HANDLE;
         if (vt == VK_IMAGE_VIEW_TYPE_CUBE) na = 6; else na -= na % 6;
     } else if (vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_2D) na = 1;
     else if (vt == VK_IMAGE_VIEW_TYPE_3D) { a0 = 0; na = 1; }
@@ -4173,9 +4179,10 @@ static int storage_subres(const treg_ent *e, const vka_img *im, uint8_t dim, uin
     uint32_t dmax = im->layers;
     uint32_t a0 = v && v->set_layers ? v->min_layer : 0;
     uint32_t na = v && v->set_layers && v->nlayers ? v->nlayers : (a0 < dmax ? dmax - a0 : 1);
+    int vt = dim_view_type(dim);
+    cube_view_layers(v, im, v && v->set_target ? v->target : e->t.d.target, vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY, &a0, &na);   // PEANUTS(upstream-candidate): as view_of
     if (l0 >= im->levels || a0 >= dmax) return 0;
     if (a0 + na > dmax) na = dmax - a0;
-    int vt = dim_view_type(dim);
     if (vt < 0 || vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_1D_ARRAY || vt == VK_IMAGE_VIEW_TYPE_3D) return 0;
     if (vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) {
         if (im->w != im->h || im->layers < 6 || im->layers % 6 || na < 6) return 0;

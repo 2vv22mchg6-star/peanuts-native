@@ -117,6 +117,8 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_fmtlist
 # PEANUTS: cross-format compute storage aliasing
 	$(B)/t_android_csalias
+# PEANUTS(upstream-candidate): cube views' layers, NVN cubes as Vulkan faces
+	$(B)/t_android_cubeview
 # PEANUTS: depth feedback loop keep-pass without fb_loop
 	$(B)/t_android_dloop
 # PEANUTS: sampler chosen by the view format
@@ -588,6 +590,10 @@ $(B)/t_android_fmtlist: t_android_fmtlist.c $(VKA)/vka_fmtlist.h | $(B)
 run: $(B)/t_android_csalias
 $(B)/t_android_csalias: t_android_csalias.c $(VKA)/vka_csalias.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ $<
+# PEANUTS(upstream-candidate): a cube view's layer range, NVN cubes as Vulkan faces (vka_cubeview.h; vka_tex.c cube_view_layers)
+run: $(B)/t_android_cubeview
+$(B)/t_android_cubeview: t_android_cubeview.c $(VKA)/vka_cubeview.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_cubeview.c
 # PEANUTS: depth feedback loop keep-pass without fb_loop (vka_dloop.h; vka_draw.c draw_body)
 run: $(B)/t_android_dloop
 $(B)/t_android_dloop: t_android_dloop.c $(VKA)/vka_dloop.h | $(B)
