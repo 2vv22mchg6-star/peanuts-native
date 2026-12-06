@@ -739,6 +739,7 @@ static pthread_cond_t g_lib_cv = PTHREAD_COND_INITIALIZER;
 // their own cache (g_pcl, pcl_open), saved apart from the pipelines' cache (pcl_save: every 30 s of the preparing step and at its end, then when the background thread has caught up)
 enum { LM_MAKE, LM_FETCH, LM_DISCARD };
 static VkPipelineCache g_pcl; static _Atomic uint64_t g_pcl_made, g_ft_n, g_ft_miss, g_ft_ns, g_ft_max_ns;
+static _Atomic uint64_t g_ft_pre_miss, g_ft_fs_miss;   // PEANUTS: the fetches that missed by part: pre-rasterization (or both in one library), fragment shader (its pre-rasterization part found)
 #define GPL_YES ((VkPipeline)(uintptr_t)1)
 // PEANUTS end
 static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT part, int *refused, uint64_t vs, uint64_t fs, int how) {   // PEANUTS: how
@@ -787,7 +788,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     if (how == LM_FETCH) {
         uint64_t d = now_ns() - t0, mx = atomic_load(&g_ft_max_ns);
         atomic_fetch_add(&g_ft_ns, d); while (d > mx && !atomic_compare_exchange_weak(&g_ft_max_ns, &mx, d)) {}
-        if (p) atomic_fetch_add(&g_ft_n, 1); else atomic_fetch_add(&g_ft_miss, 1);
+        if (p) atomic_fetch_add(&g_ft_n, 1); else { atomic_fetch_add(&g_ft_miss, 1); atomic_fetch_add(kind == L_FS ? &g_ft_fs_miss : &g_ft_pre_miss, 1); }
         return p;
     }
     if (!r && (shp || kind == L_FS)) atomic_fetch_add(&g_pcl_made, 1);
@@ -1863,6 +1864,10 @@ static char g_pcl_path[1100], g_pl_path[1200]; static uint64_t g_pcl_saved, g_pc
 static _Atomic uint64_t g_pp_made, g_pp_none, g_pp_ns;
 static _Atomic uint64_t g_pf_set, g_pf_new, g_pf_made, g_pf_ns;
 static _Atomic uint64_t g_ln_n, g_ln_ns, g_ln_max_ns, g_ln_unready;   // the frame path's links (gfx_obtain) and the misses whose shader parts the cache lacked
+// PEANUTS: those misses by what the lists held (every one, not only the 60 logged): the program in no list, listed but drawn with another state (a vertex format retype,
+// more samples, an alpha test...), listed with the state drawn (prepared for another depth mode or layout, or not prepared yet). And the pipeline state the frame path
+// fills before its tries (pstate_fill: the shader modules made again after the preparing step dropped them), untimed before
+static _Atomic uint64_t g_mr_unlisted, g_mr_state, g_mr_listed, g_pfill_n, g_pfill_ns, g_pfill_max_ns;
 // The whole lists are prepared only where memory allows: the driver keeps a parts cache in memory once read (Super Mario Odyssey's 251 MB of parts: 460 MB more
 // at the end of the same route on the AYN Thor). Under DM_VK_PSO_PREP_MEM_MB of RAM (default 10000) only the programs whose draws missed are learned and
 // prepared, not the profile's lists nor every program the game sets. DM_VK_PSO_PREP=2: the whole lists whatever the memory
@@ -2227,10 +2232,21 @@ void vka_pso_prefetch_line(char *out, size_t n) {
     if (!q && !ln && !un) return;
     snprintf(out, n, "shader parts: %zu programs of the profile (%u prepared), %llu set by the game, %llu of them new to the lists (%llu compiled in the background, %.0f ms); "
              "pipelines linked on the frame path %llu (%.1f ms in all, longest %.2f ms), misses the cache had no parts for %llu; parts fetched from the cache %llu, not there %llu "
-             "(%.1f ms in all, longest %.2f ms)",
+             "(%.1f ms in all, longest %.2f ms; missing: pre-rasterization %llu, fragment shader %llu); misses by the lists: program in none %llu, listed with another state %llu, "
+             "listed as drawn %llu; pipeline states filled on the frame path %llu (%.1f ms in all, longest %.2f ms)",
              g_npairs, (unsigned)atomic_load(&g_pairs_done), (unsigned long long)q, (unsigned long long)atomic_load(&g_pf_new), (unsigned long long)atomic_load(&g_pf_made),
              atomic_load(&g_pf_ns) / 1e6, (unsigned long long)ln, atomic_load(&g_ln_ns) / 1e6, atomic_load(&g_ln_max_ns) / 1e6, (unsigned long long)un,
-             (unsigned long long)fn, (unsigned long long)fm, atomic_load(&g_ft_ns) / 1e6, atomic_load(&g_ft_max_ns) / 1e6);
+             (unsigned long long)fn, (unsigned long long)fm, atomic_load(&g_ft_ns) / 1e6, atomic_load(&g_ft_max_ns) / 1e6,
+             (unsigned long long)atomic_load(&g_ft_pre_miss), (unsigned long long)atomic_load(&g_ft_fs_miss),   // PEANUTS
+             (unsigned long long)atomic_load(&g_mr_unlisted), (unsigned long long)atomic_load(&g_mr_state), (unsigned long long)atomic_load(&g_mr_listed),
+             (unsigned long long)atomic_load(&g_pfill_n), atomic_load(&g_pfill_ns) / 1e6, atomic_load(&g_pfill_max_ns) / 1e6);
+}
+// PEANUTS: for the [longframe] line (vka_perf.c mtl_frame_extra), cumulative: the frame path's waits for kept-result draws' pipelines (vka_gfx_pipeline_now), the draws and
+// dispatches skipped for a pipeline not made yet, and the pipeline states the frame path filled (with the shader modules made again)
+void vka_pso_frame_waits(uint64_t *kept_ns, uint64_t *skips, uint64_t *fill_ns) {
+    if (kept_ns) *kept_ns = atomic_load(&g_sp_ns);
+    if (skips) *skips = atomic_load_explicit(&g_as_skips, memory_order_relaxed);
+    if (fill_ns) *fill_ns = atomic_load(&g_pfill_ns);
 }
 // PEANUTS end
 static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int prewarm, int *made) {
@@ -2254,7 +2270,10 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
         VkPipeline p = VK_NULL_HANDLE;
         pstate *P = malloc(sizeof *P);
         int filled = 0;   // PEANUTS: P is whole (pstate_fill counts its stages before it can fail: a count alone does not say so)
-        if (P && gpl_on() && (filled = pstate_fill(P, sh, lay, k))) {   // PEANUTS: filled   // (the cache-only try needs pipelineCreationCacheControl, which GPL is on with)
+        uint64_t tf = now_ns();   // PEANUTS: the fill's time (g_pfill_ns)
+        if (P && gpl_on()) { filled = pstate_fill(P, sh, lay, k); uint64_t d = now_ns() - tf, mx = atomic_load(&g_pfill_max_ns);
+                             atomic_fetch_add(&g_pfill_n, 1); atomic_fetch_add(&g_pfill_ns, d); while (d > mx && !atomic_compare_exchange_weak(&g_pfill_max_ns, &mx, d)) {} }
+        if (filled) {   // PEANUTS: filled   // (the cache-only try needs pipelineCreationCacheControl, which GPL is on with)
             P->ci.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
             uint64_t t0 = now_ns();
             VkResult r = vk.vkCreateGraphicsPipelines(V.dev, g_pc, 1, &P->ci, NULL, &p);
@@ -2277,11 +2296,14 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
             atomic_fetch_add(&g_ln_ns, d2); uint64_t mx = atomic_load(&g_ln_max_ns); while (d2 > mx && !atomic_compare_exchange_weak(&g_ln_max_ns, &mx, d2)) {}
             if (!p) {
                 pf_learn_draw(sh, k);
+                // PEANUTS: every miss by what the lists held (g_mr_*); the first 60 logged
+                prec r; memset(&r, 0, sizeof r); r.samples = 1;
+                for (int st = 0; st < VKA_NSTAGE; st++) if (sh[st] && r.n < 6) { uint64_t kk = sh[st]->key; for (int b = 0; b < 8; b++) r.md[r.n][b] = (uint8_t)(kk >> (56 - 8 * b)); r.n++; }
+                uint64_t hh = prec_hash(&r); int known = 0;
+                pthread_mutex_lock(&g_pl_mu); if (g_pl_cap) for (size_t jj = hh & (g_pl_cap - 1); g_pl_set[jj]; jj = (jj + 1) & (g_pl_cap - 1)) if (g_pl_set[jj] == hh) { known = 1; break; } pthread_mutex_unlock(&g_pl_mu);
+                int other = k->fs_variant || k->alpha_func || k->a2c || k->samples > 1 || k->depth_clamp || k->poly_mode || k->vin_u || k->vin_s;
+                atomic_fetch_add(!known ? &g_mr_unlisted : other ? &g_mr_state : &g_mr_listed, 1);
                 if (atomic_fetch_add(&g_ln_unready, 1) < 60) {   // (what the preparing step should have covered: the program, and the state its parts are keyed by)
-                    prec r; memset(&r, 0, sizeof r); r.samples = 1;
-                    for (int st = 0; st < VKA_NSTAGE; st++) if (sh[st] && r.n < 6) { uint64_t kk = sh[st]->key; for (int b = 0; b < 8; b++) r.md[r.n][b] = (uint8_t)(kk >> (56 - 8 * b)); r.n++; }
-                    uint64_t hh = prec_hash(&r); int known = 0;
-                    pthread_mutex_lock(&g_pl_mu); if (g_pl_cap) for (size_t jj = hh & (g_pl_cap - 1); g_pl_set[jj]; jj = (jj + 1) & (g_pl_cap - 1)) if (g_pl_set[jj] == hh) { known = 1; break; } pthread_mutex_unlock(&g_pl_mu);
                     VLOG("shader parts: not in the cache for vertex %016llx pixel %016llx (%u stages; program %s): variant %u alpha %u a2c %u samples %u clamp %u poly %u gl %u vin %x/%x tex %d gs %u",
                          (unsigned long long)(sh[0] ? sh[0]->key : 0), (unsigned long long)(sh[1] ? sh[1]->key : 0), (unsigned)r.n, known ? "in the lists" : "not in the lists",
                          k->fs_variant, k->alpha_func, k->a2c, k->samples, k->depth_clamp, k->poly_mode, k->gl_depth, k->vin_u, k->vin_s,
