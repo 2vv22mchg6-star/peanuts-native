@@ -123,6 +123,43 @@ fix with either. A fix may change a game's `patches.tsv`, which its kit carries.
 rewrites its game code once, when they rebuild it with the fix (**Rebuild now**; the shaders are kept), and the script names such games. `kits.py verify`
 reads each kit's `patches.tsv` with the rewriter's own reader first. It signs the manifest, the index and the history with `PN_KITS_KEY` before it uploads anything.
 
+## Shader updates
+
+An app version that changes the shader translator (`DMSH_VK_CHAIN`, [android/SHADERS.md](../../android/SHADERS.md)) makes every game built before it
+prepare its shaders again. A game's kit may carry the game's shader delta manifest, `dm/games/<title ID>/vk_delta.tsv`: the hash of each shader's library
+entry for one translator version, hashes only, from a full build of the game on a computer ([Delta updates](../../android/SHADERS.md#delta-updates)). With
+a manifest of its own version, a phone keeps every shader of the game's older library whose entry is unchanged and translates only the others. Every entry
+of the library is then the full build's (the shaders step checks each against the manifest); a kept entry keeps the older library's compressed bytes. The
+older library plays meanwhile. Without a manifest, the phone translates every shader.
+
+- **In the kit.** The manifest is one of the game's files: the kit carries it, `Kits.place` puts it where the shaders step reads it, and a bundled APK has
+  it in `tools.zip`. The game index carries its `from` and `stamp` rows (`Profile.delta`, `Profile.stamp`) while it is of the tree's version and holds exactly the
+  shaders Prepare builds. It is in
+  neither the build nor the play digest, since it changes no library: a kit that only gains one asks no phone to rebuild. `Kits.fix` takes such a kit as
+  a play fix, so it is downloaded ahead and the next shader update uses it.
+- **Checked.** `kits.py verify` refuses a kit whose manifest has a line that is not one of the manifest's fixed hex forms (`vk_android_delta.py
+  manifest_problems`), or that names another game. A manifest of another translator version or other shader inputs than the tree's is named and not
+  refused: phones then translate every shader of that game, as without one.
+- **A version of its own.** A new manifest is a kit version of kind `shaders`, which `kits.py next` drafts with the sentence "After an app update, only
+  the shaders that changed are prepared again." `kits.py diff` shows a game whose kit changed in its manifest alone as `delta only`.
+
+At a translator change:
+
+1. **The pull request that moves `DMSH_VK_CHAIN`** gives, for each game its author has, how many shaders change (its shader impact report,
+   [CONTRIBUTING.md](../../CONTRIBUTING.md), "The shader chain"), and names the games whose `vk_delta.tsv` it makes stale. It changes no profile, so it
+   carries no manifest.
+2. **Once it is on `dev`, each game's owner**, one of the named authors in its kit notes who has the game, builds its library with `dev`'s tools on a
+   computer (`scripts/pack_android.py`, or `peanuts/scripts/peanuts_build.py`). `vk_android_build.py --publish-delta <its v-<V> folder> [<an older v-<V>
+   folder>]` writes `dm/games/<title ID>/vk_delta.tsv`; an older library named adds its `from` row, Prepare's estimate of what its update translates.
+   Commit it, then [the next version](#the-versions) with `kits.py next --only <title ID>`: one pull request with the game's folder and notes alone.
+3. **The release** builds every kit from its tree, so a game whose manifest is of the release's translator gets the shorter shader update from the first
+   day. `kits.py verify` names the manifests that are not. A manifest made on `dev` is of `dev`'s translator: when `dev` changes it again before the
+   release, step 2 runs again.
+4. **After the release**, a manifest of the release's translator comes as a fix, for a release whose `nxKits` leaves it out of the build digest (a release
+   before that would ask every player of the game to rebuild): on a branch from the release's tag that changes only the game's folder
+   and its notes, `kits.py build --version <version> --only <title ID>`, then `release-kits.sh <version> --only <title ID>`. Phones whose shaders are
+   updated already keep them; the others take the delta at their next shader update.
+
 ## Trust
 
 A kit comes in one of three kinds, and the app treats each as follows:
@@ -215,7 +252,7 @@ one kit file at a time, and data only.
 | `kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]` | `./gradlew nxKits` for the release's games (`nxGames` in `android/app/gradle.properties`, as the release APK) or these, with the fake pack engine, so no stage is needed. `--version` defaults to `peanuts/VERSION`. For a release, set `PN_PREWARM_SEEDS` as for the APK (CONTRIBUTING.md): the games in `peanuts/prewarm-sha256.tsv` carry the release's seeds. |
 | `kits.py verify [<dir>] [--complete]` | Each kit in `<dir>` (`android/app/build/nxkits`) is a zip whose `kit.tsv` is format 1, of its game, lists every file with its SHA-256 and is what `nxKits` writes. Its `dm/games/<title ID>/` holds exactly what a bundled `tools.zip` takes of the game, and its `patches.tsv`, when it has one, is one the rewriter's reader takes. Its play files are there, the APK's own when the build folder has them, and a seed in `peanuts/prewarm-sha256.tsv` is the release's. Its version is the newest of its notes and stands for this kit. Each manifest row matches its file: the name's 12 hex digits, size, SHA-256, build and play digests. No kit without a row, no row without a kit. The index has a well formed row for each game of the manifest and no other. `--complete`: a kit for every release game. `--twice` runs `nxKits` twice first and wants the same bytes. `--allow-dev-seeds` takes generated seeds, for a phone test. |
 | `kits.py equivalence` | From the tree alone, for every release game: a remote `tools.zip` with the kit placed over it, as `Kits.place` does, holds what a bundled `tools.zip` holds. A remote APK builds exactly what a bundled one builds. Both rules come from `build.gradle` itself, and `test_kits_tools.py` runs this for every profile. |
-| `kits.py diff <old manifest> <new manifest> [--kits <dir>...]` | Each game: unchanged, play only, build, new or gone, with its versions. With the kits at hand, which files changed. |
+| `kits.py diff <old manifest> <new manifest> [--kits <dir>...]` | Each game: unchanged, delta only ([its shader delta manifest](#shader-updates) alone), play only, build, new or gone, with its versions. With the kits at hand, which files changed. |
 | `kits.py next [--only <title ID>...] [<dir>] [--date D]`, `kits.py stamp [<dir>] [--only <title ID>...] [--again]` | A draft of the next version of each game that changed, and the digest of its kit into it ([The versions](#the-versions)). `stamp` leaves a version that stands for another kit; `--again` replaces it, for before the first publish. |
 | `kits.py history [<file>]`, `kits.py published <new manifest> [<published manifest>...] [--history <file>]` | The history the app reads, from the notes, and that no published version changes. |
 | `kits.py install --serial <serial> [--only <title ID>...] [--app <package>]` | Below. |

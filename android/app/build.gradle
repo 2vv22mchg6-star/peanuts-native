@@ -902,8 +902,10 @@ if (nxGenericHost) {
                 }
                 ['profile.bin', 'seed', 'programs'].each { x -> def f = new File(genDir.get().asFile, "${g}.$x"); if (f.isFile()) files["profiles/${g}.$x".toString()] = f.bytes }
                 def profile = files["profiles/${g}.profile.bin".toString()]
-                // two digests over the files' SHA-256: what a build reads (dm/games/) and what play reads (profiles/). A fix that changes only the second needs no rebuild
-                def digest = { String part -> sha(files.findAll { k, v -> k.startsWith(part) }.collect { k, v -> "$k\t${sha(v)}\n" }.join('').getBytes('UTF-8')) }
+                // two digests over the files' SHA-256: what a build reads (dm/games/) and what play reads (profiles/). A fix that changes only the second needs no rebuild.
+                // The shader delta manifest (vk_delta.tsv) is in neither: it shortens the shader update after an app update and changes no library, so a kit that only
+                // gains one asks no phone to rebuild (kits.py is_delta)
+                def digest = { String part -> sha(files.findAll { k, v -> k.startsWith(part) && !k.endsWith('/vk_delta.tsv') }.collect { k, v -> "$k\t${sha(v)}\n" }.join('').getBytes('UTF-8')) }
                 def build = digest('dm/games/'), play = digest('profiles/')
                 // no app version or commit in it: a kit that did not change between two releases keeps its bytes, its name, and every phone's copy
                 def head = ['format\t1', "title_id\t$g", "profile_schema\t${profile ? Arrays.copyOf(profile, 8).encodeHex() : ''}", "build\t$build", "play\t$play"]
