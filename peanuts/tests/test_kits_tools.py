@@ -402,10 +402,10 @@ class AddedGames(unittest.TestCase):
     def test_index_row_is_the_full_row(self):
         g = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
         self.assertIn("def kitIndex = \"# build kit index\\tformat 1\\tapp $nxVersion\\n\" + nxProfiles.replace(", g, 'the index rows are nxProfiles\' own: every computed column')
-        self.assertIn("androidThreadTuningOf(g), opModeOf(g), codeOf(g)].join(", g, 'op_mode and code are the last two columns (Profile 47, 48)')
+        self.assertIn("androidThreadTuningOf(g), opModeOf(g), codeOf(g), ", g, 'op_mode and code follow android_thread_tuning (Profile 47, 48); later columns come after them')
         self.assertIn('''def codeOf = { String game -> new File(repo, "dm/games/$game/patches.py").isFile() ? '1' : '' }''', g)
         row = g.split('def nxProfiles =', 1)[1].split('g -> [', 1)[1].split('].join(', 1)[0]
-        self.assertEqual(len(re.split(r',\s*(?![^()]*\))', row)) - 1, kits.INDEX_CODE, 'kits.INDEX_CODE is the code column')
+        self.assertEqual([c.strip() for c in re.split(r',\s*(?![^()]*\))', row)].index('codeOf(g)'), kits.INDEX_CODE, 'kits.INDEX_CODE is the code column')
         java = (REPO / 'android/app/src/main/java/dev/peanuts/build/Kits.java').read_text(encoding='utf-8')
         self.assertIn(f'static final int CODE_COLUMN = {kits.INDEX_CODE};', java)
 
