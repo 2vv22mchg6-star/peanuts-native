@@ -5,6 +5,7 @@ below the epoch keeps the old default. The default gates also go into dm/gfx/vk_
   env_switches.py           write the table and vka_gates.h: a new switch gets a row with a guessed class and no meaning, a switch nothing reads any more loses its row
   env_switches.py --check   exit 1 when the table or vka_gates.h is not current, or a row has no meaning, an unknown class or a default gate that cannot hold
   env_switches.py --epoch   print the newest epoch (0 without default gates): a new game's baseline
+Writing and --check also print the gate lag: how many games' baselines are below the newest epoch (information only, target 0; it fails nothing).
 Either prints the names the docs quote that nothing reads (a removed switch a doc may still describe as working).
 Switches read by vendored third-party code (dm/third_party is not scanned) are listed in dm/tools/env_switches_vendored.tsv (name, module directory under dm/third_party). Such a
 switch counts as read by the module. When the module's directory is present its sources are scanned too, and a listed switch the module does not read loses its row like any other;
@@ -159,6 +160,17 @@ def window(repo=REPO):
     return floor, max(floor, *epochs('docs/env_switches.tsv', ('epoch', 'old_default')))
 
 
+def gate_lag(epoch, games=REPO / 'dm/games'):
+    """(games whose baseline is below epoch, games): each lagging game still runs at least one old default. A profile is a dm/games/<id>/game.tsv; its baseline
+    row is read as game.py reads it (0 without the row)"""
+    lag, n = [], 0
+    for t in sorted(Path(games).glob('*/game.tsv')):
+        n += 1
+        m = re.search(r'(?m)^baseline\t([0-9]+)$', t.read_text(encoding='utf-8', errors='replace'))
+        if (int(m.group(1)) if m else 0) < epoch: lag.append(t.parent.name)
+    return lag, n
+
+
 def rows():
     """(table text, vka_gates.h text, rows without a meaning or with an unknown class, what keeps a default gate from holding, names the docs quote that nothing reads)"""
     reads, docs = scan()
@@ -190,6 +202,9 @@ if __name__ == '__main__':
         sys.exit(0)
     text, gates_text, bad, gate_bad, unread = rows()
     if unread: print('quoted in the docs but read nowhere (check that each mention says it was removed): ' + ' '.join(unread))
+    epoch = window()[1]
+    lag, ngames = gate_lag(epoch)
+    print(f'gate lag: {len(lag)} of {ngames} games have a baseline below the newest epoch {epoch} (information, target 0)')
     if sys.argv[1:] == ['--check']:
         problems = []
         if not TABLE.exists() or TABLE.read_text(encoding='utf-8') != text: problems.append('docs/env_switches.tsv does not list the switches the code reads: run dm/tools/env_switches.py, then write the new rows\' meanings')

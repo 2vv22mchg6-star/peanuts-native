@@ -828,6 +828,9 @@ whose columns are not a whole number from 1, a number and a date.
 A retired default gate, whose old path is deleted, leaves its name and epoch in [env_gates_retired.tsv](env_gates_retired.tsv). So the newest epoch counts it and never
 falls, and the newest retired epoch is the floor: a baseline below it needs old defaults that are gone.
 
+`env_switches.py` (writing the table, and `--check`) also prints the gate lag: how many games have a `baseline` below the newest epoch, so they still run at
+least one old default. It is information, with a target of 0, and fails nothing.
+
 ### IL2CPP method lookup
 
 Run [Il2CppDumper](https://github.com/Perfare/Il2CppDumper) on the original module and its matching `global-metadata.dat` to produce `script.json`, then use:

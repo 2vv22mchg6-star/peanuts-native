@@ -54,6 +54,21 @@ class Gates(unittest.TestCase):
             (d / env_switches.RETIRED).write_text('name\tepoch\nDM_VK_OLD\t2\nDM_VK_NEWER\t6\n', encoding='utf-8')
             self.assertEqual(env_switches.window(d), (6, 6), 'the newest epoch never falls when a gate retires')
 
+    def test_gate_lag(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for g, rows in (('A', 'name\tA\n'), ('B', 'name\tB\nbaseline\t2\n'), ('C', 'baseline\t5\nname\tC\n')):
+                (d / g).mkdir()
+                (d / g / 'game.tsv').write_text(rows, encoding='utf-8')
+            (d / 'notes').mkdir()   # a folder without a game.tsv is no profile
+            self.assertEqual(env_switches.gate_lag(0, d), ([], 3), 'no default gates')
+            self.assertEqual(env_switches.gate_lag(2, d), (['A'], 3), 'a game without the row is at 0')
+            self.assertEqual(env_switches.gate_lag(6, d), (['A', 'B', 'C'], 3))
+        lag, n = env_switches.gate_lag(env_switches.window()[1])
+        self.assertGreater(n, 0)
+        r = subprocess.run([sys.executable, str(REPO / 'dm/tools/env_switches.py'), '--check'], capture_output=True, text=True)
+        self.assertIn(f'gate lag: {len(lag)} of {n} games have a baseline below the newest epoch', r.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
