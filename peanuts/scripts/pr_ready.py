@@ -5,7 +5,12 @@ before a reviewer has to send the PR back for them. Run it from a checkout of th
     python3 peanuts/scripts/pr_ready.py
 
 The base is the remote's dev (upstream/dev, else origin/dev, else dev); --base picks another, such as the head of the PR this one stacks on.
---body <file> (or - for stdin) checks a stacked PR's description for "Depends on: #<n>".
+--body <file> (or --body-file, - for stdin) checks a stacked PR's description for "Depends on: #<n>".
+--labels <a,b> names the PR's labels (the Game rules check passes them): with the maintainer's label migration and an "Identical output:" line in the body,
+the split rule and the kit notes' next version are migration notes, not must fix. A migration moves a game's special case out of shared code into its
+profile in one change, and its body says how the output was shown identical; only a maintainer can label a pull request. The release then writes one
+combined kit version per game (kits.py next).
+--kit-index <file> names a signed game index (kits-index-<version>.tsv): the games its rows add count as kit games, as do games with kit notes.
 --impact prints only the non-blocking impact analysis for shared-code changes (always exits 0 unless git fails).
 
 Must fix (exit 1):
@@ -16,10 +21,18 @@ Must fix (exit 1):
   owned       a hand edit to a generated or maintainer-owned file: the games table and the credits in README.md, peanuts/docs/README.github.md, the game
               catalog (peanuts/games.json, peanuts/games.tsv, peanuts_games.json), the release list, the version, .github/ISSUE_TEMPLATE/*, the shader chain
               lock and headers, a game added to nxGames or a profile's readiness.tsv (both put the game in the default APK)
-  split       a new env switch or [auto] rule together with a game profile; an every-game change together with a game profile
-  profile     a recommend row without a comment above it citing README.md or docs/reference, a build row with an empty or '?' display version,
-              iOS-only or unknown game.tsv keys (pad_layout, pso_mtl4, pso_gpu, present_snap, enc_thread, zip_store .metallib), a 0-byte or headerless
-              profile table, a missing game note (README.md), or a note whose Status says it plays while Open still lists device checks
+  split       a new env switch or [auto] rule together with a game profile; any engine change together with a game profile (engine: every file that is
+              not a game's own, game_lane.py, not docs (.md) and not a test; a shared per-game list such as peanuts/game-ids-allowlist.tsv counts as the
+              game's own when every changed row names only the pull request's games). Migration notes instead, with the label migration (above)
+  profile     the rules a game profile is held to (CONTRIBUTING.md, "The profile rules"). A new profile meets all of them, a changed one those of what it
+              changes. A recommend row without a comment above it citing README.md or docs/reference, a build row with an empty or '?' display version,
+              iOS-only or unknown game.tsv keys (pad_layout, pso_mtl4, pso_gpu, present_snap, enc_thread, zip_store .metallib), a package that is not the
+              highest build, frame-rate rows with no frame times in the note, a 0-byte or headerless profile table, a missing game note (README.md), or a
+              note whose Status says it plays while Open still lists device checks; a smoke route (smoke.tsv) that regress.py cannot read, or without save
+              and reach; a change to what a release game's build kit carries without its next version in peanuts/kits/games/<title ID>.tsv (who made it, and
+              the pull request's number when known), or kit notes kits.py cannot read. A new profile also needs a Switch 1 title ID, name, build, package
+              and shader_note rows, shader_files.tsv (unless every shader is captured at run time), a smoke route, a note with Status, Tested on, Builds and
+              Open, and its row in the games table, and it comes alone: no other game's files in the same pull request
   text        an em dash, en dash, middle dot or bullet added to code (in tests and data files: a warning); CRLF line endings added under dm/games/
   docs        dm/tools/docs_patches.py --check fails (docs/agents/game-patches.md out of date; run when <head> is the checkout's HEAD)
   publish     peanuts/scripts/check-publish.sh fails (run when <head> is the checkout's HEAD)
@@ -28,7 +41,7 @@ a runtime change without a docs entry, a shader_split.py change beside a profile
 (GitHub's web-flow committer, GitHub <noreply@github.com>, is fine). Then a list of what no script can check (device runs, drivers, gameplay), to say in
 the PR.
 
-Usage:  pr_ready.py [--base <ref>] [--body <file>] [--impact] [<head>]
+Usage:  pr_ready.py [--base <ref>] [--body <file>] [--labels <a,b>] [--kit-index <file>] [--impact] [<head>]
 Exit 0 when nothing must be fixed, 1 when something must, 2 on a usage or git error.
 """
 import argparse
@@ -51,6 +64,20 @@ PROFILE_GAME_TSV = re.compile(r'^dm/games/[0-9A-Fa-f]{16}/game\.tsv$')
 PROFILE_TABLE = re.compile(r'^dm/games/[0-9A-Fa-f]{16}/(?!game\.tsv$|readiness\.tsv$)[^/]+\.tsv$')
 PROFILE_NOTE = re.compile(r'^dm/games/[0-9A-Fa-f]{16}/README\.md$')
 NOTES = re.compile(r'^(docs/reference/[^/]+\.md|dm/games/[0-9A-Fa-f]{16}/README\.md)$')
+SWITCHES = 'docs/env_switches.tsv'
+GAMES_TABLE = 'dm/games/README.md'
+NOTE_SECTIONS = ('Status', 'Tested on', 'Builds', 'Open')   # a new game's note (CONTRIBUTING.md, "The profile")
+NEW_GAME_KEYS = ('name', 'build', 'package', 'shader_note')
+FPS_KEYS = re.compile(r'^(fps_limit|fps_target|fps_modes|fps_limit_present|fps_steps|fpslocker)\b')   # frame-rate rows: their caps need measured frame times
+FRAME_TIMES = re.compile(r'\d ?(ms|fps)\b')
+# the keys scripts/regress.py read_route reads from a smoke route (dm/games/<id>/smoke.tsv): how each value is written, and an example; test_pr_ready keeps them in step
+SECS = (r'\d+(\.\d+)?', 'seconds, such as 90')
+ROUTE_KEYS = {'save': (r'\S.*', 'new, run or a folder beside the game'), 'keys': (r'.*', 'DM_KEYS steps, such as f1000:A,f1300:A'), 'secs': SECS, 'quick': SECS,
+              'hang': SECS, 'reach': (r'\d+@\d+(\.\d+)?', '2400@60, the frame the game must have presented by that second'),
+              'window': (r'\d+(\.\d+)?\t\d+(\.\d+)?', '60<TAB>40, the start and length of the measured window in seconds'),
+              'shots': (r'\d+(\.\d+)?(,\d+(\.\d+)?)*', '70,95, the seconds of the screenshots'), 'prebuild': (r'on|off', 'on or off'),
+              'capture': (r'\d+', 'a frame number')}
+ROUTE_NEEDS = ('save', 'reach')   # where the run starts, and the frame it must have presented by when: without them a route checks nothing
 RUNTIME = re.compile(EVERY_GAME.pattern + r'|^android/app/src/main/|^dm/games/[0-9A-Fa-f]{16}/')
 CODE = re.compile(r'\.(c|h|cc|cpp|hpp|m|mm|java|kt|py|sh|cs|glsl|comp|js|ps1|bat|cmd|command|cmake|gradle)$|(^|/)CMakeLists\.txt$')
 DOC = re.compile(r'\.(md|txt|html|rst)$|^wiki/|(^|/)LICEN[CS]E')
@@ -59,6 +86,9 @@ CHARS = {chr(0x2014): 'an em dash', chr(0x2013): 'an en dash', chr(0xB7): 'a mid
 BIG = 1000
 GENERATED_TABLE = re.compile(r'^dm/games/[^/]+/(?!game\.tsv$)[^/]+\.tsv$')   # shader tables the tools write: not counted in the size
 DEPENDS_ON = re.compile(r'(?i)\bdepends\s+on\s*:\s*#\d+')
+MIGRATION_LABEL = 'migration'   # set only by a maintainer: GitHub lets no one else label a pull request
+IDENTICAL = re.compile(r'(?im)^[\s>*-]*identical output\s*:\s*\S')   # the migration's proof, in its body
+KIT_NEXT = 'add its next version on top'   # the kit notes finding a migration turns into a note
 # iOS/Mac-only game.tsv keys unused on Android (CONTRIBUTING.md, "The profile")
 IOS_ONLY_KEYS = {'pad_layout', 'pso_mtl4', 'pso_gpu', 'present_snap', 'enc_thread'}
 # fallback keys for synthetic repos without dm/games/README.md or dm/games/game.py; live runs also read both at <head>
@@ -239,15 +269,212 @@ def note_section(text, heading):
     return m.group(1).strip() if m else ''
 
 
-def profile_findings(head, paths, files, profiles):
-    """profile checks on touched dm/games/<id>/ files: recommend citations, display versions, keys, tables, notes"""
-    fix, missing_notes = [], set()
+def route_problems(text):
+    """What scripts/regress.py read_route would refuse in a smoke route, and the keys a route needs (ROUTE_NEEDS), as fix messages; [] for a good one"""
+    out, seen = [], set()
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith('#'): continue
+        c = line.split('\t')
+        k, v = c[0].strip(), '\t'.join(x.strip() for x in c[1:])
+        if k not in ROUTE_KEYS:
+            out.append(f'line {n}: unknown key {k!r} (a route has {", ".join(ROUTE_KEYS)}; docs/development.md, "The regression harness")')
+        elif len(c) < 2 or not re.fullmatch(ROUTE_KEYS[k][0], v):
+            out.append(f'line {n}: {k} <TAB> {ROUTE_KEYS[k][1]}')
+        seen.add(k)
+    return out + [f'no {k} row ({k} <TAB> {ROUTE_KEYS[k][1]})' for k in ROUTE_NEEDS if k not in seen]
+
+
+def release_games(head):
+    """The release's games at <head> (android/app/gradle.properties nxGames, what kits.py builds kits for)"""
+    if not blob_exists(head, 'android/app/gradle.properties'): return set()
+    row = next((l for l in git('show', f'{head}:android/app/gradle.properties').splitlines() if l.startswith('nxGames=')), '')
+    return {g.strip().upper() for g in row[len('nxGames='):].split(',') if g.strip()}
+
+
+def kit_games(head, index=None):
+    """The games with a build kit at <head>: the release's (nxGames), every game whose kit notes have a version (a game a signed index adds has its versions
+    there too), and the rows of a signed game index (--kit-index, kits-index-<version>.tsv) when one is given"""
+    r = subprocess.run(['git', 'grep', '-l', '-E', '^version\t', head, '--', 'peanuts/kits/games/'], capture_output=True, text=True)
+    noted = {m.group(1).upper() for l in r.stdout.splitlines() if (m := re.search(r'peanuts/kits/games/([0-9A-Fa-f]{16})\.tsv$', l))}
+    return release_games(head) | noted | sibling('game_lane').index_games(index)
+
+
+RULES = {}
+
+
+def kit_rules(head):
+    """build.gradle's kit rule (kits.rules) as <head> has it: the tree under test, not the checkout this runs from"""
+    import pathlib, tempfile
+    kits = sibling('kits')
+    if head not in RULES:
+        if not blob_exists(head, 'android/app/build.gradle'): raise kits.Problem(f'no android/app/build.gradle at {head}')
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / 'android/app/build.gradle'
+            p.parent.mkdir(parents=True)
+            p.write_bytes(subprocess.run(['git', 'cat-file', 'blob', f'{head}:android/app/build.gradle'], capture_output=True).stdout)
+            RULES[head] = kits.rules(pathlib.Path(t))
+    return RULES[head]
+
+
+def migration(labels, body, fix, warn):
+    """A maintainer's migration (the label migration and an "Identical output:" line in the body): the split rule and the kit notes' next version become
+    notes. Without the label, nothing changes. (fix, warn, notes)"""
+    if MIGRATION_LABEL not in labels: return fix, warn, []
+    if not (body and IDENTICAL.search(body)):
+        return fix, warn + [('migration', f'labeled {MIGRATION_LABEL}, but the body has no "Identical output: <how the output was compared>" line: the split'
+                                          ' rule and the kit notes stay must fix')], []
+    keep, notes = [], []
+    for k, t in fix:
+        if k == 'split': notes.append((k, t))
+        elif k == 'profile' and KIT_NEXT in t:
+            notes.append(('kit notes', t.split(f': {KIT_NEXT}', 1)[0] + ': no version in a migration; at release, kits.py next writes one combined version per game'))
+        else: keep.append((k, t))
+    return keep, warn, notes
+
+
+def pr_number():
+    """The pull request's number in a GitHub Actions run of it (GITHUB_REF refs/pull/<n>/merge), else None"""
+    import os
+    m = re.fullmatch(r'refs/pull/(\d+)/(merge|head)', os.environ.get('GITHUB_REF', ''))
+    return m and m.group(1)
+
+
+def sibling(name):
+    """A script beside this one as a module (kits.py, game_lane.py), loaded only when a change needs it"""
+    import importlib, os
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path: sys.path.insert(0, here)
+    return importlib.import_module(name)
+
+
+def kit_notes_findings(mb, head, gid, carried):
+    """The game's kit notes (peanuts/kits/games/<title ID>.tsv) against the merge-base: readable by kits.py, the version rule, and, when the change alters what
+    the build kit carries (carried: those paths), one new version on top that names who made it and the pull request. (fix, warn)"""
+    import pathlib, tempfile
+    kits = sibling('kits')
+    notes = f'{kits.GAME_NOTES}/{gid}.tsv'
+    fix, warn, what = [], [], f'{", ".join(carried[:3])}{", ..." if len(carried) > 3 else ""} change{"s" if len(carried) == 1 else ""} what its build kit carries'
+    add = (f'{notes}: {what}: {KIT_NEXT} (commit the profile change, then python3 peanuts/scripts/kits.py next --only {gid}, and put the'
+           ' sentence in words for players; BUILD-KITS.md, "The versions")')
+
+    def read(rev):
+        if not blob_exists(rev, notes): return []
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / f'{gid}.tsv'
+            p.write_bytes(subprocess.run(['git', 'cat-file', 'blob', f'{rev}:{notes}'], capture_output=True).stdout)
+            return kits.kit_notes(p)
+    try:
+        now = read(head)
+    except kits.Problem as e:
+        return [('profile', f'{notes}: {e}')], []
+    # the merge-base's version numbers as written, so notes it could not read still count as there
+    was = set(re.findall(r'(?m)^version\t(\d+\.\d+\.\d+)', git('show', f'{mb}:{notes}'))) if blob_exists(mb, notes) else set()
+    fix += [('profile', f'{notes}: {x}') for x in kits.check_steps(now)] if now else []
+    new = [v for v in now if v['version'] not in was]
+    if carried and not new: fix.append(('profile', add))
+    if len(new) > 1: fix.append(('profile', f'{notes}: {len(new)} new versions ({", ".join(v["version"] for v in new)}): the commits of one pull request are one version'))
+    pr = pr_number()
+    for v in new:
+        if v['digest']: fix.append(('profile', f'{notes}: {v["version"]} has a digest already: kits.py stamp writes it when the kit is published, leave column 5 empty'))
+        for kind, text, who, prs in (n for n in v['notes'] if n[0] != 'about'):   # an about row says where it comes from: no author, no pull request
+            if not who: fix.append(('profile', f'{notes}: {v["version"]} {kind} "{text[:60]}": name who made it, GitHub logins with commas, in column 3'))
+            if pr and pr not in prs.split(','): fix.append(('profile', f'{notes}: {v["version"]} {kind} "{text[:60]}": add this pull request, {pr}, to column 4'))
+            elif not pr and not prs: warn.append(('profile', f'{notes}: {v["version"]} {kind}: add the pull request\'s number to column 4 once it is open'))
+    return fix, warn
+
+
+def game_findings(mb, head, gid, paths, files, release):
+    """The profile rules for one game (CONTRIBUTING.md, "The profile rules"): every rule for a new profile (no game.tsv at the merge-base), the rules of the
+    files a change touches for one that exists. paths: the changed paths of the pull request; files: parse() of its diff. (fix, warn)"""
+    d = f'dm/games/{gid}'
+    own = [p for p in paths if p.startswith(d + '/')]
+    gone = [p for p in files if p.startswith(d + '/') and p not in own]   # deleted: they change the kit too
+    new = not blob_exists(mb, f'{d}/game.tsv')
+    fix, warn = [], []
+    show = lambda p: git('show', f'{head}:{p}') if blob_exists(head, p) else ''
+    note, tsv = show(f'{d}/README.md'), show(f'{d}/game.tsv')
+    rows = [l.split('\t') for l in tsv.splitlines() if l.strip() and not l.lstrip().startswith('#')]
+    if new:
+        if not gid.upper().startswith('01'):
+            fix.append(('profile', f'{d}: {gid} is not a Switch 1 title ID (01...); Peanuts Native supports Switch 1 games only'))
+        if tsv:
+            fix += [('profile', f'{d}/game.tsv: no {k} row (CONTRIBUTING.md, "The profile")') for k in NEW_GAME_KEYS if not any(c[0].strip() == k for c in rows)]
+        if blob_exists(head, f'{d}/shader_map.tsv') and not blob_exists(head, f'{d}/shader_files.tsv'):
+            sources = [l.split('\t') for l in show(f'{d}/shader_map.tsv').splitlines() if l and not l.startswith('#')]
+            if not sources or any(c[0] != 'package' and not (len(c) > 4 and c[4].startswith('/glslc_capture/')) for c in sources):
+                fix.append(('profile', f'{d}: no shader_files.tsv, so a phone\'s Prepare scans every game file: run one full split with'
+                                       f' DM_SPLIT_FILES={d}/shader_files.tsv (CONTRIBUTING.md, "Fast Prepare")'))
+        if not blob_exists(head, f'{d}/smoke.tsv'):
+            fix.append(('profile', f'{d}/smoke.tsv: a new game needs its boot smoke route: save, keys, reach <frame>@<seconds> from your run'
+                                   ' (CONTRIBUTING.md, "The smoke route")'))
+        if not re.search(rf'^\| \[[^\]]+\]\({gid}/README\.md\) \| `{gid}`', show(GAMES_TABLE), re.M):
+            fix.append(('profile', f'{GAMES_TABLE}: no row for {gid} in the games table (the row links {gid}/README.md, then the title ID)'))
+        others = sorted({PROFILE.match(p).group(1) for p in paths if PROFILE.match(p)} - {gid})
+        if others:
+            fix.append(('profile', f'{d} is a new game together with {", ".join(others)}: a new game comes alone, one game per pull request'))
+    if note:
+        missing = [h for h in NOTE_SECTIONS if not note_section(note, h)]
+        if missing and new:
+            fix.append(('profile', f'{d}/README.md: no {", ".join(missing)} (a new game\'s note has Status, Tested on, Builds and Open, each with what was run)'))
+        elif missing and f'{d}/README.md' in own:
+            warn.append(('profile', f'{d}/README.md: no {", ".join(missing)} section; a game\'s note has Status, Tested on, Builds and Open'))
+    fps = [c[0].strip() for c in rows if FPS_KEYS.match(c[0].strip())] if new else \
+          [t.split('\t', 1)[0].strip() for _, t in files.get(f'{d}/game.tsv', ([], [], []))[1] if FPS_KEYS.match(t.strip())]
+    if fps and not FRAME_TIMES.search(note):
+        fix.append(('profile', f'{d}/README.md: {", ".join(sorted(set(fps)))} in game.tsv but no frame times in the note: measure every cap it offers (median and'
+                               ' slowest frame times, game speed) and put them in Status (CONTRIBUTING.md, "Frame rate")'))
+    if tsv and (new or f'{d}/game.tsv' in own):
+        pkg = next((c[1].strip().lstrip('vV') for c in rows if c[0] == 'package' and len(c) > 1), '')
+        vers = [c[1].strip().lstrip('vV') for c in rows if c[0] == 'build' and len(c) > 1]
+        top = max(vers, key=lambda x: int(x) if x.isdigit() else -1) if vers else ''
+        if vers and pkg and pkg != top:
+            fix.append(('profile', f'{d}/game.tsv: package v{pkg} is not the highest build v{top}: split the shader tables from v{top} and set package to it'
+                                   ' (check-profiles.sh)'))
+    if (new or f'{d}/smoke.tsv' in own) and blob_exists(head, f'{d}/smoke.tsv'):
+        fix += [('profile', f'{d}/smoke.tsv: {x}') for x in route_problems(show(f'{d}/smoke.tsv'))]
+    if gid.upper() in release and not new:   # a new game gets its first version when it joins the release
+        kits = sibling('kits')
+        try:
+            carried = sorted(kits.kit_files(kits.REPO, gid, kit_rules(head), {p[len(d) + 1:]: None for p in own + gone}))
+        except kits.Problem as e:   # build.gradle's kit rule is not where kits.py reads it
+            return fix + [('profile', f'{d}: what its build kit carries is not known: {e}')], warn
+        if carried or f'{kits.GAME_NOTES}/{gid}.tsv' in paths:
+            f2, w2 = kit_notes_findings(mb, head, gid, carried)
+            fix += f2; warn += w2
+    return fix, warn
+
+
+def engine_paths(paths, files, switches, profiles=()):
+    """The engine files a change touches, deleted ones too: every file that is not a game's own (game_lane.py), not docs and not a test. shader_split.py has its
+    own warning, and the switch table and the [auto] rules their own finding when they add a switch. A shared per-game list (game_lane.GAME_LISTS) is the
+    games' own when every row the change adds or takes out names only games of this pull request (profiles)"""
+    game_lane = sibling('game_lane')
+    skip = {SPLIT_READER} | ({SWITCHES, AUTO_RULES} if switches else set())
+    own_rows = lambda p: p in game_lane.GAME_LISTS and p in files and game_lane.rows_of(set(profiles), [t for _, t in files[p][1]] + files[p][2])
+    return [p for p in dict.fromkeys(list(paths) + list(files)) if not game_lane.game_of(p) and not DOC.search(p) and not TESTS.search(p) and p not in skip
+            and not own_rows(p)]
+
+
+def profile_findings(head, paths, files, profiles, mb, index=None):
+    """profile checks on touched dm/games/<id>/ files: recommend citations, display versions, keys, tables, notes, and each game's rules (game_findings);
+    kit notes changed on their own"""
+    fix, warn, missing_notes = [], [], set()
     known = known_game_keys(head) if any(PROFILE_GAME_TSV.match(p) for p in paths) else KNOWN_GAME_KEYS
+    release = kit_games(head, index)
     for gid in profiles:
         note_path = f'dm/games/{gid}/README.md'
         if not blob_exists(head, note_path):
             missing_notes.add(gid)
             fix.append(('profile', f'{note_path}: missing game note (Status, Tested on, Builds, Open)'))
+    for gid in sorted(set(profiles) | {PROFILE.match(p).group(1) for p in files if PROFILE.match(p)}):   # a game whose change only deletes files too
+        if blob_exists(head, f'dm/games/{gid}/game.tsv'):
+            f2, w2 = game_findings(mb, head, gid, paths, files, release)
+            fix += f2; warn += w2
+    for p in paths:
+        m = re.fullmatch(r'peanuts/kits/games/([0-9A-F]{16})\.tsv', p)
+        if m and m.group(1) not in profiles:
+            f2, w2 = kit_notes_findings(mb, head, m.group(1), [])
+            fix += f2; warn += w2
     for p in paths:
         if PROFILE_NOTE.match(p):
             text = git('show', f'{head}:{p}')
@@ -285,10 +512,10 @@ def profile_findings(head, paths, files, profiles):
                     disp = cols[2].strip() if len(cols) >= 3 else ''
                     if not disp or disp == '?' or '=' in disp:
                         fix.append(('profile', f'{p}:{n}: build row has no display version (fill column 3 with the game\'s display version, e.g. 1.0.0)'))
-    return fix, missing_notes
+    return fix, warn, missing_notes
 
 
-def diff_findings(base, head):
+def diff_findings(base, head, index=None):
     fix, warn = [], []
     status = dict(reversed(l.split('\t', 1)) for l in git('diff', '--no-renames', '--name-status', f'{base}...{head}').splitlines())
     size = 0
@@ -322,8 +549,8 @@ def diff_findings(base, head):
 
     every = [p for p in paths if EVERY_GAME.match(p) and not TESTS.search(p) and p != SPLIT_READER]
     profiles = sorted({PROFILE.match(p).group(1) for p in paths if PROFILE.match(p)})
-    pfix, missing_notes = profile_findings(head, paths, files, profiles)
-    fix += pfix
+    pfix, pwarn, missing_notes = profile_findings(head, paths, files, profiles, mb, index)
+    fix += pfix; warn += pwarn
     if SPLIT_READER in paths and profiles:
         warn.append(('split', f'{SPLIT_READER} with the profile of {", ".join(profiles)}: fine beside it when the new reader runs only on its own file'
                               ' magic; a change to other games\' splits is its own PR first'))
@@ -333,9 +560,10 @@ def diff_findings(base, head):
     if switches and profiles:
         fix.append(('split', f'new switch {", ".join(switches)} with the profile of {", ".join(profiles)}: the switch is its own PR (off by default, its docs rows'
                              ' and tests); the profile that sets it stacks on it'))
-    if every and profiles:
-        fix.append(('split', f'every-game code ({", ".join(every[:3])}{", ..." if len(every) > 3 else ""}) with the profile of {", ".join(profiles)}: the every-game'
-                             ' change goes in its own PR first, the profile stacks on it'))
+    engine = engine_paths(paths, files, switches, profiles)
+    if engine and profiles:
+        fix.append(('split', f'engine change ({", ".join(engine[:3])}{", ..." if len(engine) > 3 else ""}) with the profile of {", ".join(profiles)}: the engine'
+                             ' change goes in its own PR first, off by default or behind a switch, and the profile that takes it stacks on it ("Depends on: #<n>")'))
     if every:
         warn.append(('scope', f'touches every game ({", ".join(every[:5])}{", ..." if len(every) > 5 else ""}): the title and the body say so and list the release'
                               ' games it touches, and it is its own PR'))
@@ -480,10 +708,13 @@ def impact_analysis(base, head):
     return lines
 
 
-def report(base, head, mb, nfiles, fix, warn, impact):
+def report(base, head, mb, nfiles, fix, warn, impact, notes=()):
     lines = [f'pr_ready: {head} against {base} (merge-base {mb[:8]}, {git("rev-list", "--count", f"{base}..{head}").strip()} commits, {nfiles} files)']
     for title, fs in ((f'must fix ({len(fix)}):', fix), (f'warnings ({len(warn)}):', warn)):
         if fs: lines.append(title); lines += [f'  {k}: {t}' for k, t in fs]
+    if notes:
+        lines.append(f'migration notes ({len(notes)}): a maintainer\'s migration (label {MIGRATION_LABEL}, "Identical output:" in the body), not must fix:')
+        lines += [f'  {k}: {t}' for k, t in notes]
     if not fix: lines.append('nothing to fix that a script can see')
     if impact:
         lines.append('impact analysis (non-blocking):')
@@ -496,7 +727,11 @@ def report(base, head, mb, nfiles, fix, warn, impact):
 def main(argv):
     ap = argparse.ArgumentParser(prog='pr_ready.py', description='the mechanical rules a pull request is sent back for')
     ap.add_argument('--base', help='the branch the PR targets (default: upstream/dev, else origin/dev, else dev)')
-    ap.add_argument('--body', help='PR description file (or - for stdin), checked for "Depends on: #<n>" when the branch is stacked')
+    ap.add_argument('--body', '--body-file', dest='body', help='PR description file (or - for stdin), checked for "Depends on: #<n>" when the branch is'
+                    ' stacked, and for "Identical output:" in a migration')
+    ap.add_argument('--labels', default='', help='the PR\'s labels, comma-separated (the Game rules check passes them): migration, set by a maintainer,'
+                    ' with "Identical output:" in the body makes the split rule and the kit notes\' next version notes')
+    ap.add_argument('--kit-index', help='a signed game index (kits-index-<version>.tsv): the games its rows add count as kit games')
     ap.add_argument('--impact', action='store_true', help='run only the non-blocking impact analysis for shared-code changes (always exits 0)')
     ap.add_argument('head', nargs='?', default='HEAD')
     try: args = ap.parse_args(argv[1:])
@@ -520,15 +755,21 @@ def main(argv):
                 try:
                     with open(args.body, encoding='utf-8', errors='replace') as f: body = f.read()
                 except OSError as e: raise RuntimeError(f'cannot read --body {args.body}: {e}') from None
+        index = None
+        if args.kit_index:
+            try:
+                with open(args.kit_index, encoding='utf-8') as f: index = f.read()
+            except OSError as e: raise RuntimeError(f'cannot read --kit-index {args.kit_index}: {e}') from None
         fix, w1, mb = base_findings(base, head, body)
-        f2, warn, nfiles = diff_findings(base, head)
+        f2, warn, nfiles = diff_findings(base, head, index)
         w3 = author_findings(base, head)
         f4, w4 = script_findings(base, head, mb)
         impact = impact_analysis(base, head)
         fix += f2 + f4; warn = w1 + warn + w3 + w4
+        fix, warn, notes = migration({l.strip() for l in args.labels.split(',') if l.strip()}, body, fix, warn)
     except RuntimeError as e:
         print(f'pr_ready: {e}', file=sys.stderr); return 2
-    print(report(base, head, mb, nfiles, fix, warn, impact))
+    print(report(base, head, mb, nfiles, fix, warn, impact, notes))
     return 1 if fix else 0
 
 
