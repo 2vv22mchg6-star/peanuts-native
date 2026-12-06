@@ -193,6 +193,30 @@ class Verify(unittest.TestCase):
                 self.t.manifest()
                 self.assertProblem(part)
 
+    def test_delta_manifest_of_a_game_the_apk_does_not_list(self):
+        """A data-only game a signed index adds (C4) takes its manifest as a release game does: in neither digest, so the same build digest (Kits.fix: a play
+        fix), verified, and shown as delta only"""
+        t = self.t
+        t.profile(C, game_files(C))
+        before = t.kit(C)
+        t.notes(C, FIRST)
+        wide = lambda g: '\t'.join([g, f'Game {g[-3:]}', '2', 'unknown', '1 @1.0.0 main=00'] + [''] * (kits.INDEX_CODE - 5) + [''])   # code column empty
+        t.index(rows=[wide(A), wide(B), wide(C)])
+        old = t.manifest(name=f'kits-{V}-old.tsv')
+        (t.d / before['file']).rename(t.root / before['file'])   # verify wants one manifest and its kits only
+        old.rename(t.root / old.name)
+        t.profile(C, {**t.files[C], f'dm/games/{C}/{kits.DELTA}': delta().format_manifest('0123456789ab', C, '456789abcdef', {'0000000000000001': '00000000000000aa'}).encode()})
+        row = t.kit(C, version='1.0.1')
+        t.notes(C, ('1.0.1', '2026-12-05', [('shaders', kits.DELTA_TEXT)]), FIRST)
+        new = t.manifest()
+        kits.stamp(t.root, t.d)
+        self.assertEqual(self.problems(complete=True), [])
+        self.assertEqual((row['build'], row['play']), (before['build'], before['play']))
+        out = kits.diff(t.root, t.root / old.name, new, [t.root, t.d])
+        self.assertIn(f'{C}  delta only  1.0.0 to 1.0.1  Game C00', out)
+        self.assertIn(f'    added    dm/games/{C}/{kits.DELTA}', out, 'the one file that changed')
+        self.assertEqual(out[-1], '2 unchanged, 1 delta only')
+
     def test_code_in_a_kit(self):
         self.t.profile(A, {**self.t.files[A], f'dm/games/{A}/patches.py': b'# cuts\n'})
         self.assertEqual(self.problems(), [], 'the profile\'s patches.py is not in its kit, and need not be')
@@ -823,6 +847,21 @@ class Versions(unittest.TestCase):
         self.change({f'dm/games/{A}/{kits.DELTA}': text}, 'Shader delta manifest (#14)')
         self.assertEqual(self.next(), [f'{A} 1.0.1: {kits.DELTA_TEXT} (igawa6)'])
         self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('shaders', kits.DELTA_TEXT, 'igawa6', '14')])
+
+    def test_a_delta_manifest_of_a_game_the_apk_does_not_list(self):
+        # a data-only game a signed index adds (C4): next drafts the same shaders version for it
+        t = self.t
+        t.profile(C, game_files(C))
+        t.kit(C)
+        t.notes(C, FIRST)
+        t.manifest()
+        kits.stamp(t.root, t.d)
+        self.commit('A game the index adds (#13)')
+        text = delta().format_manifest('0123456789ab', C, '456789abcdef', {'0000000000000001': '00000000000000aa'}).encode()
+        t.profile(C, {**t.files[C], f'dm/games/{C}/{kits.DELTA}': text})
+        self.commit('Shader delta manifest (#14)')
+        with unittest.mock.patch.object(kits.shutil, 'which', lambda x: None):
+            self.assertEqual(kits.next_versions(t.root, t.d, [C], date='2026-12-02'), [f'{C} 1.0.1: {kits.DELTA_TEXT} (igawa6)'])
 
     def test_only_the_play_files(self):
         (self.t.d / self.t.rows[A]['file']).unlink()

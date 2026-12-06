@@ -151,7 +151,8 @@ older library plays meanwhile. Without a manifest, the phone translates every sh
   it in `tools.zip`. The game index carries its `from` and `stamp` rows (`Profile.delta`, `Profile.stamp`) while it is of the tree's version and holds exactly the
   shaders Prepare builds. It is in
   neither the build nor the play digest, since it changes no library: a kit that only gains one asks no phone to rebuild. `Kits.fix` takes such a kit as
-  a play fix, so it is downloaded ahead and the next shader update uses it.
+  a play fix, so it is downloaded ahead and the next shader update uses it. A game a signed index adds (a data-only profile the APK does not list) takes
+  its manifest the same way.
 - **Checked.** `kits.py verify` refuses a kit whose manifest has a line that is not one of the manifest's fixed hex forms (`vk_android_delta.py
   manifest_problems`), or that names another game. A manifest of another translator version or other shader inputs than the tree's is named and not
   refused: phones then translate every shader of that game, as without one.
@@ -163,7 +164,7 @@ At a translator change:
 1. **The pull request that moves `DMSH_VK_CHAIN`** gives, for each game its author has, how many shaders change (its shader impact report,
    [CONTRIBUTING.md](../../CONTRIBUTING.md), "The shader chain"), and names the games whose `vk_delta.tsv` it makes stale. It changes no profile, so it
    carries no manifest.
-2. **Once it is on `dev`, each game's owner**, one of the named authors in its kit notes who has the game, builds its library with `dev`'s tools on a
+2. **Once it is on `dev`, the maintainer or each game's owner** (one of the named authors in its kit notes who has the game) builds its library with `dev`'s tools on a
    computer (`scripts/pack_android.py`, or `peanuts/scripts/peanuts_build.py`). `vk_android_build.py --publish-delta <its v-<V> folder> [<an older v-<V>
    folder>]` writes `dm/games/<title ID>/vk_delta.tsv`; an older library named adds its `from` row, Prepare's estimate of what its update translates.
    Commit it, then [the next version](#the-versions) with `kits.py next --only <title ID>`: one pull request with the game's folder and notes alone.
