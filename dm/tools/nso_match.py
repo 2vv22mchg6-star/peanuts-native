@@ -264,7 +264,8 @@ def resolve(image, text_end, rules, report=print, outcomes=None, red=True):
 # which keeps only code. The rows give exactly the tables a patches.py would define (CUTS, OBS, CAPABILITIES, VARIANT_CUTS, MATCH_CUTS, FRAME_STEP, BINDING), with
 # the same types; anything else is refused, never guessed: an unknown row, a wrong cell count, a build ID the profile's game.tsv (in the same folder) does not
 # list for a module other than sdk, a malformed hex or offset, a repeated row. A variant's cuts may come from a rows file beside the table (variant_rows, pinned by
-# its SHA-256: cut_rows reads it); a main's frame step stubs are step_* rows, which frame_step_program runs through the same ctx a patches.py FRAME_STEP gets
+# its SHA-256: cut_rows reads it); a main's frame step stubs are step_* rows, which frame_step_program runs through the same ctx a patches.py FRAME_STEP gets, code
+# written for other addresses (a community mod's helpers, pinned the same way: reloc_rows reads them) moved by nso_asm.py relocate
 PATCH_TABLE = 'patches.tsv'
 PATCH_TABLE_FORMAT = '1'
 TABLE_KINDS = ('CUTS', 'OBS', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'FRAME_STEP', 'BINDING')
@@ -314,24 +315,112 @@ def cut_rows(text, source, where='rows'):
     return out
 
 
-def frame_step_program(ops):
+def reloc_rows(text, where='rows'):
+    """[(old address, instruction word)] of a frame step's helper code file (step_reloc_block): <old address> <word> <note> rows in the order they are placed, the
+    address where the code was written to run (0x and lower-case hex digits, no leading zeros), the word 8 lower-case hex digits (as step_word), the note its
+    assembly; comment lines (#) and blank lines between them; LF line ends. Raises TableError on anything else, and on a block nso_asm.py relocate cannot move
+    exactly (reloc_check)"""
+    import re
+    from nso_asm import RelocError, reloc_check
+    out = []
+    lines = text.split('\n')
+    if lines and lines[-1] == '': lines.pop()
+    for n, line in enumerate(lines, 1):
+        def bad(m): raise TableError(f'{where}:{n}: {m}')
+        if '\r' in line: bad('a carriage return (LF line ends only)')
+        if not line.strip() or line.startswith('#'): continue
+        c = line.split('\t')
+        if len(c) != 3: bad(f'3 cells (<old address> <word> <note>), not {len(c)}')
+        if not re.fullmatch(r'0x[0-9a-f]+', c[0]) or f'{int(c[0], 16):#x}' != c[0]: bad(f'address {c[0]!r}: 0x and lower-case hex digits, no leading zeros')
+        if not re.fullmatch(r'[0-9a-f]{8}', c[1]): bad(f'word {c[1]!r}: one instruction, 8 lower-case hex digits')
+        if not c[2].strip(): bad('no note')
+        out.append((int(c[0], 16), int(c[1], 16)))
+    if not out: raise TableError(f'{where}: no rows')
+    try: reloc_check(out)
+    except RelocError as e: raise TableError(f'{where}: {e}') from None
+    return out
+
+
+SITE_STUB = 'frame step (0 = original): '   # the reason of a step_reloc_site put starts so
+
+
+def reloc_program_check(ops, blocks):
+    """Refuses (TableError) step_reloc_* rows that would not move exactly, given each step_reloc_block's words (blocks, in row order): two blocks with an old address
+    in common, an alias of an address a block has or one repeated, a step_reloc_site at an address code moved from, a site word or original relocate refuses"""
+    from nso_asm import RelocError, reloc_class
+    moved = {}
+    for words in blocks:
+        for old, _ in words:
+            if old in moved: raise TableError(f'step_reloc_block: {old:#x} is in two blocks')
+            moved[old] = 'block'
+    for op in ops:
+        if op[0] == 'reloc_alias':
+            if op[1] in moved: raise TableError(f'step_reloc_alias {op[1]:#x}: ' + ('repeated' if moved[op[1]] == 'alias' else 'an address of a block\'s code'))
+            moved[op[1]] = 'alias'
+    for op in ops:
+        if op[0] != 'reloc_site': continue
+        if op[1] in moved: raise TableError(f'step_reloc_site {op[1]:#x}: code moved from there (a block or an alias)')
+        try: reloc_class(op[2]); reloc_class(op[3])
+        except RelocError as e: raise TableError(f'step_reloc_site {op[1]:#x}: {e}') from None
+
+
+def frame_step_program(ops, blocks=None):
     """A FRAME_STEP function (ctx) from a main's step_* rows (read_patch_table): each row one call of the ctx a patches.py frame step gets (patch_nso.py "Frame step in
     whole vsyncs"): site → ctx.site, label → the patch area's position (ctx.here()), word → ctx.emit, adrp → ctx.emit(ADRP to the state page or a module offset),
-    b → ctx.emit(B to a module offset or a label), put → ctx.put (b:<label> items a branch from that word to the label), render_scale → ctx.render_scale = 1"""
-    from nso_asm import ADRP, B
+    b / bl → ctx.emit(B / BL to a module offset or a label), put → ctx.put (b:<label> items a branch from that word to the label), render_scale → ctx.render_scale = 1.
+    Moved code (nso_asm.py relocate): reloc_block → its words relocated from where they were written to the patch area here; reloc_alias → an address of that code
+    that is a label instead (code of the frame step itself); reloc_site → ctx.site, a stub that runs the site's new word when the frame step is on (state +0, the
+    target fps, not 0) and its original word when it is off, both relocated, x16, x17 and the flags kept, then ctx.put of a branch to the stub. Every row's size is
+    known before any address (nso_asm.py reloc_width), so the moved code's map (each old address → its new one) is complete before the first word: a branch may
+    go to code placed later. blocks: a function giving each reloc_block's words, in row order (raises when a file is missing)"""
+    from nso_asm import ADRP, B, STP_PRE, LDP_POST, relocate, reloc_layout, reloc_width
     ops = tuple(ops)
+    has_reloc = any(op[0].startswith('reloc_') for op in ops)
 
     def frame_step(ctx):
-        at = {}
+        at, moved, static, starts = {}, {}, {}, []
+        if has_reloc:   # where each label and block will be, from the rows' sizes; then the map of the moved code
+            words = blocks(); pos = ctx.here(); wi = iter(words)
+            for op in ops:
+                k = op[0]
+                if k == 'label': static[op[1]] = pos
+                elif k in ('word', 'adrp', 'b', 'bl'): pos += 4
+                elif k == 'reloc_block':
+                    ws = next(wi); starts.append(pos); moved.update(reloc_layout(ws, pos)); pos += 4 * sum(reloc_width(w) for _, w in ws)
+                elif k == 'reloc_site': pos += 4 * (8 + reloc_width(op[2]) + reloc_width(op[3]))
+            for op in ops:
+                if op[0] == 'reloc_alias': moved[op[1]] = static[op[2]]
+            wi = iter(words); si = iter(starts)
         for op in ops:
             k = op[0]
             if k == 'site': ctx.site(op[1], op[2])
-            elif k == 'label': at[op[1]] = ctx.here()
+            elif k == 'label':
+                at[op[1]] = ctx.here()
+                if has_reloc: assert at[op[1]] == static[op[1]], f'frame step label {op[1]}: at {at[op[1]]:#x}, not {static[op[1]]:#x}'
             elif k == 'word': ctx.emit(op[1])
             elif k == 'adrp': ctx.emit(ADRP(op[1], ctx.here(), ctx.state if op[2] is None else op[2]))
-            elif k == 'b': ctx.emit(B(ctx.here(), at[op[1]] if isinstance(op[1], str) else op[1]))
+            elif k in ('b', 'bl'): ctx.emit(B(ctx.here(), at[op[1]] if isinstance(op[1], str) else op[1]) | (0x80000000 if k == 'bl' else 0))
             elif k == 'put': ctx.put(op[1], [B(op[1] + 4 * i, at[x]) if isinstance(x, str) else x for i, x in enumerate(op[2])], op[3])
             elif k == 'render_scale': ctx.render_scale = 1
+            elif k == 'reloc_block':
+                ws = next(wi); start = next(si)
+                assert ctx.here() == start, f'frame step block: at {ctx.here():#x}, not {start:#x}'
+                for old, w in ws:
+                    assert ctx.here() == moved[old]
+                    for x in relocate(w, old, ctx.here(), moved): ctx.emit(x)
+            elif k == 'reloc_alias': pass
+            elif k == 'reloc_site':
+                off, orig, w, why = op[1:]
+                ctx.site(off, struct.pack('<I', orig).hex())
+                start = ctx.here()
+                # cbz changes no flags: every original flag and scratch register is kept, also at a site whose caller reads the flags it leaves
+                for x in (STP_PRE(16, 17, 31, -16), ADRP(16, start + 4, ctx.state), 0xb9400210, 0x34000010 | ((3 + reloc_width(w)) << 5), LDP_POST(16, 17, 31, 16)):
+                    ctx.emit(x)   # stp x16,x17,[sp,#-16]!; adrp x16,state; ldr w16,[x16]; cbz w16,original; ldp x16,x17,[sp],#16
+                for x in relocate(w, off, ctx.here(), moved): ctx.emit(x)
+                ctx.emit(B(ctx.here(), off + 4)); ctx.emit(LDP_POST(16, 17, 31, 16))
+                for x in relocate(orig, off, ctx.here()): ctx.emit(x)
+                ctx.emit(B(ctx.here(), off + 4))
+                ctx.put(off, [B(off, start)], SITE_STUB + why)
             else: raise AssertionError(op)
     frame_step.ops = ops   # the program, for docs and tests
     return frame_step
@@ -395,7 +484,8 @@ def read_patch_table(path, builds=None, modules=None):
             if [k] + c != ['format', PATCH_TABLE_FORMAT]: bad(n, f'the first row must be format<TAB>{PATCH_TABLE_FORMAT}')
             fmt = True; continue
         want = {'cut': 5, 'obs': 5, 'capability': 2, 'variant_cut': 6, 'match': (2, 4), 'match_function': 2, 'match_cut': 4, 'variant_rows': 5, 'variant_pin': 3,
-                'step_site': 3, 'step_label': 2, 'step_word': 3, 'step_adrp': 4, 'step_b': 3, 'step_put': 4, 'step_render_scale': 1}
+                'step_site': 3, 'step_label': 2, 'step_word': 3, 'step_adrp': 4, 'step_b': 3, 'step_put': 4, 'step_render_scale': 1,
+                'step_bl': 3, 'step_reloc_block': 4, 'step_reloc_alias': 3, 'step_reloc_site': 5}
         if k == 'binding':
             if not c: bad(n, 'binding without fields')
             e = {}
@@ -458,7 +548,10 @@ def read_patch_table(path, builds=None, modules=None):
         elif k.startswith('step_'):
             b = build(n, c[0])
             if builds[b] != 'main': bad(n, f'{k}: build {b} is a {builds[b]} build (frame step stubs are a main\'s)')
-            st = steps.setdefault(b, {'ops': [], 'labels': set(), 'used': set(), 'puts': 0, 'scale': False})
+            st = steps.setdefault(b, {'ops': [], 'labels': set(), 'used': set(), 'puts': 0, 'scale': False, 'files': [], 'at': {}})
+            def site_at(o, what):   # a step_reloc_site row is a site and a put: no step_site or step_put row at its offset
+                if 'both' in st['at'].get(o, ()) or (what == 'both' and o in st['at']): bad(n, f'{k} {o:#x}: a step_reloc_site row and another site or put there')
+                st['at'].setdefault(o, set()).add(what)
             def label(s, use=True):
                 if not re.fullmatch(r'[a-z][a-z0-9_]*', s): bad(n, f'label {s!r}: lower case, digits, _')
                 if use:
@@ -468,7 +561,7 @@ def read_patch_table(path, builds=None, modules=None):
             def note(s):
                 if not s.strip(): bad(n, 'no note')
             if k == 'step_site':
-                o = off(n, c[1]); once(n, ('step_site', b, o)); st['ops'].append(('site', o, words(n, c[2], 'original')))
+                o = off(n, c[1]); once(n, ('step_site', b, o)); site_at(o, 'site'); st['ops'].append(('site', o, words(n, c[2], 'original')))
             elif k == 'step_label':
                 if label(c[1], use=False) in st['labels']: bad(n, f'label {c[1]} defined twice')
                 st['labels'].add(c[1]); st['ops'].append(('label', c[1]))
@@ -479,10 +572,10 @@ def read_patch_table(path, builds=None, modules=None):
                 m = re.fullmatch(r'x([0-9]|[12][0-9]|30)', c[1])
                 if not m: bad(n, f'register {c[1]!r}: x0 to x30')
                 note(c[3]); st['ops'].append(('adrp', int(m.group(1)), None if c[2] == 'state' else off(n, c[2], 'target (state or a module offset)')))
-            elif k == 'step_b':
-                note(c[2]); st['ops'].append(('b', label(c[1]) if not c[1].startswith('0x') else off(n, c[1], 'target')))
+            elif k in ('step_b', 'step_bl'):
+                note(c[2]); st['ops'].append((k[5:], label(c[1]) if not c[1].startswith('0x') else off(n, c[1], 'target')))
             elif k == 'step_put':
-                o = off(n, c[1]); once(n, ('step_put', b, o)); items = []
+                o = off(n, c[1]); once(n, ('step_put', b, o)); site_at(o, 'put'); items = []
                 for x in c[2].split(','):
                     if x.startswith('b:'): items.append(label(x[2:]))
                     elif re.fullmatch(r'[0-9a-f]{8}', x): items.append(int(x, 16))
@@ -491,12 +584,45 @@ def read_patch_table(path, builds=None, modules=None):
             elif k == 'step_render_scale':
                 if st['scale']: bad(n, 'step_render_scale repeated')
                 st['scale'] = True; st['ops'].append(('render_scale',))
+            elif k == 'step_reloc_block':
+                rel, digest = c[1], c[2]
+                if not re.fullmatch(r'[0-9A-Za-z_][0-9A-Za-z_.-]*(?:/[0-9A-Za-z_][0-9A-Za-z_.-]*)*', rel) or '..' in rel.split('/'):
+                    bad(n, f'file {rel!r}: a path inside the profile folder, / between names')
+                if not re.fullmatch(r'[0-9a-f]{64}', digest): bad(n, f'SHA-256 {digest!r}: 64 lower-case hex digits')
+                if not c[3].strip(): bad(n, 'no source')
+                once(n, ('step_reloc_block', b, rel)); st['files'].append((n, rel, digest)); st['ops'].append(('reloc_block',))
+            elif k == 'step_reloc_alias':
+                st['ops'].append(('reloc_alias', off(n, c[1], 'address'), label(c[2])))
+            elif k == 'step_reloc_site':
+                o = off(n, c[1]); once(n, ('step_reloc_site', b, o)); site_at(o, 'both')
+                if not re.fullmatch(r'[0-9a-f]{8}', c[2]): bad(n, f'original {c[2]!r}: the one instruction there, its 4 bytes as 8 lower-case hex digits')
+                if not re.fullmatch(r'[0-9a-f]{8}', c[3]): bad(n, f'word {c[3]!r}: one instruction, 8 lower-case hex digits')
+                st['puts'] += 1; st['ops'].append(('reloc_site', o, struct.unpack('<I', bytes.fromhex(c[2]))[0], int(c[3], 16), reason(n, c[4])))
     if not fmt: raise TableError(f'{path}: no rows (a file without tables is left out)')
     close_rule(len(lines))
     for b, st in steps.items():
-        if not st['puts']: bad(len(lines), f'the frame step rows of build {b} put nothing (no step_put row)')
+        if not st['puts']: bad(len(lines), f'the frame step rows of build {b} put nothing (no step_put or step_reloc_site row)')
         if st['labels'] - st['used']: bad(len(lines), f'label(s) {", ".join(sorted(st["labels"] - st["used"]))} of build {b}: never used')
-        tables.setdefault('FRAME_STEP', {})[b] = frame_step_program(st['ops'])
+        has_reloc = any(op[0].startswith('reloc_') for op in st['ops'])
+        if has_reloc and not st['files']: bad(len(lines), f'step_reloc_alias or step_reloc_site rows of build {b} without a step_reloc_block row')
+        # the moved code's files: each checked against its pinned SHA-256 and read when all are here; when one is missing (an APK that does not carry this game's
+        # folder) only running the frame step stops, which no rewrite of another game does
+        def block_words(fs=tuple(st['files']), ops=tuple(st['ops']), b=b):
+            got = []
+            for n, rel, digest in fs:
+                p = os.path.join(here, *rel.split('/'))
+                if not os.path.isfile(p): raise TableError(f'{path}:{n}: {rel} is missing: the frame step of this build cannot be made without it')
+                with open(p, 'rb') as f: data = f.read()
+                if hashlib.sha256(data).hexdigest() != digest: raise TableError(f'{path}:{n}: {rel}: not the file this row pins (its SHA-256 is {hashlib.sha256(data).hexdigest()})')
+                try: got.append(reloc_rows(data.decode('utf-8'), rel))
+                except UnicodeDecodeError as e: raise TableError(f'{path}:{n}: {rel}: not UTF-8 ({e})') from None
+            try: reloc_program_check(ops, got)
+            except TableError as e: raise TableError(f'{path}: build {b}: {e}') from None
+            return got
+        if has_reloc and all(os.path.isfile(os.path.join(here, *rel.split('/'))) for _, rel, _ in st['files']):
+            words = block_words()
+            tables.setdefault('FRAME_STEP', {})[b] = frame_step_program(st['ops'], lambda words=words: words)
+        else: tables.setdefault('FRAME_STEP', {})[b] = frame_step_program(st['ops'], block_words if has_reloc else None)
     # a variant's rows files: when every file its rows name is here, each is checked against its pinned SHA-256 and its cut rows read; when one is missing (an
     # APK that does not carry this game's folder) the variant is not there, and nothing else stops
     for var, fs in files.items():

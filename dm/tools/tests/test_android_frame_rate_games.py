@@ -74,7 +74,7 @@ def columns(t, kinds):
     pp, pt = GAMES / t / 'patches.py', GAMES / t / 'patches.tsv'
     text = pp.read_text(encoding='utf-8', errors='replace') if pp.is_file() else ''
     table = pt.read_text(encoding='utf-8', errors='replace') if pt.is_file() else ''
-    stub = re.search(r'(?m)^\s*FRAME_STEP\s*=', text) is not None or re.search(r'(?m)^step_put\t', table) is not None   # as build.gradle stepsOf
+    stub = re.search(r'(?m)^\s*FRAME_STEP\s*=', text) is not None or re.search(r'(?m)^step_(put|reloc_site)\t', table) is not None   # as build.gradle stepsOf
     steps = bool(rows(t, 'fps_steps')) or (bool(ft) and len(ft[0]) > 1 and ft[0][1].strip() != '0' and stub)
     only = [w for r in rows(t, 'android_builds') for v in r[1:] for w in v.split()]
     mains = [next((x[5:] for x in c[3:] if x.startswith('main=')), None) for c in rows(t, 'build') if not only or c[1].strip() in only]

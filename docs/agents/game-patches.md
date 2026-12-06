@@ -140,11 +140,11 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### ASTRAL CHAIN
 
-[ASTRAL CHAIN](../../dm/games/01007300020FA000/README.md), `01007300020FA000`, [patches.py](../../dm/games/01007300020FA000/patches.py).
+[ASTRAL CHAIN](../../dm/games/01007300020FA000/README.md), `01007300020FA000`, [patches.tsv](../../dm/games/01007300020FA000/patches.tsv).
 
 - **`build` → `game`**, frame rate, blocked: frame-step stubs have no function-matched form yet, judgement: 60 fps frame step (112 sites). The game's own clock and timers (a community 60 fps mod on the host's frame step)
 
-- **1.0.1 `main`** `4b159f0f…` ([patches.py:99](../../dm/games/01007300020FA000/patches.py#L99))
+- **1.0.1 `main`** `4b159f0f…` ([patches.tsv:4](../../dm/games/01007300020FA000/patches.tsv#L4))
   <details><summary>112 frame-step sites</summary>
 
   - frame step `+0xd5dd4`: frame step (0 = original): [hs] +0x2024 sibling path: bl hs_w8 0xa0ed80 (was subs w8, w8, #1)

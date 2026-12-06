@@ -276,6 +276,14 @@ To enroll a cut for any game's own module:
 - **Fix:** for a front patch area, reserve a zero-filled 16 KB state page immediately after the key page by extending `IMAGE_SIZE`. The existing Mac and iOS loaders map it with the BSS; no padding is added to the game binary. Ordinary modules retain their existing layout.
 - **Found on:** [ASTRAL CHAIN](../../dm/games/01007300020FA000/README.md#frame-rate).
 
+### Code written for other addresses, moved into the patch area
+
+- **Symptom:** a community frame-rate mod's helpers live in the game's own code caves (padding, empty functions) and its hooks branch there; copying them there overwrites game code, and a profile that moved them with its own `patches.py` could not come as a build kit (kits carry no code).
+- **Cause:** a moved instruction that reads the PC (a branch, `adr`, `adrp`, a conditional branch) means something else at a new address, and a conditional branch may not reach from there.
+- **Fix:** `dm/tools/nso_asm.py` `relocate` re-encodes each such instruction for its new address: `b`, `bl` and `adrp` stay one word, `adr` becomes `adrp` + `add`, `b.cond`, `cbz`/`cbnz` and `tbz`/`tbnz` become the inverted condition skipping a `b`. The size goes by the instruction's class, never by the distance, so a whole block lays out before its first word is written (forward branches included) and the same rows give the same code wherever the patch area is; a branch to a moved word follows it, one to any other address stays. Anything it cannot move exactly is refused: loads from a literal, `bc.cond`, `b.al`/`b.nv`, an `adrp` of a page holding moved code, a target out of reach, a word that would fall through to a word that is no longer after it. Profiles use it through `patches.tsv` rows (`step_reloc_block`, `step_reloc_alias`, `step_reloc_site`; [format](../../dm/games/README.md)). It lives in `nso_asm.py` because a new file in the rewrite key's file list would rewrite every pack.
+- **Found on:** [ASTRAL CHAIN](../../dm/games/01007300020FA000/README.md#frame-rate) 1.0.1: 531 helper words (158 of them PC-relative) and 112 hooks.
+- **Check:** the rows emit the same words, sites and puts as the former `patches.py` at six patch-area positions and state offsets, the ASTRAL CHAIN layout among them (before the base, state at `main+0xccec000`); `test_nso_reloc.py` covers each instruction class and each refusal, and runs moved code against the original under unicorn when it is installed.
+
 ### Patch area right before the base for a long text
 
 - **Symptom:** `B()` range assertion, then `patch area of … bytes does not fit in the … before the base`.

@@ -321,7 +321,7 @@ void dm_fps_state_apply(void) {
     if (t != 0 && t != 30 && t != 60) { LOG("[RED] DM_FPS_TARGET=%s: must be 0, 30 or 60; using the game's own frame step", e); t = 0; }
     float f = (float)t; memcpy(dm_fps_state, &f, sizeof f);
     // PEANUTS: the elapsed-time frame step on Android: DM_FPS_ELAPSED_STEP=1, which the launcher passes for a profile with fps_step_elapsed 1 (a game whose rewritten
-    // clock counts elapsed time). The state page exists only for the main build its patches.py FRAME_STEP names, so the step stays gated by that build
+    // clock counts elapsed time). The state page exists only for the main build its frame step names (the profile's patches.tsv step_* rows), so the step stays gated by that build
     const char *es = getenv("DM_FPS_ELAPSED_STEP");
     if (PLAT_ANDROID && t && es && !strcmp(es, "1")) {
         __atomic_store_n((uint32_t *)(dm_fps_state + 0x3c), 1, __ATOMIC_RELAXED);

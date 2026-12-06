@@ -459,6 +459,113 @@ FRAME_STEP = {'%s': frame_step}
             with self.assertRaisesRegex(nso_match.TableError, why, msg=text): self.read([f'variant_rows\t60\t{self.BID}\tv/main.tsv\t{sm}\tsrc'])
         self.assertEqual(nso_match.cut_rows('0x10\t08102e1e\t08102c1e\n', 'src'), [(0x10, '08102e1e', '08102c1e', 'src')])   # no comment above: the source alone
 
+    # moved code (step_bl, step_reloc_*): the reference is the relocation ASTRAL CHAIN's patches.py did before these rows (a width by class, the inverted
+    # condition around a b, adr as adrp + add, a site stub that runs the new word with the frame step on and the original off)
+    RELOC_PY = r"""from nso_asm import ADRP, ADDI, B, STP_PRE, LDP_POST
+def signed(n, bits): return n - (1 << bits) if n & (1 << (bits - 1)) else n
+def width(w): return 2 if (w & 0x9f000000 == 0x10000000 or w & 0xff000010 == 0x54000000 or w & 0x7e000000 in (0x34000000, 0x36000000)) else 1
+def relocate(w, old, new, targets):
+    def dest(a): return targets.get(a, a)
+    if w & 0x7c000000 == 0x14000000: return [B(new, dest(old + signed(w & 0x3ffffff, 26) * 4)) | (w & 0x80000000)]
+    if w & 0x9f000000 in (0x10000000, 0x90000000):
+        imm = signed(((w >> 5 & 0x7ffff) << 2) | (w >> 29 & 3), 21)
+        if w & 0x80000000: return [ADRP(w & 31, new, (old & ~0xfff) + (imm << 12))]
+        a = dest(old + imm); return [ADRP(w & 31, new, a), ADDI(w & 31, w & 31, a & 0xfff)]
+    if w & 0xff000010 == 0x54000000 or w & 0x7e000000 in (0x34000000, 0x36000000):
+        bits = 14 if w & 0x7e000000 == 0x36000000 else 19
+        a = dest(old + signed(w >> 5 & ((1 << bits) - 1), bits) * 4)
+        return [((w ^ (1 if w & 0xff000010 == 0x54000000 else 0x01000000)) & ~(((1 << bits) - 1) << 5)) | (2 << 5), B(new + 4, a)]
+    return [w]
+helpers = [(0x8000, 0x34000040), (0x8004, 0x140003ff), (0x8008, 0x10ffffc1), (0x800c, 0x54ffffa1), (0x8010, 0xd65f03c0), (0x8100, 0x97fffff0), (0x8104, 0x90000250), (0x8108, 0x17ffffff)]
+sites = [(0x1000, '08050071', 0x94001c01, 'a hook'), (0x1100, 'c80600b4', 0xb403f808, 'a cbz hook')]
+def frame_step(ctx):
+    core = ctx.here(); ctx.emit(0xd503201f); ctx.emit(B(ctx.here(), 0x2000) | 0x80000000); ctx.emit(B(ctx.here(), 0x3000))
+    targets = {0x9000: core}; cursor = ctx.here()
+    for old, w in helpers: targets[old] = cursor; cursor += width(w) * 4
+    for old, w in helpers:
+        for insn in relocate(w, old, ctx.here(), targets): ctx.emit(insn)
+    for site, orig, w, reason in sites:
+        ctx.site(site, orig); start = ctx.here(); nw = width(w)
+        for insn in (STP_PRE(16, 17, 31, -16), ADRP(16, start + 4, ctx.state), 0xb9400210, 0x34000010 | ((3 + nw) << 5), LDP_POST(16, 17, 31, 16)): ctx.emit(insn)
+        for insn in relocate(w, site, ctx.here(), targets): ctx.emit(insn)
+        ctx.emit(B(ctx.here(), site + 4)); ctx.emit(LDP_POST(16, 17, 31, 16))
+        for insn in relocate(int.from_bytes(bytes.fromhex(orig), 'little'), site, ctx.here(), {}): ctx.emit(insn)
+        ctx.emit(B(ctx.here(), site + 4))
+        ctx.put(site, [B(site, start)], 'frame step (0 = original): ' + reason)
+FRAME_STEP = {'%s': frame_step}
+"""
+    RELOC_FILE = ('# a mod\'s helpers\n0x8000\t34000040\tcbz w0,0x8008\n0x8004\t140003ff\tb 0x9000 (the alias: core)\n0x8008\t10ffffc1\tadr x1,0x8000\n'
+                  '0x800c\t54ffffa1\tb.ne 0x8000\n0x8010\td65f03c0\tret\n\n# a second run, reached from the first only by branches\n'
+                  '0x8100\t97fffff0\tbl 0x80c0 (not moved: stays in main)\n0x8104\t90000250\tadrp x16,0x50000\n0x8108\t17ffffff\tb 0x8104\n')
+    RELOC_ROWS = ['step_label\t{b}\tcore', 'step_word\t{b}\td503201f\tnop', 'step_bl\t{b}\t0x2000\ta call', 'step_b\t{b}\t0x3000\tback',
+                  'step_reloc_alias\t{b}\t0x9000\tcore', 'step_reloc_block\t{b}\th.tsv\t{sha}\tA mod (its author)',
+                  'step_reloc_site\t{b}\t0x1000\t08050071\t94001c01\ta hook', 'step_reloc_site\t{b}\t0x1100\tc80600b4\tb403f808\ta cbz hook']
+
+    def reloc_rows(self, text=None):
+        import hashlib
+        data = (self.RELOC_FILE if text is None else text).encode('utf-8'); (self.d / 'h.tsv').write_bytes(data)
+        return [r.format(b=self.BID, sha=hashlib.sha256(data).hexdigest()) for r in self.RELOC_ROWS]
+
+    def test_reloc_rows_give_the_frame_step_the_code_did(self):
+        py = self.d / 'patches.py'; py.write_text(self.RELOC_PY % self.BID, encoding='utf-8')
+        want = nso_match.load_patch_file(str(py))['FRAME_STEP'][self.BID]
+        got = self.read(self.reloc_rows())['FRAME_STEP'][self.BID]
+        for base, state in ((0x3000000, 0x2ff0000), (0x8000000, 0x9000000), (-0x2000000, 0xccec000), (0x10000, 0x4000)):
+            w = self.record(want, base, state)
+            self.assertEqual(self.record(got, base, state), w)
+            self.assertEqual(len(w[0]), 3 + 11 + 10 + 12, base)   # 3 words, the block (8 words, cbz, adr and b.ne two each), the stubs (bl: 10, cbz on both paths: 12)
+        self.assertEqual([p[2] for p in w[2]], ['frame step (0 = original): a hook', 'frame step (0 = original): a cbz hook'])
+
+    def test_reloc_files_pinned_and_missing(self):
+        rows = self.reloc_rows()
+        (self.d / 'h.tsv').unlink()   # an APK without the game's folder: the table reads; only making the frame step stops
+        fs = self.read(rows)['FRAME_STEP'][self.BID]
+        with self.assertRaisesRegex(nso_match.TableError, 'h.tsv is missing'): self.record(fs, 0x3000000, 0x2ff0000)
+        self.reloc_rows(self.RELOC_FILE + '# changed\n')   # there, but not the file the row pins: the table stops
+        with self.assertRaisesRegex(nso_match.TableError, 'not the file this row pins'): self.read(rows)
+
+    def test_malformed_reloc_rows_are_refused(self):
+        b, ok = self.BID, self.reloc_rows()
+        sha = ok[5].split('\t')[3]
+        bad = {
+            f'step_reloc_block\t{b}\th.tsv\t{sha}\tsrc': 'repeated',
+            f'step_reloc_block\t{b}\t../h.tsv\t{sha}\tsrc': 'inside the profile folder',
+            f'step_reloc_block\t{b}\tg.tsv\t{sha.upper()}\tsrc': 'SHA-256',
+            f'step_reloc_block\t{b}\tg.tsv\t{sha}\t ': 'no source',
+            f'step_reloc_alias\t{b}\t0x9000\tnowhere': 'not defined above',
+            f'step_reloc_alias\t{b}\t9000\tcore': 'address',
+            f'step_reloc_site\t{b}\t0x1000\t08050071\t94001c01\tagain': 'repeated',
+            f'step_reloc_site\t{b}\t0x1200\t0805007108050071\t94001c01\tr': 'the one instruction there',
+            f'step_reloc_site\t{b}\t0x1200\t08050071\t94001C01\tr': 'one instruction',
+            f'step_reloc_site\t{b}\t0x1200\t08050071\t94001c01\t ': 'no reason',
+            f'step_reloc_site\t{b}\t0x1200\t08050071': 'cells',
+            f'step_put\t{b}\t0x1000\td503201f\tr': 'another site or put there',
+            f'step_site\t{b}\t0x1100\tc80600b4': 'another site or put there',
+            f'step_bl\t{b}\tnowhere\tn': 'not defined above',
+            f'step_bl\t{b}\t0x2000\t ': 'no note',
+            f'step_reloc_site\t{self.NRO}\t0x1200\t08050071\t94001c01\tr': 'frame step stubs are a main',
+        }
+        for row, why in bad.items():
+            with self.assertRaisesRegex(nso_match.TableError, why, msg=row): self.read(ok + [row])
+        # refused once the code is known: the moved code's map would not be exact
+        for row, why in ((f'step_reloc_alias\t{b}\t0x8004\tcore', 'an address of a block'), (f'step_reloc_alias\t{b}\t0x9000\tcore', 'repeated'),
+                         (f'step_reloc_site\t{b}\t0x8100\t08050071\t94001c01\tr', 'code moved from there'),
+                         (f'step_reloc_site\t{b}\t0x1200\t08050071\t58000040\tr', 'literal'),
+                         (f'step_reloc_site\t{b}\t0x1200\t4e000054\t94001c01\tr', 'no inverse')):
+            with self.assertRaisesRegex(nso_match.TableError, why, msg=row): self.read(ok + [row])
+        with self.assertRaisesRegex(nso_match.TableError, 'without a step_reloc_block'): self.read([ok[0], ok[1], ok[4], ok[6]])
+        with self.assertRaisesRegex(nso_match.TableError, 'two blocks'):
+            import hashlib
+            (self.d / 'g.tsv').write_text('0x8010\td65f03c0\tret\n'); s2 = hashlib.sha256((self.d / 'g.tsv').read_bytes()).hexdigest()
+            self.read(ok + [f'step_reloc_block\t{b}\tg.tsv\t{s2}\tsrc'])
+
+    def test_malformed_reloc_files_are_refused(self):
+        for text, why in (('0x8000\t34000040\n', '3 cells'), ('8000\td65f03c0\tret\n', 'address'), ('0x08000\td65f03c0\tret\n', 'address'),
+                          ('0x8000\tD65F03C0\tret\n', 'one instruction'), ('0x8000\td65f03c0\t \n', 'no note'), ('0x8000\td65f03c0\tret\r\n', 'carriage return'),
+                          ('# nothing\n', 'no rows'), ('0x8000\td503201f\tnop\n', 'fall through'), ('0x8000\td65f03c0\tret\n0x8000\td65f03c0\tret\n', 'repeated'),
+                          ('0x8002\td65f03c0\tret\n', 'multiple of 4'), ('0x8000\t58000040\tldr x0,lit\n0x8004\td65f03c0\tret\n', 'literal')):
+            with self.assertRaisesRegex(nso_match.TableError, why, msg=text): self.read(self.reloc_rows(text))
+
     def test_repository_files_read(self):
         for p in sorted((REPO / 'dm/games').glob('*/patches.tsv')):
             self.assertTrue(nso_match.read_patch_table(str(p)), p)
