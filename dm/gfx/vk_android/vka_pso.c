@@ -1862,7 +1862,7 @@ static uint64_t *g_pl_set; static size_t g_pl_cap, g_pl_n;   // the programs kno
 static pthread_mutex_t g_pl_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint32_t g_pairs_done, g_learn_done; static _Atomic int g_prep_depth_zero = -1;   // -1: no run has said yet
 static char g_pcl_path[1100], g_pl_path[1200]; static uint64_t g_pcl_saved, g_pcl_save_ns;
-static _Atomic uint64_t g_pp_made, g_pp_none, g_pp_ns;
+static _Atomic uint64_t g_pp_made, g_pp_none, g_pp_ns, g_pp_quick;   // PEANUTS: g_pp_quick
 static _Atomic uint64_t g_pf_set, g_pf_new, g_pf_made, g_pf_ns;
 static _Atomic uint64_t g_ln_n, g_ln_ns, g_ln_max_ns, g_ln_unready;   // the frame path's links (gfx_obtain) and the misses whose shader parts the cache lacked
 // PEANUTS: those misses by what the lists held (every one, not only the 60 logged): the program in no list, listed but drawn with another state (a vertex format retype,
@@ -1976,11 +1976,20 @@ static void pcl_open(void) {
     char sp[1200]; snprintf(sp, sizeof sp, "%s.done", g_pcl_path);
     size_t sn = 0; pstamp *st = g_pcl_path[0] ? pl_slurp(sp, &sn) : NULL;
     uint32_t pdone = 0, ldone = 0;
+    // PEANUTS: a cache of another library or list, or one whose stamp is gone, is kept (it was started empty): the driver keys the parts by their shaders' bytes and state,
+    // so the lists are walked again and the parts of unchanged shaders are found in it instead of compiled (a fraction of a millisecond each against 10-22 ms); only
+    // what changed compiles. Every app update changes the library and often the lists (6 shader chain changes and 101 pair table commits from 2026-11-12 to 11-30),
+    // and each one prepared every program again: Tears of the Kingdom's 20,016 in 303 s. Over DM_VK_PSO_PARTS_KEEP_MB (default 640; 0 = never kept) it starts empty,
+    // so stale parts cannot pile up toward the 1024 MiB read limit (pl_slurp)
+    size_t keep_max = (size_t)VKA_ENV("DM_VK_PSO_PARTS_KEEP_MB", 640) << 20; int kept = 0;
     if (st && sn == sizeof *st && st->magic == PSTAMP_MAGIC) {
         atomic_store(&g_prep_depth_zero, st->depth_zero ? 1 : 0);   // (the last run's depth mode holds whatever the cache)
         if (n && st->lib == vka_shader_lib_id() && st->pairs_id == g_pairs_id) { pdone = st->pairs_done; ldone = st->learn_done; }
-        else n = 0;   // another library's or another list's parts: started empty
-    } else n = 0;
+        else if (n && n <= keep_max) kept = 1;   // PEANUTS: another library's or another list's parts: kept, walked again (above)
+        else n = 0;   // started empty
+    } else if (n && n <= keep_max) kept = 1; else n = 0;   // PEANUTS: kept (above)
+    if (kept) VLOG("shader parts cache %s (%zu bytes) is of another shader library or list, or its stamp is gone: kept, the lists are walked again; the parts of unchanged "
+                   "shaders are found in it, not compiled (over DM_VK_PSO_PARTS_KEEP_MB it starts empty)", g_pcl_path, n);
     free(st);
     if (atomic_load(&g_prep_depth_zero) < 0) {   // PEANUTS: a first start: the depth mode from this device's prewarm list or the profile's seed, else near = 0, so the parts are not prepared for the other one
         int dz = VKA_ENV("DM_VK_PSO_PREP_DEPTH0", -1); const char *src = "DM_VK_PSO_PREP_DEPTH0";
@@ -2100,7 +2109,8 @@ static void *pp_main(void *a) {
         int pm = prog_parts(pp_rec(i));
         pg_slot(me, 0);
         if (pm) atomic_fetch_add(&g_pp_made, 1); else atomic_fetch_add(&g_pp_none, 1);
-        atomic_fetch_add(&g_pp_ns, now_ns() - t0);
+        uint64_t dpp = now_ns() - t0; if (pm && dpp < 3000000ull) atomic_fetch_add(&g_pp_quick, 1);   // PEANUTS: under 3 ms: found in the driver's cache (a kept cache walked again)
+        atomic_fetch_add(&g_pp_ns, dpp);
         atomic_fetch_add(&g_pw_processed, 1);
     }
     return NULL;
@@ -2151,9 +2161,9 @@ static void pp_prepare(void) {
     while (atomic_load(&g_pw_running) > 0) usleep(20000);
     pthread_mutex_lock(&g_mu); int kept = g_lib[L_PRE].n || g_lib[L_FS].n || g_lib[L_PREFS].n; pthread_mutex_unlock(&g_mu);
     size_t dropped = kept ? 0 : vka_shader_drop_modules();
-    VLOG("preparing shaders: done, %u programs in %.1f s (%llu with their shader parts made, %llu without: a shader the library lacks or the driver refused; %.0f ms of compiles over %d threads); "
-         "%zu shader modules made for it dropped", g_pp_total, (now_ns() - t0) / 1e9, (unsigned long long)atomic_load(&g_pp_made), (unsigned long long)atomic_load(&g_pp_none),
-         atomic_load(&g_pp_ns) / 1e6, up, dropped);
+    VLOG("preparing shaders: done, %u programs in %.1f s (%llu with their shader parts made, %llu of them in under 3 ms: found in the cache; %llu without: a shader the library lacks or the driver refused; %.0f ms of compiles over %d threads); "
+         "%zu shader modules made for it dropped", g_pp_total, (now_ns() - t0) / 1e9, (unsigned long long)atomic_load(&g_pp_made), (unsigned long long)atomic_load(&g_pp_quick), (unsigned long long)atomic_load(&g_pp_none),
+         atomic_load(&g_pp_ns) / 1e6, up, dropped);   // PEANUTS: g_pp_quick
 }
 // The programs the game sets (nvnProgramSetShaders): one the lists lack is added to the learned list and its shader parts are compiled here, while no draw waits for
 // a pipeline (the asynchronous queue is empty: Turnip compiles one at a time, and a draw's pipeline goes first)
