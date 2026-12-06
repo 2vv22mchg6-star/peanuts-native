@@ -452,7 +452,7 @@ def header(g):
     if len(sol) > 16: sys.exit(f'{g.id}: subgroup_one_lane: at most 16 keys')
     api = g.get('device_api', '55.15')   # the NVN API major.minor version nvnDeviceGetInteger reports (hle_nvn.c)
     if not re.fullmatch(r'\d+\.\d+', api): sys.exit(f'{g.id}: device_api must be major.minor: {api}')
-    # The gate epoch the game was checked at (docs/development.md "Gates"): below a gate's epoch it keeps that switch's old default; 0 without the row
+    # The default-gate epoch the game was checked at (docs/development.md "Default gates"): below a default gate's epoch it keeps that switch's old default; 0 without the row
     base = g.values('baseline')
     if len(base) > 1 or base and (len(base[0]) != 1 or not re.fullmatch(r'0|[1-9][0-9]{0,5}', base[0][0])):
         sys.exit(f'{g.id}: baseline takes one row with one epoch, a whole number from 0: {base}')

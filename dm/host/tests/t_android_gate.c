@@ -1,5 +1,5 @@
-// Gates (dm/gfx/vk_android/vka_gate.h): a game below a gate's epoch keeps its old default, a game at or above the epoch takes the new one, a switch without a
-// gate is never touched, and the "[gate]" log line's form
+// Default gates (dm/gfx/vk_android/vka_gate.h): a game below a default gate's epoch keeps its old default, a game at or above the epoch takes the new one, a
+// switch without a default gate is never touched, and the "[gate]" log line's form
 #include <stdio.h>
 #include <string.h>
 #include "../../gfx/vk_android/vka_gate.h"

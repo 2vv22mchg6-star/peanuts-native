@@ -1,7 +1,7 @@
-// Gates (docs/development.md "Gates"): a DM_VK_* switch whose default changed keeps the default it had before for a game whose baseline (game.tsv) is below the
-// epoch the change came with, so a default flip reaches a game only when its profile takes it. The gates come from docs/env_switches.tsv through vka_gates.h
-// (dm/tools/env_switches.py writes it). vka_env_slow (vka_ctl.c) takes a gate's old default when the switch is not set (env.txt, the launcher, live control),
-// and logs one "[gate]" line for the switch in the run.
+// Default gates (docs/development.md "Default gates"): a DM_VK_* switch whose default changed keeps the default it had before for a game whose baseline (game.tsv)
+// is below the epoch the change came with, so a default flip reaches a game only when its profile takes it. The default gates come from docs/env_switches.tsv
+// through vka_gates.h (dm/tools/env_switches.py writes it). vka_env_slow (vka_ctl.c) takes a default gate's old default when the switch is not set (env.txt, the
+// launcher, live control), and logs one "[gate]" line for the switch in the run. Not the GPU's gates of vka_dev.c (vka_gate_add).
 // Header only, no Vulkan headers: dm/host/tests/t_android_gate.c tests it.
 #ifndef VKA_GATE_H
 #define VKA_GATE_H
@@ -11,7 +11,7 @@
 
 typedef struct { const char *key; unsigned epoch; double old_default; } vka_gate;
 
-// The gate of key that a game at baseline is below, so the game keeps the gate's old default; NULL when the switch has no gate or the game took it
+// The default gate of key that a game at baseline is below, so the game keeps its old default; NULL when the switch has no default gate or the game took it
 static inline const vka_gate *vka_gate_of(const vka_gate *t, int n, const char *key, unsigned baseline) {
     for (int i = 0; i < n; i++) if (baseline < t[i].epoch && !strcmp(t[i].key, key)) return &t[i];
     return NULL;

@@ -1,6 +1,6 @@
 """docs/env_switches.tsv lists every DM_* switch the code reads, each with a class and a meaning (dm/tools/env_switches.py writes it; class and meaning are kept by hand).
-A switch the code reads that the table does not list, a row for a switch nothing reads any more, or a row without a meaning fails here. So does a gate (docs/development.md
-"Gates") that cannot hold, or a dm/gfx/vk_android/vka_gates.h that is not the table's gates."""
+A switch the code reads that the table does not list, a row for a switch nothing reads any more, or a row without a meaning fails here. So does a default gate
+(docs/development.md "Default gates") that cannot hold, or a dm/gfx/vk_android/vka_gates.h that is not the table's default gates."""
 from pathlib import Path
 import subprocess
 import sys
@@ -28,7 +28,7 @@ class Gates(unittest.TestCase):
         self.assertIn('DM_VK_MESH: its default depends on the driver (vka_auto.h), so one old default cannot stand for it',
                       env_switches.gate_problems({'DM_VK_MESH': ('3', '1', '2027-01-04')}))
         audio = env_switches.gate_problems({'DM_AUDIO': ('3', '1', '2027-01-04')})
-        self.assertIn('DM_AUDIO: nothing reads it through VKA_ENV, the only reader that applies gates', audio)
+        self.assertIn('DM_AUDIO: nothing reads it through VKA_ENV, the only reader that applies default gates', audio)
         self.assertTrue(any(x.startswith('DM_AUDIO: read besides VKA_ENV') and 'dm/host/hle_audio.c' in x and '/tests/' not in x for x in audio), audio)
         self.assertIn('DM_VK_GPU_FLOOR_HI: its VKA_ENV reads do not share one number as their default, so one old default cannot stand for them',
                       env_switches.gate_problems({'DM_VK_GPU_FLOOR_HI': ('3', '2', '2027-01-04')}), 'a default that depends on the device')
