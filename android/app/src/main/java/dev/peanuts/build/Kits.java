@@ -47,7 +47,20 @@ public final class Kits {
     private Kits() {}
 
     /** The kits' release: fixed links on github.com, no API call (the releases API allows 60 calls an hour per address without a token) */
-    static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/kits/";
+    static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/" + tag(BuildConfig.VERSION_NAME) + "/";
+    /** Its page, for a player who brings a kit file from another device */
+    public static final String PAGE = "https://github.com/igawa6/peanuts-native/releases/tag/" + tag(BuildConfig.VERSION_NAME);
+
+    /**
+     * The kits release of an app version's line (kits.py tag says the same): "kits" for 0.1.x, which stays as it is, and "kits-&lt;major&gt;.&lt;minor&gt;" from 0.2.0 on,
+     * so a line's lists change nothing for an earlier line. A version that is not X.Y... (a bring-up build) is 0.1's
+     */
+    static String tag(String version) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)").matcher(version == null ? "" : version);
+        if (!m.find()) return "kits";
+        int major = Integer.parseInt(m.group(1)), minor = Integer.parseInt(m.group(2));
+        return major == 0 && minor <= 1 ? "kits" : "kits-" + major + "." + minor;
+    }
     /** Where a download may come from: github.com redirects release assets to its object storage */
     static final List<String> HOSTS = Arrays.asList("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com");
     static final String BAKED = "kits/manifest.tsv", FETCHED = "manifest.tsv";

@@ -43,6 +43,8 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       for release-kits.sh: the published list with this tree's versions. A published version whose recipe changed is refused: a change is a new version.
   kits.py mods install --serial <serial> [<dir>]
       the list and the mod kits into the test app's cache over adb, for a test without GitHub.
+  kits.py tag [<version>]
+      the kits release of an app version's line (default peanuts/VERSION): kits for 0.1.x, kits-<major>.<minor> from 0.2.0 on (Kits.tag).
   kits.py keygen <private key file>
       a new signing key: the private half to that file, outside the repository (whoever publishes the kits keeps it), the public half to
       peanuts/kits/signing-key.pub, which every remote APK carries.
@@ -1249,6 +1251,17 @@ def mods(repo, a):
         print(mod_install(d, a.serial))
 
 
+# ----- the release a line's kits are on
+
+def release_tag(version):
+    """The kits release of an app version's line, as Kits.tag: kits for 0.1.x (and a version that is not X.Y...), kits-<major>.<minor> from 0.2.0 on"""
+    m = re.match(r'(\d+)\.(\d+)', version or '')
+    if not m:
+        return 'kits'
+    major, minor = int(m.group(1)), int(m.group(2))
+    return 'kits' if major == 0 and minor <= 1 else f'kits-{major}.{minor}'
+
+
 # ----- the command line
 
 def main(argv=None):
@@ -1273,6 +1286,7 @@ def main(argv=None):
     p = m.add_parser('verify'); p.add_argument('dir', nargs='?')
     p = m.add_parser('merge'); p.add_argument('published'); p.add_argument('new')
     p = m.add_parser('install'); p.add_argument('dir', nargs='?'); p.add_argument('--serial', required=True)
+    p = sub.add_parser('tag'); p.add_argument('version', nargs='?')
     p = sub.add_parser('keygen'); p.add_argument('private')
     p = sub.add_parser('sign'); p.add_argument('private'); p.add_argument('files', nargs='+')
     a = ap.parse_args(argv)
@@ -1329,6 +1343,8 @@ def main(argv=None):
             print(f'{n} digests in {GAME_NOTES}')
             if left:
                 raise Problem(f'{len(left)} games without')
+        elif a.cmd == 'tag':
+            print(release_tag(a.version or version_of(repo)))
         elif a.cmd == 'history':
             (Path(a.file).write_text(history_text(repo), encoding='utf-8', newline='\n') if a.file else sys.stdout.write(history_text(repo)))
         elif a.cmd == 'published':

@@ -929,6 +929,31 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertRegex(r.stdout, r'would run: gh release upload kits \S+/kits-history\.tsv \S+/kits-history\.tsv\.sig --repo owner/kits --clobber')
         self.assertIn('2 uploaded', r.stdout)
 
+    def test_a_line_of_its_own(self):
+        """From 0.2.0 a version's kits go to its line's release (kits-0.2, what Kits.tag reads); 0.1.x keeps the kits release (test_first_publish)"""
+        root = Path(self.tmp.name) / 'line'
+        self.t = Tree(root, version='0.2.0')
+        (root / 'peanuts/scripts').mkdir(parents=True)
+        for f in ('kits.py', 'release-kits.sh'):
+            shutil.copy(REPO / 'peanuts/scripts' / f, root / 'peanuts/scripts' / f)
+        (root / '.gitignore').write_text('android/app/build/\n')
+        self.t.build()
+        self.git('init', '-q')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'release')
+        self.git('tag', 'v0.2.0-1')
+        r = self.run_script(version='0.2.0')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('would run: gh release create kits-0.2 --repo owner/kits --prerelease --title Build kits 0.2', r.stdout)
+        self.assertRegex(r.stdout, r'would run: gh release upload kits-0\.2 \S+/kits-0\.2\.0\.tsv \S+/kits-0\.2\.0\.tsv\.sig --repo owner/kits --clobber')
+        self.assertNotRegex(r.stdout, r'gh release \S+ kits ', 'nothing of 0.2.0 goes to the release of 0.1.x')
+        self.assertIn('gh release view kits-0.2 --repo owner/kits', (self.gh / 'log').read_text())
+
+    def test_the_tag_of_a_version(self):
+        """kits.py tag and Kits.tag (KitsJvmTest) name the same release for a version"""
+        for v, tag in (('0.1.11', 'kits'), ('0.1.11.1', 'kits'), ('0.1-bringup', 'kits'), ('', 'kits'), ('0.2.0', 'kits-0.2'), ('0.2.3-test', 'kits-0.2'), ('1.0.0', 'kits-1.0')):
+            self.assertEqual(kits.release_tag(v), tag, v)
+
     def test_a_stale_version_stops_before_anything(self):
         files = dict(self.t.files[A], **{f'dm/games/{A}/shader_map.tsv': b'k9\n'})
         self.t.profile(A, files)
