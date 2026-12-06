@@ -12,12 +12,13 @@ import java.util.Map;
 
 /**
  * scripts/pack_android.py's rewrite_key and rewrite_keys, plain Java (PackCheck.code; checked on the JVM by dm/tools/tests/test_android_rewritekey.py with
- * RewriteKeyJvmTest): SHA-256 over name\0bytes of the REWRITER files, the module, the profile's patches.py (when there is one) and game.tsv's build and
+ * RewriteKeyJvmTest): SHA-256 over name\0bytes of the REWRITER files, the module, the profile's patches.py and patches.tsv (each when there is one) and game.tsv's build and
  * fps_decouple rows, the only part of game.tsv the rewriter reads (buildRows, hashed under the name ROWS; the rest is the host's, and a change there must not make packs stale). The keys
  * that count as the current rewriter's are its own and those with an earlier equivalent file in place of a REWRITER file: dm/tools/rewriter_equiv/&lt;file&gt;.&lt;commit&gt;,
  * which holds a file there ONLY when the rewrite output with it was verified byte-identical (pack_android.py EQUIV). Each also in the earlier (v1) formula, which
  * hashed the whole game.tsv: with the APK's, and with the pack's copy (&lt;pack&gt;/game.tsv) when its build rows are the APK's: the key proves the copy is the file
- * it was made with, and the rows the rewrite read are the same.
+ * it was made with, and the rows the rewrite read are the same. In a remote APK the game's game.tsv and patches.tsv are its build kit's, as placed for the packer
+ * ({@link #placed}).
  */
 final class RewriteKey {
     private RewriteKey() {}
@@ -47,12 +48,26 @@ final class RewriteKey {
         return s.substring(a, b);
     }
 
+    /**
+     * The tools a remote APK's key is made with: the game's folder as Kits.place leaves it for the packer. Its code (.py) stays the APK's; every other file of
+     * the folder (game.tsv, patches.tsv) is the kit's, and a file the kit lacks is not there, whatever tools holds. kit: the kit's files by path (gameDir...);
+     * the packer hashed the placed folder (pack_android.py rewrite_keys reads g.dir), so the launcher must hash the same bytes or the pack shows stale forever
+     */
+    static Map<String, byte[]> placed(Map<String, byte[]> tools, String gameDir, Map<String, byte[]> kit) {
+        Map<String, byte[]> out = new java.util.HashMap<>();
+        for (Map.Entry<String, byte[]> e : tools.entrySet())
+            if (!e.getKey().startsWith(gameDir) || e.getKey().endsWith(".py")) out.put(e.getKey(), e.getValue());
+        for (Map.Entry<String, byte[]> e : kit.entrySet())
+            if (e.getKey().startsWith(gameDir) && !e.getKey().endsWith(".py") && e.getKey().indexOf('/', gameDir.length()) < 0) out.put(e.getKey(), e.getValue());
+        return out;
+    }
+
     /** Feeds the module's bytes (BuildCheck.Mod.hash) */
     interface Module { void hash(MessageDigest h) throws IOException; }
 
     /**
      * Every key that counts as the current rewriter's, its own first. tools: the APK's tools by path (dm/tools/&lt;file&gt;, dm/tools/rewriter_equiv/&lt;file&gt;.&lt;commit&gt;,
-     * &lt;gameDir&gt;patches.py and game.tsv); packGameTsv: the pack's copy of game.tsv, or null; the module is read once for all of them.
+     * &lt;gameDir&gt;patches.py, patches.tsv and game.tsv); packGameTsv: the pack's copy of game.tsv, or null; the module is read once for all of them.
      */
     static List<String> keys(Map<String, byte[]> tools, String[] rewriter, String gameDir, String module, Module nso, byte[] packGameTsv) throws IOException {
         List<List<Object[]>> variants = new ArrayList<>();
@@ -82,6 +97,8 @@ final class RewriteKey {
         nso.hash(all);
         byte[] pp = tools.get(gameDir + "patches.py");
         if (pp != null) part(all, "patches.py", pp);
+        byte[] pt = tools.get(gameDir + "patches.tsv");
+        if (pt != null) part(all, "patches.tsv", pt);
         byte[] gt = tools.get(gameDir + "game.tsv");
         if (gt == null) throw new IOException("the APK's tools have no " + gameDir + "game.tsv");
         List<Object[]> tails = new ArrayList<>();

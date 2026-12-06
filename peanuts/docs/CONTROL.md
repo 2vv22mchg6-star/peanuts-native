@@ -261,7 +261,8 @@ sentence of "Pack not imported". Both dialogs stay on the screen, as after the B
 | `bottom_screen_games` | `android`, `stats`, `cover` | no. Settings › Library › Games without a companion: Android's own screen, the stats page or the game's cover |
 | `display` | `fit`, `stretch`, `fill`, `default` (Fit) | only for one game. `fill` only for a game whose Display offers Fill. When Fill is untested on the game, `message` says so |
 
-A value outside the list is `bad_value`, another key `unknown_key`, a row the game does not have
+A value outside the list is `bad_value`, another key `unknown_key` (but `unsigned_kits`, `allow_unsigned_kits`, `unsigned_build_kits`,
+`unsigned_kit` and `accept_unsigned_kit` are `refused` by name: see below), a row the game does not have
 `not_for_this_game`. `data.effective` says `now` or `next_start`. For `gpu_driver`, `fast_cores`, `hold60`,
 `bottom_screen_games` and `display`, `data.resolved` says what the game (or every game, without `title_id`)
 starts with after the change, the default worked out as the app does: a driver's folder name or `system`,
@@ -290,9 +291,9 @@ is old (`written` says when). What the app cannot tell for sure is null or left 
 | Part | Fields |
 |---|---|
 | top | `schema` (1), `written` (ms), `seq` |
-| `app` | `package`, `version`, `build_id` (as Home's header shows it), `commit`, `keys`, `firmware`, `folders` (`game`, `update`, `dlc`, `build`, `app`: each `path` and `free` bytes, null when not set; `game` and `build` are the first of their lists, `update` and `dlc` the first two update and DLC folders; every folder is in `game_folders`, `addon_folders` and `build_folders`, each `path` and `free`), `gpu_driver` (the default's label, or `system`), `gate` |
+| `app` | `package`, `version`, `build_id` (as Home's header shows it), `commit`, `keys`, `firmware`, `folders` (`game`, `update`, `dlc`, `build`, `app`: each `path` and `free` bytes, null when not set; `game` and `build` are the first of their lists, `update` and `dlc` the first two update and DLC folders; every folder is in `game_folders`, `addon_folders` and `build_folders`, each `path` and `free`), `gpu_driver` (the default's label, or `system`), `unsigned_kits` (`allowed`: Settings › App › Build kits › Allow unsigned build kits; `games`: the title IDs an unsigned kit on the phone is for, used or not), `gate` |
 | `screen` | `in_front`, `activity`, `page` (`home`, `settings`, `game`, `advanced`: Settings › Advanced or a game's Advanced page, over either; `to=home` and `to=settings` close it), `home` (`filter`, `find`, `view`, `chosen`: the game Row's or Carousel's strip or a controller is on, `show_hidden`, `scanning`), `game_page` (`title_id`, `tab`), `settings_section` (the section of Settings that shows: `library`, `console`, `graphics`, `controls`, `screens`, `users`, `app`, `help`, `developer`, `about`; `hub` while a tablet shows the tiles of the sections), `sheet` (`title_id` of the game page whose Build area shows), `builds` (the Builds page's tab, `now` or `history`, while it shows in Home's place), `screens_off` |
-| `library` | one row a game: `title_id`, `name`, `state` (`ready`, `build`, `building`, `queued`, `not_in_app`), `listed` (it is in Home's list), `game` (the .nup, dump or file), `pack`, `has_companion`, `companion` (`package`, `version`). `library_read` says when the rows were read (at most 30 s old, read anew by `status`, a scan's end and a build's end) |
+| `library` | one row a game: `title_id`, `name`, `state` (`ready`, `build`, `building`, `queued`, `not_in_app`), `listed` (it is in Home's list), `game` (the .nup, dump or file), `pack`, `has_companion`, `companion` (`package`, `version`), `build_kit` (`bundled` in an APK that carries every game's tables; `signed`; `unsigned`: it builds with, or was built with, an unsigned kit the player accepted; `needs_signed`: built with one while unsigned kits are off). `library_read` says when the rows were read (at most 30 s old, read anew by `status`, a scan's end and a build's end) |
 | `job` | the Prepare job the launcher shows, from its `job.json`: `title_id`, `name`, `state` (`pending`, `running`, `paused`, `failed`, `done`), `process_alive`, `interrupted`, `paused_reason`, `step`, `counts` (per step: `state`, `done`, `total`), `percent`, `eta_s`, `eta`, `text` (the card's line), `error`, `error_detail`, `fix`, `cause` (`addon_not_imported` or null), `try_anyway`, `updated`, `job_file`, `log`; `unreadable` (the reason) when its `job.json` could not be read |
 | `build` | the library's build of this app process: `running`, `title_id`, `name`, `step` (`import`, `prepare`, `companion`, `done`), `percent`, `detail`, `started`, and after its end `ended`, `failed`, `error`, `code` |
 | `queue` | the build queue, kept in the app's own storage: `items` (each `id`, `title_id`, `name`, `state` (`waiting`, `running`, `ready`, `stopped`), `place` in the batch (0 for a stopped game of an earlier batch), `tries`, and for a stopped one `code`, `error`, `step`), `total` (the batch: the games since the queue last ran empty), `waiting_for` (`heat`, `battery`, `game`, `mods`, `pack`: a pack of the next game is being imported, `charger` and `night`: Settings › Library › Builds; for `night` the build service usually ends and an alarm starts it at the night's start, or null). Null until the launcher has read the queue |
@@ -309,7 +310,9 @@ Ready can be `build` here.
   where there is none). A typo must not cost a save or an hour's build.
   (`reimport` replaces one `.nup` by one made from the same dumps, and asks first.)
 - Anything that puts code or host switches into the game from a file: GPU driver installs, mods, the extra
-  environment, env files. (`game ctl` reaches only a game that already runs. `set gpu_driver` only picks a
+  environment, env files. Also Allow unsigned build kits and the yes to an unsigned kit file, which put data into a
+  game from a file ([BUILD-KITS.md](BUILD-KITS.md#unsigned-kits)): only the player sets them, on the phone; `status`
+  reports them. (`game ctl` reaches only a game that already runs. `set gpu_driver` only picks a
   driver that is installed already. `companion` with `path` installs a companion file with the checks of
   Install from file, the screen's own button.)
 - Rebuild of a game that is built (other than by `reimport`), keys, firmware and folder setup, a game's second-screen
