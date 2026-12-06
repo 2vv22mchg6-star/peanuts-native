@@ -66,7 +66,7 @@ class Gates(unittest.TestCase):
             self.assertEqual(env_switches.gate_lag(6, d), (['A', 'B', 'C'], 3))
         lag, n = env_switches.gate_lag(env_switches.window()[1])
         self.assertGreater(n, 0)
-        r = subprocess.run([sys.executable, str(REPO / 'dm/tools/env_switches.py'), '--check'], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(REPO / 'dm/tools/env_switches.py'), '--check'], capture_output=True, text=True, encoding='utf-8')
         self.assertIn(f'gate lag: {len(lag)} of {n} games have a baseline below the newest epoch', r.stdout)
 
 
