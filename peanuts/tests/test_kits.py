@@ -101,6 +101,36 @@ class Wiring(unittest.TestCase):
         self.assertIn('static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/kits/";', k, 'only the app\'s own releases')
         self.assertNotIn('import android.util', k, 'Kits runs on a plain JVM in this test')
 
+    def test_unsigned_kits_wiring(self):
+        """D4 (iii): Allow unsigned build kits lives in Settings › App › Build kits with its warning; Use a kit file… asks per kit, naming the file, version,
+        source and game; the mark shows on the card, the game page, the sheet, the build and run logs and a shared build log; the launcher's game table never
+        loses the signed index for an unsigned row (the KitsJvmTest cases prove the rules)"""
+        ui = APP / 'src/main/java/dev/peanuts/ui'
+        k = read(ui / 'KitsUi.java')
+        self.assertIn('"Allow unsigned build kits"', k)
+        for words in ('The project has not checked it', 'It can make that game build or play wrongly', 'It cannot change other games or the app'):
+            self.assertIn(words, k, 'the warning says what it means')
+        self.assertIn('Kits.allowUnsigned(a, true)', k[k.index('"Allow unsigned build kits?"'):], 'on asks once more')
+        imp = read(ui / 'KitImportUi.java')
+        for words in ('"File: "', '"Version: "', '"Source: "', '"Game: "', 'u.titleId', 'Kits.acceptUnsigned(app, u.sha256)', 'Kits.declineUnsigned(app, u.sha256)'):
+            self.assertIn(words, imp)
+        lib = read(ui / 'Library.java')
+        self.assertIn('Kits.mark(', lib)
+        sig = lib[lib.index('private String signature('):]
+        self.assertIn('Kits.unsignedState(a)', sig[:sig.index('for (Row r : show)')], 'Home draws the covers again when the switch or an unsigned kit changes')
+        self.assertNotIn('Kits.mark(a, r.id(), r.title != null ? r.title.packDir : null)', lib, 'the cover reads the pack upstream\'s entry names, as the page and status do')
+        self.assertIn('Kits.mark(a, r.id(), markPack(r))', lib)
+        self.assertIn('Library.kitsChanged()', k, 'the switch draws Home again')
+        self.assertIn('Library.kitsChanged()', imp, 'a yes draws Home again')
+        self.assertIn('dev.peanuts.build.Kits.mark(c, f.titleId', read(ui / 'GamePage.java'))
+        self.assertIn('Kits.mark(a, titleId, pack)', k, 'the game sheet\'s Build kit row')
+        self.assertIn('Kits.shareLine(c, t, pack(c, t))', read(BUILD / 'BuildLogShare.java'))
+        self.assertIn('Kits.UNSIGNED_LOG', read(BUILD / 'BuildService.java'), 'the build log\'s start lines')
+        self.assertIn('dev.peanuts.build.Kits.runNote(this, id, packDir)', read(APP / 'src/main/java/dev/nxnative/android/GameActivity.java'), 'the run log\'s start lines')
+        prof = read(APP / 'src/main/java/dev/nxnative/android/Profile.java')
+        self.assertIn('getMethod("index", String.class, boolean.class).invoke(null, table, false)', prof, 'a row of an unsigned kit never costs the signed index')
+        self.assertIn('Allow unsigned build kits', read(ui / 'SettingsHelp.java'))
+
     def test_no_dead_end_after_the_notification(self):
         """The stop's notification opens the Builds page: a missing kit offers the yes there too, not a Retry that stops again (#1377)"""
         ui = APP / 'src/main/java/dev/peanuts/ui'

@@ -47,7 +47,8 @@ a fetched manifest, history or index only when the releases' key signed it.
 ## Games a kit adds
 
 A signed index of the app's version may add games the APK does not list. Trust is the kits' own: the same release key signs the index, the manifest
-and the history, a community kit is signed by the maintainer, and there is no unsigned way in. A kit is data only, so only a game whose profile has
+and the history, and a community kit is signed by the maintainer. The only other way in is an [unsigned kit](#unsigned-kits) the player accepted, with its
+own index row, while **Allow unsigned build kits** is on. A kit is data only, so only a game whose profile has
 no `patches.py` can come this way; a game with profile code needs an app release. A profile whose patch tables are data rows (`patches.tsv`) is data only:
 its kit carries them.
 
@@ -124,7 +125,15 @@ reads each kit's `patches.tsv` with the rewriter's own reader first. It signs th
 
 ## Trust
 
-A kit release must not become a second way to ship code to every player, outside the APK's signature. So:
+A kit comes in one of three kinds, and the app treats each as follows:
+
+| Kind | What it is | What it may change | Who decides |
+|---|---|---|---|
+| Signed | a kit whose SHA-256 a signed manifest (or the APK's own) names | everything a kit carries; a signed index row may add a data-only game | the release key |
+| Not checked | a kit file no manifest names, with **Allow unsigned build kits** off: only the app's own `game.tsv`, `patches.tsv` and play files byte for byte | the other tables (shaders and the like) | the byte for byte rule |
+| Unsigned | a kit file no manifest names, with **Allow unsigned build kits** on, used after the player's yes to that file | its game's `game.tsv`, `patches.tsv`, tables and play files; its own index row may add a data-only game | the player, per kit file ([Unsigned kits](#unsigned-kits)) |
+
+No kind carries code. A kit release must not become a second way to ship code to every player, outside the APK's signature. So:
 
 - **No code in a kit.** `nxKits` leaves every `.py` out, a remote `tools.zip` carries every profile's `patches.py`, and `Kits.place` keeps the
   APK's while it puts the kit's tables in place. A kit that holds a `.py` is refused, even one a manifest names. A change to a `patches.py` (frame-step
@@ -132,7 +141,8 @@ A kit release must not become a second way to ship code to every player, outside
 - **Patch tables are data, but only signed.** A game's `patches.tsv` (cuts, gates, matched rules) rides in its kit, and the phone's packer reads it with
   the rewriter's strict reader, which refuses any row it does not know (`nso_match.read_patch_table`). Its rows say which bytes the rewriter writes into
   the game's code, so only a kit a signed manifest (or the APK's) names may change them: a kit file no manifest names must have the app's own
-  `patches.tsv` byte for byte, which a remote APK knows by its SHA-256 (`assets/kits/patches-sha256.tsv`, as its `tools.zip` has none).
+  `patches.tsv` byte for byte, which a remote APK knows by its SHA-256 (`assets/kits/patches-sha256.tsv`, as its `tools.zip` has none). The one
+  exception is an [unsigned kit](#unsigned-kits) the player accepted while **Allow unsigned build kits** is on.
 - **The pack's key follows the kit.** The packer hashes the game's folder as `Kits.place` left it (`pack_android.py` `rewrite_keys`), so the launcher's
   check (`PackCheck`, `RewriteKey.placed`) reads `game.tsv` and `patches.tsv` from the same kit: the kit file not checked, else the one the build took
   (pinned), else the manifest's. Without the game's kit on the phone it cannot tell, and says nothing, rather than call a pack stale.
@@ -150,6 +160,52 @@ A kit release must not become a second way to ship code to every player, outside
   card's or the Builds page's **Allow build kit downloads** when a kit is missing, or **Download build kits** in Settings › App › Build kits. Kits on the phone and kit files
   the player picks need no network and no yes. The answer is `files/peanuts/kits/allowed` (`Kits.allowed`).
 
+## Unsigned kits
+
+Owner decision D4 (iii): a player may use a kit no release names, at their own risk, without the project checking it. The design keeps it to the player,
+one kit file at a time, and data only.
+
+- **Off by default.** Settings › App › Build kits › **Allow unsigned build kits** (`Kits.allowUnsigned`, the file `files/peanuts/kits/unsigned-allowed`).
+  Its text says what it means: the project has not checked the kit; it can make that game build or play wrongly; it cannot change other games or the app.
+  Turning it on asks once more with the same words. Only a remote APK has it. While it is off nothing differs from before: **Use a kit file…** takes a
+  file no manifest names only under the byte for byte rule ("Not checked"), and an unsigned kit on the phone is not used.
+- **Per kit.** With the switch on, **Use a kit file…** of a file no manifest names checks it (below), keeps it aside (`pending-<SHA-256>.zip`) and asks:
+  the file's name, `kit.tsv`'s `version` and `source` rows when it has them, the game's name and title ID, the first digits of its SHA-256, and whether the
+  kit adds the game. **Use this kit** remembers the yes for that exact file by its SHA-256 (`unsigned-yes.tsv`), never for every kit, and puts it in place
+  as `unsigned-<title ID>.zip`; **Cancel** deletes it. The same file picked again is used without the question, any other file asks again. A signed kit
+  file of the game picked later ends the unsigned one. **Remove unsigned kits** deletes them on the player's tap.
+- **Data only, still.** `Kits.unsignedInfo` refuses, with the reason, a kit that holds any `.py` or `.pyc`, a file of another game or outside its folder,
+  a play file other than `profile.bin`, `seed` and `programs`, a `game.tsv` that is missing, not UTF-8, has a row that is not a key and its values, or whose
+  `title_id` or `program_id` is another game's, a `patches.tsv` that is not UTF-8, and anything above the zip bomb limits of a kit file. At build time the
+  packer reads `game.tsv` with `game.py` and `patches.tsv` with the rewriter's strict reader (`nso_match.read_patch_table`), as for any kit: a bad row
+  stops that game's build, and `Kits.place` only ever replaces that game's folder, so nothing else is touched. The APK's own `patches.py` stays.
+- **Adding a game.** A game the app does not list (neither manifest nor the game table with the signed index has it) needs the kit's own index row:
+  `kit.tsv`'s `index` row is the game's `NX_PROFILES` row, as a signed index has it. It must be of that game, have the APK rows' shape and an empty code
+  column (`Kits.addProblem`, the signed index's rule), and parse with `Profile.parse`. `Kits.index` adds it after the APK's and the signed index's games,
+  from the next start, and checks it again there. For a game the app lists, the row is not used: an unsigned kit changes only the game's files. Should the
+  merged table not parse, `Profile.all` takes the table without the unsigned rows, so one never costs the signed ones.
+- **Labelled.** A game that builds with an unsigned kit, or whose pack was built with one (`<pack>/kit/kit.tsv` has `unsigned 1` and the kit's SHA-256),
+  shows **Unsigned kit** on its cover, its bottom-screen card, its game page and the game sheet's Build kit row. The build log's start lines and the kit
+  line say `build kit: UNSIGNED kit file, accepted by the player, not checked by the project` with its SHA-256, version and source; the run log's start
+  lines say `[nxlaunch] build kit: UNSIGNED`; a shared build log's `summary.txt` has a `build kits` line with the switch and the game's kit. The build card
+  adds "Built with an unsigned build kit."
+- **Turned off again.** Nothing is deleted. A game the app lists builds with its signed kit again; a pack built with an unsigned kit shows **Needs a signed
+  kit**, Play offers **Rebuild** instead, and the cover offers the signed kit as a fix. A game only an unsigned kit adds is not listed from the next start,
+  and "does not include" says why.
+- **Not over the control interface.** `set` refuses the switch and the yes by name (`refused`), and no command answers the question. `status` reports
+  them: `app.unsigned_kits` (`allowed`, `games`) and each library row's `build_kit` (`signed`, `unsigned`, `needs_signed`). See
+  [CONTROL.md](CONTROL.md).
+
+### An unsigned kit for a test
+
+1. `kits.py build --unsigned --only <title ID>` runs `nxKits` for that game and writes `android/app/build/nxkits-unsigned/kit-<title ID>-unsigned.zip`:
+   nxKits' files, and `kit.tsv` with `version` (the notes' newest, then "unsigned"), `source` (`--source` changes it) and the game's `index` row.
+   It is refused for a profile with code. The release kits in `build/nxkits` and `kits.py verify` are untouched.
+2. `kits.py install --unsigned --serial <serial> [--only <title ID>]` puts it into the phone's Download folder (shared storage, never an app's own files)
+   and tells the media scanner, so the file picker shows it.
+3. In the app: Settings › App › Build kits › **Allow unsigned build kits** on, then **Use a kit file…**, pick the kit and answer the question. A game the
+   kit adds shows after the app is closed and opened again.
+
 ## Making and checking kits
 
 `peanuts/scripts/kits.py` needs Python 3 and nothing else, and every command exits non-zero on any problem.
@@ -163,6 +219,7 @@ A kit release must not become a second way to ship code to every player, outside
 | `kits.py next [--only <title ID>...] [<dir>] [--date D]`, `kits.py stamp [<dir>] [--only <title ID>...] [--again]` | A draft of the next version of each game that changed, and the digest of its kit into it ([The versions](#the-versions)). `stamp` leaves a version that stands for another kit; `--again` replaces it, for before the first publish. |
 | `kits.py history [<file>]`, `kits.py published <new manifest> [<published manifest>...] [--history <file>]` | The history the app reads, from the notes, and that no published version changes. |
 | `kits.py install --serial <serial> [--only <title ID>...] [--app <package>]` | Below. |
+| `kits.py build --unsigned (--only <title ID>... \| --add <title ID>...) [--source TEXT]`, `kits.py install --unsigned --serial <serial> [--only <title ID>...]` | An unsigned kit for a test, and onto the phone's Download folder ([An unsigned kit for a test](#an-unsigned-kit-for-a-test)). |
 | `kits.py keygen <private key file>`, `kits.py sign <private key file> <file>...` | The signing key, and `<file>.sig` for each file ([Trust](#trust)). Both need `openssl`. |
 
 `release-kits.sh <version> [--only <title ID>]... [--allow] [--dry-run]` checks before it uploads anything: `PN_KITS_KEY` is set, `kits.py
@@ -227,6 +284,7 @@ deletes and writes nothing.
   SHA-256. A file no manifest names is taken only when it holds no Python at all and has the app's own `game.tsv`, `patches.tsv` and play files byte for
   byte, so only the other tables differ: `game.tsv`'s rows become the game's environment, and no kit brings code. It is
   "Not checked": builds of the game use it and say so, no fix is asked about meanwhile, and Settings › App › Build kits stops using it.
+  With **Allow unsigned build kits** on, such a file is an [unsigned kit](#unsigned-kits) instead: checked as one, and used only after the player's yes.
   Such a file is read with limits (a zip bomb): at most 256 MB unpacked, and at most 16 MB for each file it compares (`kit.tsv`, `game.tsv`,
   play files). The largest kit unpacks to 26 MB today.
 - Placing a kit replaces the game's folder of the unpacked tools only when the kit has the game's `game.tsv`, and keeps its `patches.py`.

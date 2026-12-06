@@ -456,6 +456,89 @@ class AddedGames(unittest.TestCase):
         self.assertIn(f'static final int CODE_COLUMN = {kits.INDEX_CODE};', java)
 
 
+class UnsignedKits(unittest.TestCase):
+    """kits.py build --unsigned and install --unsigned (BUILD-KITS.md, "Unsigned kits"): a kit no manifest names, for a test of Allow unsigned build kits.
+    Its files are nxKits' own; kit.tsv adds the version, the source and the game's index row the app reads (Kits.unsignedInfo); never code; install puts it
+    into the phone's Download folder only, never into an app's files"""
+
+    def run_main(self, root, argv):
+        ran = []
+        real_run, real_repo = kits.subprocess.run, kits.REPO
+        kits.subprocess.run = lambda cmd, **kw: ran.append(cmd) or unittest.mock.Mock(returncode=0)
+        kits.REPO = root
+        try:
+            return kits.main(argv), ran
+        finally:
+            kits.subprocess.run, kits.REPO = real_run, real_repo
+
+    def test_unsigned_kit(self):
+        files = in_kit(A, game_files(A))
+        data, _, _ = kit_zip(A, files)
+        row = f'{A}\tGame A00\t2\tunknown\t1 @1.0.0 main={0:032x}'
+        out = kits.unsigned_kit(data, A, row, '1.2.0 unsigned', 'a test')
+        self.assertNotEqual(sha(out), sha(data), 'not the signed kit: no manifest names it')
+        with zipfile.ZipFile(io.BytesIO(out)) as z:
+            got = {i.filename: z.read(i) for i in z.infolist()}
+            self.assertEqual(z.comment, kits.KIT_COMMENT)
+            self.assertTrue(all(i.date_time == kits.KIT_TIME for i in z.infolist()))
+        self.assertEqual({n: b for n, b in got.items() if n != 'kit.tsv'}, files, 'the same files')
+        tsv = got['kit.tsv'].decode()
+        self.assertIn('version\t1.2.0 unsigned\n', tsv)
+        self.assertIn('source\ta test\n', tsv)
+        self.assertIn(f'index\t{row}\n', tsv)
+        self.assertLess(tsv.index('index\t'), tsv.index('file\t'), 'before the file rows')
+        self.assertEqual(kits.unsigned_kit(out, A, row, '1.2.0 unsigned', 'a test'), out, 'the same input makes the same bytes, no row twice')
+        code, _, _ = kit_zip(A, dict(files, **{f'dm/games/{A}/patches.py': b'CUTS = {}\n'}))
+        with self.assertRaisesRegex(kits.Problem, 'code'):
+            kits.unsigned_kit(code, A)
+        with self.assertRaisesRegex(kits.Problem, 'one line'):
+            kits.unsigned_kit(data, A, version='a\nb')
+
+    def test_build_unsigned(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            t.build()
+            rc, ran = self.run_main(t.root, ['build', '--unsigned', '--version', V])
+            self.assertEqual((rc, ran), (1, []), 'names its games')
+            rc, ran = self.run_main(t.root, ['build', '--unsigned', '--only', A, '--version', V])
+            self.assertEqual((rc, ran[0][-1]), (0, f'-PnxGames={A}'))
+            p = t.root / kits.UNSIGNED_DIR / f'kit-{A}-unsigned.zip'
+            with zipfile.ZipFile(p) as z:
+                tsv = z.read('kit.tsv').decode()
+            self.assertIn('version\t1.0.0 unsigned\n', tsv)
+            self.assertIn(f'source\t{kits.UNSIGNED_SOURCE}\n', tsv)
+            self.assertIn(f'index\t{A}\tGame A00\t', tsv, 'the game\'s index row: the app adds a game it does not list from it')
+            self.assertEqual(sorted(x.name for x in t.d.glob('kit-*.zip')), sorted(r['file'] for r in t.rows.values()), 'nxkits holds only the signed kits')
+            self.assertEqual(kits.verify(t.root, t.d), [], 'verify of the release kits is untouched')
+            (t.root / 'dm/games' / A / 'patches.py').write_text('CUTS = {}\n')
+            rc, ran = self.run_main(t.root, ['build', '--unsigned', '--only', A, '--version', V])
+            self.assertEqual((rc, ran), (1, []), 'a profile with code: refused before nxKits runs')
+
+    def test_install_unsigned(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            t.build()
+            kits.make_unsigned(t.root, t.d, [A, B])
+            calls = []
+
+            def adb(serial, *args):
+                calls.append(args)
+                if args[:2] == ('shell', 'sha256sum'):
+                    return sha((t.root / kits.UNSIGNED_DIR / args[2].rsplit('/', 1)[1]).read_bytes()) + '  ' + args[2] + '\n'
+                return ''
+            real = kits.adb
+            kits.adb = adb
+            try:
+                self.assertIn('1 unsigned kits', kits.install_unsigned(t.root, 'SERIAL', [A]))
+                with self.assertRaisesRegex(kits.Problem, 'no unsigned kit'):
+                    kits.install_unsigned(t.root, 'SERIAL', [C])
+            finally:
+                kits.adb = real
+            self.assertIn(('push', str(t.root / kits.UNSIGNED_DIR / f'kit-{A}-unsigned.zip'), f'/sdcard/Download/kit-{A}-unsigned.zip'), calls)
+            self.assertFalse(any('run-as' in c or B in ' '.join(c) for c in calls), 'shared storage only, never an app\'s files; --only')
+            self.assertTrue(any('MEDIA_SCANNER_SCAN_FILE' in ' '.join(c) for c in calls), 'the picker shows it')
+
+
 class ReleaseProfiles(unittest.TestCase):
     def test_every_release_game_has_what_the_packer_reads(self):
         """game.tsv (a name and a build row) for every release game, and shader_map.tsv unless the profile says the game has no NVN shaders

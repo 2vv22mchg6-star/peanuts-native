@@ -6,6 +6,12 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       ./gradlew nxKits for the release's games (android/app/gradle.properties' nxGames, as the release APK) or these, with the fake pack engine (no stage).
       --add: and these games, which the APK does not list: the signed index adds them (Kits.overlay). Only a data-only profile, without patches.py
       (its patch tables as data, patches.tsv, are in its kit).
+  kits.py build --unsigned (--only <title ID>... | --add <title ID>...) [--version V] [--source TEXT]
+      for a test of Allow unsigned build kits (BUILD-KITS.md, "Unsigned kits"): nxKits for these games, then each one's kit as an UNSIGNED kit,
+      kit-<title ID>-unsigned.zip in android/app/build/nxkits-unsigned: kit.tsv says its version (the notes' newest), its source and the game's index row
+      (the app adds the game from it when it does not list the game). No manifest names it, so the app asks the player before it uses it.
+  kits.py install --unsigned --serial <serial> [--only <title ID>...]
+      the unsigned kits into the phone's Download folder (shared storage, never an app's own files): pick one with Use a kit file… and answer the question.
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
       each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules; --twice runs
       nxKits twice first and wants the same bytes both times.
@@ -78,6 +84,9 @@ PLAY = ('profile.bin', 'seed', 'programs')
 KINDS = ('about', 'new', 'game', 'fixed', 'changed', 'shaders', 'not')   # KitNotes: where it comes from, new, a game version, fixed, another default, shaders, no longer (or not) in it
 SHADER_TABLES = ('shader_map.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
 ID = re.compile('[0-9A-F]{16}')
+UNSIGNED_DIR = 'android/app/build/nxkits-unsigned'   # kits.py build --unsigned: kits no manifest names, for a test of Allow unsigned build kits
+UNSIGNED_SOURCE = 'kits.py build --unsigned, a test kit not checked by the project'
+PHONE_DOWNLOAD = '/sdcard/Download'   # where install --unsigned puts them: the system file picker shows it
 MOD_DIR = 'android/app/build/nxmodkits'
 MOD_NOTES = 'peanuts/kits/mods'
 MOD_LIST = 'modkits.tsv'
@@ -465,6 +474,80 @@ def build(repo, games, version, rerun=False):
     print('+ ' + ' '.join(cmd[1:] + (['--rerun-tasks'] if rerun else [])), flush=True)
     if subprocess.run(cmd + (['--rerun-tasks'] if rerun else []), cwd=app).returncode:
         raise Problem('nxKits failed')
+
+
+def unsigned_kit(data, g, index_row=None, version='', source=UNSIGNED_SOURCE):
+    """An UNSIGNED kit's bytes from a kit nxKits made: the same files, and kit.tsv with the rows the app shows in its question (version, source) and the
+    game's index row (index: the app adds a game it does not list from it, Kits.unsignedInfo). Refused (Problem) for a kit with code: an unsigned kit is data only"""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+            files = {i.filename: z.read(i) for i in infos}
+    except (zipfile.BadZipFile, OSError, EOFError) as e:
+        raise Problem(f'{g}: not a zip ({e})')
+    if 'kit.tsv' not in files:
+        raise Problem(f'{g}: not a kit (no kit.tsv)')
+    code = [n for n in files if n.endswith(('.py', '.pyc'))]
+    if code:
+        raise Problem(f'{g}: the kit holds code ({", ".join(code)}): an unsigned kit is data only')
+    for what, value in (('version', version), ('source', source), ('index', index_row or '')):
+        if '\n' in value or what != 'index' and '\t' in value:
+            raise Problem(f'{g}: its {what} is not one line of text')
+    rows = files['kit.tsv'].decode('utf-8').rstrip('\n').split('\n')
+    rows = [r for r in rows if not r.startswith(('version\t', 'source\t', 'index\t'))]
+    at = next((i for i, r in enumerate(rows) if r.startswith('file\t')), len(rows))
+    extra = [f'version\t{version}'] * bool(version) + [f'source\t{source}'] * bool(source) + [f'index\t{index_row}'] * bool(index_row)
+    tsv = ('\n'.join(rows[:at] + extra + rows[at:]) + '\n').encode('utf-8')
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.comment = KIT_COMMENT
+        for i in infos:
+            info = zipfile.ZipInfo(i.filename, KIT_TIME)
+            info.create_system, info.external_attr = 3, 0o644 << 16
+            z.writestr(info, tsv if i.filename == 'kit.tsv' else files[i.filename], zipfile.ZIP_DEFLATED)
+    return b.getvalue()
+
+
+def make_unsigned(repo, d, games, out=None, source=UNSIGNED_SOURCE):
+    """Each game's kit in d (what kits.py build made) as an unsigned kit into out (UNSIGNED_DIR): kit-<title ID>-unsigned.zip, with its version, source and index
+    row. The paths written"""
+    out = Path(out or Path(repo) / UNSIGNED_DIR)
+    _, rows = read_manifest(one_manifest(d))
+    head = read_manifest(one_manifest(d))[0]
+    index = Path(d) / f'kits-index-{head["app"]}.tsv'
+    lines = read_index(index)[2] if index.is_file() else {}
+    out.mkdir(parents=True, exist_ok=True)
+    made = []
+    for g in games:
+        if g not in rows:
+            raise Problem(f'{g}: no kit in {d}')
+        notes = game_notes(repo, g)
+        data = unsigned_kit((Path(d) / rows[g]['file']).read_bytes(), g, lines.get(g), f'{notes[0]["version"]} unsigned' if notes else 'unsigned', source)
+        p = out / f'kit-{g}-unsigned.zip'
+        p.write_bytes(data)
+        made.append(p)
+    return made
+
+
+def install_unsigned(repo, serial, only=(), src=None):
+    """The unsigned kits (kits.py build --unsigned) into the phone's Download folder, each checked by its SHA-256, and the media scanner told, so the system file
+    picker of Use a kit file… shows them. Never into an app's own files: the app takes an unsigned kit only with the player's yes"""
+    src = Path(src or Path(repo) / UNSIGNED_DIR)
+    kits = sorted(src.glob('kit-*-unsigned.zip'))
+    kits = [k for k in kits if not only or k.name[4:20] in only]
+    for g in only:
+        if not any(k.name[4:20] == g for k in kits):
+            raise Problem(f'{g}: no unsigned kit in {src} (kits.py build --unsigned --only {g})')
+    if not kits:
+        raise Problem(f'no unsigned kit in {src} (kits.py build --unsigned --only <title ID>)')
+    for k in kits:
+        to = f'{PHONE_DOWNLOAD}/{k.name}'
+        adb(serial, 'push', str(k), to)
+        if adb(serial, 'shell', 'sha256sum', to).split()[:1] != [sha(k.read_bytes())]:
+            raise Problem(f'{to} on {serial} is not the file sent')
+        adb(serial, 'shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', f'file://{to}')
+    return (f'{len(kits)} unsigned kits in {PHONE_DOWNLOAD} on {serial}: turn on Settings › App › Build kits › Allow unsigned build kits, then Use a kit file…, '
+            'pick the kit and answer the question')
 
 
 def twice(repo, games, version):
@@ -1123,12 +1206,13 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     only = dict(action='append', default=[], metavar='TITLE_ID')
     p = sub.add_parser('build'); p.add_argument('--only', **only); p.add_argument('--add', **only); p.add_argument('--version')
+    p.add_argument('--unsigned', action='store_true'); p.add_argument('--source', default=UNSIGNED_SOURCE)
     p = sub.add_parser('verify'); p.add_argument('dir', nargs='?'); p.add_argument('--complete', action='store_true'); p.add_argument('--only', **only)
     p.add_argument('--twice', action='store_true'); p.add_argument('--version'); p.add_argument('--allow-dev-seeds', action='store_true')
     p = sub.add_parser('equivalence'); p.add_argument('--only', **only)
     p = sub.add_parser('diff'); p.add_argument('old'); p.add_argument('new'); p.add_argument('--kits', action='append', default=[])
     p = sub.add_parser('install'); p.add_argument('dir', nargs='?'); p.add_argument('--serial', required=True); p.add_argument('--only', **only)
-    p.add_argument('--app', default=TEST_APP)
+    p.add_argument('--app', default=TEST_APP); p.add_argument('--unsigned', action='store_true')
     p = sub.add_parser('next'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--date')
     p = sub.add_parser('stamp'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--again', action='store_true')
     p = sub.add_parser('history'); p.add_argument('file', nargs='?')
@@ -1151,7 +1235,16 @@ def main(argv=None):
     try:
         if a.cmd in ('build', 'verify') and a.only and (bad := added_problems(repo, [g for g in a.only if g not in release_games(repo)])):
             raise Problem('not a release game (android/app/gradle.properties nxGames), and a build kit cannot add it: ' + '; '.join(bad))
-        if a.cmd == 'build':
+        if a.cmd == 'build' and a.unsigned:
+            games = list(dict.fromkeys(a.only + a.add))
+            if not games:
+                raise Problem('build --unsigned makes the kits of the games named with --only or --add, one at least')
+            if bad := added_problems(repo, games):
+                raise Problem('an unsigned kit is data only: ' + '; '.join(bad))
+            build(repo, games, a.version or version_of(repo))
+            for p in make_unsigned(repo, d, games, source=a.source):
+                print(f'unsigned kit: {p.relative_to(repo).as_posix() if p.is_relative_to(repo) else p} (SHA-256 {sha(p.read_bytes())})')
+        elif a.cmd == 'build':
             build(repo, list(dict.fromkeys((a.only or release_games(repo)) + a.add)), a.version or version_of(repo))
         elif a.cmd == 'verify':
             problems = twice(repo, a.only or release_games(repo), a.version or version_of(repo)) if a.twice else []
@@ -1173,6 +1266,8 @@ def main(argv=None):
             print(f'equivalence: for all {len(games)} games a remote tools.zip with the kit placed holds what a bundled one does')
         elif a.cmd == 'diff':
             print('\n'.join(diff(repo, a.old, a.new, a.kits)))
+        elif a.cmd == 'install' and a.unsigned:
+            print(install_unsigned(repo, a.serial, a.only))
         elif a.cmd == 'install':
             print(install(repo, d, a.serial, a.only, a.app))
         elif a.cmd == 'next':

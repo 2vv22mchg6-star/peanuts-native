@@ -1185,6 +1185,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (aocLine != null) Native.note(aocLine);
             for (String n : aocProblems) Native.note(n);
             for (String n : versionNotes(game, pack, id)) Native.note(n);   // PEANUTS: game versions, the pack's maker, each DLC's title ID and version (RunVersions)
+            String unsignedKit = dev.peanuts.build.Kits.runNote(this, id, packDir);   // PEANUTS: a pack built with an unsigned build kit says so in the run log's start lines
+            if (unsignedKit != null) Native.note(unsignedKit);
             if (readinessEnv > 0) Native.note("[nxlaunch] readiness check: ran with the game's " + readinessEnv + " environment lines (all but the paths), set before the GPU driver's first device");
             for (String n : unknownNotes) Native.note(n);
             for (String n : quietNotes) Native.note(n);   // PEANUTS

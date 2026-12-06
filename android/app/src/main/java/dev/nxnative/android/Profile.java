@@ -748,7 +748,13 @@ final class Profile {
             String t = (String) Class.forName("dev.peanuts.build.Kits").getMethod("index", String.class).invoke(null, table);
             parse(t);   // a fetched row this parser cannot take: the APK's own table, so a damaged index never stops the app's start
             return t;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) { return table; }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            try {   // without the games unsigned kits add: a row of one never costs the signed index's rows
+                String t = (String) Class.forName("dev.peanuts.build.Kits").getMethod("index", String.class, boolean.class).invoke(null, table, false);
+                parse(t);
+                return t;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e2) { return table; }
+        }
     }
     // PEANUTS end
 
