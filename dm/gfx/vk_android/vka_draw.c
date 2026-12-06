@@ -1731,6 +1731,8 @@ static uint64_t g_bs_frame, g_bs_fence;   // PEANUTS: fetched once per bind_sets
 // before DM_VK_IMG_DECL (the texture's own format) rather than none; counted for ctl stats, the first few logged
 static _Atomic uint64_t g_idecl_fb;
 unsigned vka_draw_imgdecl_fallbacks(void) { return (unsigned)atomic_load(&g_idecl_fb); }
+// An integer image img_retype read as a float image in the texture's own format (its record's class cleared, vka_spv_img_floatize): not viewed in its declared format
+static int idecl_floatized(const vka_res *r, uint32_t decl) { return vkid_int_bytes(decl) && !(r->dim & (DMSH_VK_DIM_SINT | DMSH_VK_DIM_UINT)); }
 static void idecl_fallback(const vka_shader *sh, uint32_t binding, int tid, VkFormat decl) {
     if (atomic_fetch_add(&g_idecl_fb, 1) < 8) VRED("shader %016llx binding %u: texture ID %d has no view in the declared VkFormat %d: bound in its own format instead (DM_VK_IMG_DECL)", (unsigned long long)sh->key, binding, tid, (int)decl);
 }
@@ -1820,7 +1822,7 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
                 // declared-format view (#1094), which would read the aliased original
                 else if (tid && storage && st == 5 && g_csa_n && csa_find(r[i].binding, r[i].elem, &v, &fmt)) tid = 0;
                 // PEANUTS end
-                else if (tid && storage && vkid_find(&sh->idecl, r[i].binding) && ((v = vka_tex_id_view_decl(tid, g_cb, r[i].dim, wbf_view_of_binding(storage, r[i].flags, DMSH_VK_BF_RW), (VkFormat)vkid_find(&sh->idecl, r[i].binding), &fmt))
+                else if (tid && storage && sh->idecl_views && vkid_find(&sh->idecl, r[i].binding) && !idecl_floatized(&r[i], vkid_find(&sh->idecl, r[i].binding)) && ((v = vka_tex_id_view_decl(tid, g_cb, r[i].dim, wbf_view_of_binding(storage, r[i].flags, DMSH_VK_BF_RW), (VkFormat)vkid_find(&sh->idecl, r[i].binding), &fmt))
                          || (idecl_fallback(sh, r[i].binding, tid, (VkFormat)vkid_find(&sh->idecl, r[i].binding)), 0))) {}   // PEANUTS: in the format the shader declares (vka_imgdecl.h); no such view: the texture's own view below
                 else if (tid) v = vka_tex_id_view_samp_rec(tid, storage ? 0 : r[i].sid, g_cb, r[i].dim, wbf_view_of_binding(storage, r[i].flags, DMSH_VK_BF_RW), &fmt);   // (a shader image only read: not a GPU write)   // PEANUTS(upstream-candidate): with the binding's sampler (vka_tex.c fb_view_levels); PEANUTS: report the final view format
                 if (tid && v) class_note(sh, st, &r[i], tid, storage);
@@ -3604,26 +3606,33 @@ static VkPipeline img_retype(vka_shader *cs, const vka_layout *lay, VkPipeline p
         if (c == 1) um |= bit; else if (c == 2) sm |= bit; else fm |= bit;
     }
     uint64_t mixed = (um & sm) | ((um | sm) & fm); um &= ~mixed; sm &= ~mixed;   // (an array binding with elements of more than one class keeps its float type)
-    // PEANUTS begin: the other direction (vka_spvpatch.c vka_spv_img_floatize): integer storage images the translator declared for a raw or unformatted surface access, bound
-    // to float textures, read and write as float images in the texture's own format, the bits handed over as the Switch does (FINAL FANTASY RESONANCE's translucency lighting
-    // volume, #489). DM_VK_IMG_FLOAT: 2 (the default, every game) only over RGBA16F / RG16F textures, whose halves a raw access gets back exactly (the case found); 1 over
-    // every float texture (the game's option: FINAL FANTASY RESONANCE's profile recommends it), where a texel of 8-bit or packed channels hands the shader float bits, not
-    // its raw word; 0 never (the class twin views, as before)
+    // The other direction (vka_spvpatch.c vka_spv_img_floatize): integer storage images the translator declared for a raw or unformatted surface access, bound to float
+    // textures, read and write as float images in the texture's own format, the bits handed over as the Switch does (FINAL FANTASY RESONANCE's translucency lighting volume,
+    // #489). DM_VK_IMG_FLOAT: 2 (the default, every game) by the per-access rule of vka_imgdecl.h vkid_float_rule, on the declared format and the texel: a formatted read; a
+    // raw read of an RGBA16F / RG16F / 32-bit float texel without its declared-format view; never a raw read of a texel of 8-bit, packed or 16-bit UNORM channels, whose bits
+    // only the declared format's view gives. 1 over every float texture (a texel of 8-bit or packed channels then hands the shader float bits, not its raw word); 0 never
     uint64_t flm = 0, h4 = 0, h2 = 0; int imf = VKA_ENV("DM_VK_IMG_FLOAT", 2);
     if (imf)
         for (int i = 0; i < g_wk.n[5]; i++) {
             if (r[i].what != VKA_R_IMG || r[i].desc != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || r[i].binding >= 64 || r[i].elem || !r[i].tid || !(r[i].dim & (DMSH_VK_DIM_SINT | DMSH_VK_DIM_UINT))) continue;
             if (vka_tex_id_class_rec(r[i].tid) != 0) continue;   // (an integer texture: the declared class is its own)
-            VkFormat tf = vka_tex_id_vkfmt(r[i].tid); uint64_t bit = 1ull << r[i].binding;
-            int half4 = tf == VK_FORMAT_R16G16B16A16_SFLOAT, half2 = tf == VK_FORMAT_R16G16_SFLOAT;
-            if (imf != 1 && !half4 && !half2) continue;
-            flm |= bit; if (half4) h4 |= bit; else if (half2) h2 |= bit;
+            VkFormat tf; int tb = vka_tex_id_texel(r[i].tid, &tf); uint64_t bit = 1ull << r[i].binding;
+            int k = imf == 1 ? (tf == VK_FORMAT_R16G16B16A16_SFLOAT ? VKID_F_H4 : tf == VK_FORMAT_R16G16_SFLOAT ? VKID_F_H2 : VKID_F_CAST)
+                             : vkid_float_rule(vkid_find(&cs->idecl, r[i].binding), (uint32_t)tf, tb, cs->idecl_views);
+            if (k == VKID_F_NONE) continue;
+            flm |= bit; if (k == VKID_F_H4) h4 |= bit; else if (k == VKID_F_H2) h2 |= bit;
         }
     if (!(um | sm | flm)) return p;
     VkPipeline q = vka_cs_pipeline_img(cs, lay, um, sm, flm, h4, h2);
-    if (!q) return vka_pso_last_pending() ? VK_NULL_HANDLE : p;   // PEANUTS: being made in the background (DM_VK_CS_ASYNC_RETYPE): no pipeline, the dispatch skipped
+    if (!q && vka_pso_last_pending()) return VK_NULL_HANDLE;   // PEANUTS: being made in the background (DM_VK_CS_ASYNC_RETYPE): no pipeline, the dispatch skipped
+    if (!q && flm) {   // a module the float images cannot be made in (an atomic, a narrower write...): the integer images, the integer retype kept
+        flm = h4 = h2 = 0;
+        if (!(um | sm)) return p;
+        q = vka_cs_pipeline_img(cs, lay, um, sm, 0, 0, 0);
+        if (!q) return vka_pso_last_pending() ? VK_NULL_HANDLE : p;
+    }
+    if (!q) return p;
     for (int i = 0; i < g_wk.n[5]; i++) if (r[i].what == VKA_R_IMG && r[i].binding < 64 && (flm >> r[i].binding & 1)) r[i].dim &= ~(DMSH_VK_DIM_UINT | DMSH_VK_DIM_SINT);   // (a view in the texture's format)
-    // PEANUTS end
     for (int i = 0; i < g_wk.n[5]; i++) if ((r[i].what == VKA_R_IMG || r[i].what == VKA_R_TEX || r[i].what == VKA_R_TBUF) && r[i].binding < 64 && ((um | sm) >> r[i].binding & 1)) r[i].dim |= um >> r[i].binding & 1 ? DMSH_VK_DIM_UINT : DMSH_VK_DIM_SINT;   // PEANUTS: + texel buffers
     return q;
 }

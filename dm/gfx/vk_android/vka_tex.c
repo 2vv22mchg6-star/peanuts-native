@@ -4068,6 +4068,19 @@ VkFormat vka_tex_id_vkfmt(int id) {
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
+// The bytes of texture ID id's texel in the format it is viewed in (vka_tex_id_vkfmt, into *vk), 0 for a block-compressed format or none: img_retype (vka_draw.c) takes them to
+// tell a raw access the size of the texel from another (vka_imgdecl.h vkid_float_rule)
+int vka_tex_id_texel(int id, VkFormat *vk) {
+    pthread_mutex_lock(&g_tmu);
+    int n = 0; *vk = VK_FORMAT_UNDEFINED;
+    const treg_ent *e = treg_lookup(id);
+    if (id > 0 && e->t.serial) {
+        vka_fmt f;
+        if (vka_fmt_of(e->has_v && e->v.set_format ? e->v.format : e->t.d.format, &f)) { *vk = f.vk; n = f.bw == 1 && f.bh == 1 ? f.bpb : 0; }
+    }
+    pthread_mutex_unlock(&g_tmu);
+    return n;
+}
 // PEANUTS: a buffer texture as a texel buffer (a shader's UNIFORM_TEXEL_BUFFER or STORAGE_TEXEL_BUFFER binding, vka_draw.c tbuf_view): where its elements are in guest memory, the
 // bytes they take and the format they are read in. want: the numeric class the shader declares (0 float, 1 uint, 2 sint; a texture of another class of the same texel size is read
 // through its class twin, as a texture's view is). 0 when the ID is no buffer texture (a 1D or 2D texture there reads as unbound), the format has no texel buffer use, or it is not
