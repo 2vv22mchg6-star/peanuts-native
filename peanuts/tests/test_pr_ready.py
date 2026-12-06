@@ -556,6 +556,56 @@ class PrReady(unittest.TestCase):
         self.git('branch', '-f', 'base', 'HEAD~1')
         self.assertIn(f'{gid}/shader_pairs.tsv changes what its build kit carries', self.run_it()[1])   # its kit notes have a version: a kit game
 
+    def migration_pr(self):
+        """a release game's profile change with an engine change and no kit notes version: the split rule and the kit notes' next version"""
+        gid = '0100ACD0163D0000'
+        self.write('android/app/gradle.properties', f'nxGames={gid}\n')
+        self.write(f'peanuts/kits/games/{gid}.tsv', '# kit notes\tformat 1\nversion\t1.0.0\t2026-11-12\t0.1.0\nnew\tBuilds version 1.0.0.\tigawa6\n')
+        self.gradle()
+        self.profile_at_base()
+        self.write(f'dm/games/{gid}/game.tsv', 'name\tGame\noption\tx\t1\n')
+        self.write('dm/host/hle_x.c', 'int x;\n')
+        self.write('docs/env_switches.tsv', 'name\tclass\tmeaning\nDM_OLD\tswitch\told\nDM_NEW\tswitch\tnew\n')
+        self.commit('a game\'s special case moved into its profile')
+        body = self.repo.parent / f'{self.repo.name}-body.md'
+        self.addCleanup(body.unlink, missing_ok=True)
+        return gid, body
+
+    def test_migration_label_and_identical_output(self):
+        gid, body = self.migration_pr()
+        body.write_text('Moves the case.\n\nIdentical output: profile.bin and the pack of every game compared byte for byte.\n', encoding='utf-8')
+        code, must, out = self.run_it(body=str(body))
+        self.assertEqual(code, 1, out)   # no label: unchanged
+        for want in ('split: new switch DM_NEW', 'split: engine change (dm/host/hle_x.c', f'{gid}.tsv: dm/games/{gid}/game.tsv changes what its build kit carries'):
+            self.assertIn(want, must)
+        code, must, out = self.run_it(body=str(body), extra=['--labels', 'bug,migration'])
+        self.assertEqual(code, 0, out)
+        notes = out.split('migration notes (3)', 1)[1].split('not checked', 1)[0]
+        self.assertIn('split: new switch DM_NEW', notes)
+        self.assertIn('split: engine change (dm/host/hle_x.c', notes)
+        self.assertIn(f'kit notes: peanuts/kits/games/{gid}.tsv: dm/games/{gid}/game.tsv changes what its build kit carries: no version in a migration; at'
+                      ' release, kits.py next writes one combined version per game', notes)
+        code, must, out = self.run_it(extra=['--labels', 'migration', '--body-file', str(body)])
+        self.assertEqual(code, 0, out)   # --body-file is --body
+
+    def test_migration_without_its_proof(self):
+        gid, body = self.migration_pr()
+        body.write_text('Moves the case. The output is identical.\n', encoding='utf-8')
+        code, must, out = self.run_it(body=str(body), extra=['--labels', 'migration'])
+        self.assertEqual(code, 1, out)
+        self.assertIn('split: engine change (dm/host/hle_x.c', must)
+        self.assertIn('changes what its build kit carries: add its next version on top', must)
+        self.assertIn('migration: labeled migration, but the body has no "Identical output: <how the output was compared>" line', out)
+        self.assertNotIn('migration notes', out)
+        self.assertEqual(self.run_it(extra=['--labels', 'migration'])[0], 1)   # no body at all
+        self.write(f'dm/games/{gid}/game.tsv', 'name\tGame\noption\tx\t1\nfoo\t1\n')
+        self.commit('and an unknown key')
+        body.write_text('Identical output: compared.\n', encoding='utf-8')
+        code, must, out = self.run_it(body=str(body), extra=['--labels', 'migration'])
+        self.assertEqual(code, 1, out)   # every other rule stays must fix
+        self.assertIn("unknown game.tsv key 'foo'", must)
+        self.assertNotIn('split:', must)
+
     def test_shared_per_game_list_rows(self):
         gid, other = '0100ACD0163D0000', '0100ACD0163D0001'
         allow, tested = 'peanuts/game-ids-allowlist.tsv', 'peanuts/aspect-tested.tsv'

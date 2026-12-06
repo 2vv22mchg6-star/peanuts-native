@@ -5,7 +5,11 @@ before a reviewer has to send the PR back for them. Run it from a checkout of th
     python3 peanuts/scripts/pr_ready.py
 
 The base is the remote's dev (upstream/dev, else origin/dev, else dev); --base picks another, such as the head of the PR this one stacks on.
---body <file> (or - for stdin) checks a stacked PR's description for "Depends on: #<n>".
+--body <file> (or --body-file, - for stdin) checks a stacked PR's description for "Depends on: #<n>".
+--labels <a,b> names the PR's labels (the Game rules check passes them): with the maintainer's label migration and an "Identical output:" line in the body,
+the split rule and the kit notes' next version are migration notes, not must fix. A migration moves a game's special case out of shared code into its
+profile in one change, and its body says how the output was shown identical; only a maintainer can label a pull request. The release then writes one
+combined kit version per game (kits.py next).
 --kit-index <file> names a signed game index (kits-index-<version>.tsv): the games its rows add count as kit games, as do games with kit notes.
 --impact prints only the non-blocking impact analysis for shared-code changes (always exits 0 unless git fails).
 
@@ -19,7 +23,7 @@ Must fix (exit 1):
               lock and headers, a game added to nxGames or a profile's readiness.tsv (both put the game in the default APK)
   split       a new env switch or [auto] rule together with a game profile; any engine change together with a game profile (engine: every file that is
               not a game's own, game_lane.py, not docs (.md) and not a test; a shared per-game list such as peanuts/game-ids-allowlist.tsv counts as the
-              game's own when every changed row names only the pull request's games)
+              game's own when every changed row names only the pull request's games). Migration notes instead, with the label migration (above)
   profile     the rules a game profile is held to (CONTRIBUTING.md, "The profile rules"). A new profile meets all of them, a changed one those of what it
               changes. A recommend row without a comment above it citing README.md or docs/reference, a build row with an empty or '?' display version,
               iOS-only or unknown game.tsv keys (pad_layout, pso_mtl4, pso_gpu, present_snap, enc_thread, zip_store .metallib), a package that is not the
@@ -37,7 +41,7 @@ a runtime change without a docs entry, a shader_split.py change beside a profile
 (GitHub's web-flow committer, GitHub <noreply@github.com>, is fine). Then a list of what no script can check (device runs, drivers, gameplay), to say in
 the PR.
 
-Usage:  pr_ready.py [--base <ref>] [--body <file>] [--kit-index <file>] [--impact] [<head>]
+Usage:  pr_ready.py [--base <ref>] [--body <file>] [--labels <a,b>] [--kit-index <file>] [--impact] [<head>]
 Exit 0 when nothing must be fixed, 1 when something must, 2 on a usage or git error.
 """
 import argparse
@@ -82,6 +86,9 @@ CHARS = {chr(0x2014): 'an em dash', chr(0x2013): 'an en dash', chr(0xB7): 'a mid
 BIG = 1000
 GENERATED_TABLE = re.compile(r'^dm/games/[^/]+/(?!game\.tsv$)[^/]+\.tsv$')   # shader tables the tools write: not counted in the size
 DEPENDS_ON = re.compile(r'(?i)\bdepends\s+on\s*:\s*#\d+')
+MIGRATION_LABEL = 'migration'   # set only by a maintainer: GitHub lets no one else label a pull request
+IDENTICAL = re.compile(r'(?im)^[\s>*-]*identical output\s*:\s*\S')   # the migration's proof, in its body
+KIT_NEXT = 'add its next version on top'   # the kit notes finding a migration turns into a note
 # iOS/Mac-only game.tsv keys unused on Android (CONTRIBUTING.md, "The profile")
 IOS_ONLY_KEYS = {'pad_layout', 'pso_mtl4', 'pso_gpu', 'present_snap', 'enc_thread'}
 # fallback keys for synthetic repos without dm/games/README.md or dm/games/game.py; live runs also read both at <head>
@@ -309,6 +316,22 @@ def kit_rules(head):
     return RULES[head]
 
 
+def migration(labels, body, fix, warn):
+    """A maintainer's migration (the label migration and an "Identical output:" line in the body): the split rule and the kit notes' next version become
+    notes. Without the label, nothing changes. (fix, warn, notes)"""
+    if MIGRATION_LABEL not in labels: return fix, warn, []
+    if not (body and IDENTICAL.search(body)):
+        return fix, warn + [('migration', f'labeled {MIGRATION_LABEL}, but the body has no "Identical output: <how the output was compared>" line: the split'
+                                          ' rule and the kit notes stay must fix')], []
+    keep, notes = [], []
+    for k, t in fix:
+        if k == 'split': notes.append((k, t))
+        elif k == 'profile' and KIT_NEXT in t:
+            notes.append(('kit notes', t.split(f': {KIT_NEXT}', 1)[0] + ': no version in a migration; at release, kits.py next writes one combined version per game'))
+        else: keep.append((k, t))
+    return keep, warn, notes
+
+
 def pr_number():
     """The pull request's number in a GitHub Actions run of it (GITHUB_REF refs/pull/<n>/merge), else None"""
     import os
@@ -331,7 +354,7 @@ def kit_notes_findings(mb, head, gid, carried):
     kits = sibling('kits')
     notes = f'{kits.GAME_NOTES}/{gid}.tsv'
     fix, warn, what = [], [], f'{", ".join(carried[:3])}{", ..." if len(carried) > 3 else ""} change{"s" if len(carried) == 1 else ""} what its build kit carries'
-    add = (f'{notes}: {what}: add its next version on top (commit the profile change, then python3 peanuts/scripts/kits.py next --only {gid}, and put the'
+    add = (f'{notes}: {what}: {KIT_NEXT} (commit the profile change, then python3 peanuts/scripts/kits.py next --only {gid}, and put the'
            ' sentence in words for players; BUILD-KITS.md, "The versions")')
 
     def read(rev):
@@ -685,10 +708,13 @@ def impact_analysis(base, head):
     return lines
 
 
-def report(base, head, mb, nfiles, fix, warn, impact):
+def report(base, head, mb, nfiles, fix, warn, impact, notes=()):
     lines = [f'pr_ready: {head} against {base} (merge-base {mb[:8]}, {git("rev-list", "--count", f"{base}..{head}").strip()} commits, {nfiles} files)']
     for title, fs in ((f'must fix ({len(fix)}):', fix), (f'warnings ({len(warn)}):', warn)):
         if fs: lines.append(title); lines += [f'  {k}: {t}' for k, t in fs]
+    if notes:
+        lines.append(f'migration notes ({len(notes)}): a maintainer\'s migration (label {MIGRATION_LABEL}, "Identical output:" in the body), not must fix:')
+        lines += [f'  {k}: {t}' for k, t in notes]
     if not fix: lines.append('nothing to fix that a script can see')
     if impact:
         lines.append('impact analysis (non-blocking):')
@@ -701,7 +727,10 @@ def report(base, head, mb, nfiles, fix, warn, impact):
 def main(argv):
     ap = argparse.ArgumentParser(prog='pr_ready.py', description='the mechanical rules a pull request is sent back for')
     ap.add_argument('--base', help='the branch the PR targets (default: upstream/dev, else origin/dev, else dev)')
-    ap.add_argument('--body', help='PR description file (or - for stdin), checked for "Depends on: #<n>" when the branch is stacked')
+    ap.add_argument('--body', '--body-file', dest='body', help='PR description file (or - for stdin), checked for "Depends on: #<n>" when the branch is'
+                    ' stacked, and for "Identical output:" in a migration')
+    ap.add_argument('--labels', default='', help='the PR\'s labels, comma-separated (the Game rules check passes them): migration, set by a maintainer,'
+                    ' with "Identical output:" in the body makes the split rule and the kit notes\' next version notes')
     ap.add_argument('--kit-index', help='a signed game index (kits-index-<version>.tsv): the games its rows add count as kit games')
     ap.add_argument('--impact', action='store_true', help='run only the non-blocking impact analysis for shared-code changes (always exits 0)')
     ap.add_argument('head', nargs='?', default='HEAD')
@@ -737,9 +766,10 @@ def main(argv):
         f4, w4 = script_findings(base, head, mb)
         impact = impact_analysis(base, head)
         fix += f2 + f4; warn = w1 + warn + w3 + w4
+        fix, warn, notes = migration({l.strip() for l in args.labels.split(',') if l.strip()}, body, fix, warn)
     except RuntimeError as e:
         print(f'pr_ready: {e}', file=sys.stderr); return 2
-    print(report(base, head, mb, nfiles, fix, warn, impact))
+    print(report(base, head, mb, nfiles, fix, warn, impact, notes))
     return 1 if fix else 0
 
 

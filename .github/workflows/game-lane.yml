@@ -1,7 +1,8 @@
 # PEANUTS: the game lane (peanuts/docs/CONTRIBUTING.md, "The game lane"). Two jobs:
 # - Game rules (pull_request, a read-only token and no secrets): on every pull request that touches a game, the rules it is sent back for, by
 #   peanuts/scripts/pr_ready.py (the split rule, the profile rules and every other mechanical rule), then per game check-profiles.sh, kits.py
-#   equivalence and the docs test.
+#   equivalence and the docs test. It passes the pull request's labels and body from the event: a maintainer's migration (the label migration and an
+#   "Identical output:" line in the body) has the split rule and the kit notes' next version as notes. It runs again when a label or the body changes.
 # - Game lane (pull_request_target, a token that may label and comment): a pull request that changes one game's files and nothing else
 #   (peanuts/scripts/game_lane.py) gets the label game-lane, and the game's named authors (its kit notes, peanuts/kits/games/<title ID>.tsv) are asked
 #   to review it in a comment that mentions them: GitHub requests reviews only from accounts with access to the repository, and a mention reaches
@@ -11,6 +12,7 @@ name: game-lane
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]   # a label or the body changes what pr_ready.py holds a migration to
     paths:
       - 'dm/games/**'
       - 'peanuts/kits/games/**'
@@ -48,10 +50,11 @@ jobs:
       - name: The rules a pull request that touches a game is held to (pr_ready.py)
         env:
           BASE_REF: ${{ github.base_ref }}
-          BODY: ${{ github.event.pull_request.body }}   # a stacked pull request names what it depends on there ("Depends on: #<n>")
+          BODY: ${{ github.event.pull_request.body }}   # a stacked pull request names what it depends on there ("Depends on: #<n>"), a migration "Identical output:"
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}   # only a maintainer can label a pull request: migration is the maintainer's
         run: |
           printf '%s' "$BODY" > "$RUNNER_TEMP/body"
-          python3 peanuts/scripts/pr_ready.py --base "origin/$BASE_REF" --body "$RUNNER_TEMP/body"
+          python3 peanuts/scripts/pr_ready.py --base "origin/$BASE_REF" --body "$RUNNER_TEMP/body" --labels "$LABELS"
       - name: Per game, check-profiles.sh and kits.py equivalence; the docs test
         env:
           BASE_REF: ${{ github.base_ref }}

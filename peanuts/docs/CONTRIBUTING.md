@@ -109,7 +109,7 @@ meets every rule; a changed profile meets the rules of what the change touches.
 
 | Rule | Held to |
 |---|---|
-| No engine change in the same pull request: every file that is not the game's own (`dm/games/<title ID>/`, `peanuts/kits/games/<title ID>.tsv`, and rows of `peanuts/game-ids-allowlist.tsv` or `peanuts/aspect-tested.tsv` when every changed row names only this game), not docs (`.md`) and not a test goes in its own pull request first. A new `shader_split.py` reader keyed on its own file magic may stay beside its profile, with a warning. | every profile change |
+| No engine change in the same pull request: every file that is not the game's own (`dm/games/<title ID>/`, `peanuts/kits/games/<title ID>.tsv`, and rows of `peanuts/game-ids-allowlist.tsv` or `peanuts/aspect-tested.tsv` when every changed row names only this game), not docs (`.md`) and not a test goes in its own pull request first. A new `shader_split.py` reader keyed on its own file magic may stay beside its profile, with a warning. A maintainer's migration has it as a note ([Migrations](#migrations)) | every profile change |
 | `game.tsv`: keys a tool reads and no iOS-only one, a display version on every `build` row, a `recommend` row under a comment naming its note section or `docs/reference` page | a new profile; the rows a change adds |
 | `package` is the highest `build` | a new profile; a change to `game.tsv` |
 | `name`, `build`, `package` and `shader_note` rows | a new profile |
@@ -155,6 +155,10 @@ put its sentence in words for players, and name who made it (GitHub logins) and 
 request is one version, with no digest: `kits.py stamp` writes that when the kit is published. A new game gets its first version when it
 joins the release. A game a signed kit index adds (`pr_ready.py --kit-index`), or any game whose kit notes have a version, counts as a kit
 game too.
+
+### Migrations
+
+A maintainer's migration is the one exception. A migration moves a game's special case out of shared code into its profile in one change, so the engine side and the profile side cannot land apart, and it needs proof that the output is identical. With the label `migration` (only a maintainer can add a label) and an `Identical output:` line in the body saying how the output was compared, `pr_ready.py` (`--labels migration --body <file>` on your machine; the Game rules check passes both) reports the split rule and the kit notes' next version as notes, not as must fix. The release then writes one combined kit version per game (`kits.py next`). Without the label nothing changes, and a contributor's game pull request stays profile-only.
 
 ## The game lane
 
