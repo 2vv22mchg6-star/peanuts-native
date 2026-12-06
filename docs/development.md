@@ -811,8 +811,11 @@ Each game's notes are in its profile folder, `dm/games/<id>/README.md`: what the
 
 ### Default gates
 
-A change to the default of a `DM_VK_*` switch ships as a default gate, so it reaches a game only when that game's profile takes it. The switch's row in
-[env_switches.tsv](env_switches.tsv) then has three more columns: `epoch`, the next whole number after the newest epoch (`env_switches.py --epoch`),
+A new default for a `DM_VK_*` switch that can change how a game looks or its timing ships as a default gate, so it reaches a game only when that game's profile
+takes it. A proven core fix of the replay does not: a fix that replaces the per-game rows (options, recommends, `env` values) that worked around the same fault, with
+A/B runs on a phone across games, becomes the default for every game at once, without a gate, and the rows it replaces go in the same change. The PR text names
+the games and the runs. Nothing checks which of the two a flip is: the review decides by this rule, and `env_switches.py --check` checks only the default gates
+that exist. A default gate's row in [env_switches.tsv](env_switches.tsv) has three more columns: `epoch`, the next whole number after the newest epoch (`env_switches.py --epoch`),
 `old_default`, the default before the change, and `retire_by`, the date 30 days after the change lands (YYYY-MM-DD). A game whose `baseline` in its
 `game.tsv` (0 without one) is below a default gate's epoch keeps the old default; at or above it, the new one.
 
