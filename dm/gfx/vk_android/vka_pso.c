@@ -1880,6 +1880,7 @@ typedef struct { uint8_t md[6][8]; uint8_t n, fs_variant, alpha_func, a2c, sampl
 _Static_assert(sizeof(prec) == 64, "prec is a file record");
 typedef struct { uint64_t magic, lib, pairs_id; uint32_t pairs_done, learn_done, depth_zero, learn_main; } pstamp;   // PEANUTS: learn_main (was pad, 0): of learn_done, those in the main file (the rest in <parts>.delta)
 #define PSTAMP_MAGIC 0x3250524750544e50ull   // "PNTPGRP2"
+#define PSTAMP_LM_SET 0x80000000u   // PEANUTS: learn_main written by a host with the in-game cache (an older stamp has 0 there: its pad)
 static prec *g_pairs, *g_learn; static size_t g_npairs, g_nlearn, g_learn_cap, g_learn_saved; static uint64_t g_pairs_id;
 static uint64_t *g_pl_set; static size_t g_pl_cap, g_pl_n;   // the programs known (pairs and learned), by a hash free of the stages' order; under g_pl_mu
 static pthread_mutex_t g_pl_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -2015,7 +2016,7 @@ static void pcl_open(void) {
     size_t keep_max = (size_t)VKA_ENV("DM_VK_PSO_PARTS_KEEP_MB", 640) << 20; int kept = 0;
     if (st && sn == sizeof *st && st->magic == PSTAMP_MAGIC) {
         atomic_store(&g_prep_depth_zero, st->depth_zero ? 1 : 0);   // (the last run's depth mode holds whatever the cache)
-        if (n && st->lib == vka_shader_lib_id() && st->pairs_id == g_pairs_id) { pdone = st->pairs_done; ldone = st->learn_done; g_learn_main = st->learn_main <= ldone ? st->learn_main : ldone; }
+        if (n && st->lib == vka_shader_lib_id() && st->pairs_id == g_pairs_id) { pdone = st->pairs_done; ldone = st->learn_done; uint32_t lm = st->learn_main & PSTAMP_LM_SET ? st->learn_main & ~PSTAMP_LM_SET : ldone; g_learn_main = lm <= ldone ? lm : ldone; }   // PEANUTS: an older host's stamp (no flag): all in the main file
         else if (n && n <= keep_max) kept = 1;   // PEANUTS: another library's or another list's parts: kept, walked again (above)
         else n = 0;   // started empty
     } else if (n && n <= keep_max) kept = 1; else n = 0;   // PEANUTS: kept (above)
@@ -2080,7 +2081,7 @@ static void pcl_save(int force) {
     if (!force && t - g_pcl_save_ns < (ig ? 60000000000ull : 600000000000ull)) return;
     g_pcl_save_ns = t;
     uint32_t ld = atomic_load(&g_learn_done);
-    pstamp st = {PSTAMP_MAGIC, vka_shader_lib_id(), g_pairs_id, atomic_load(&g_pairs_done), ld, (uint32_t)(atomic_load(&g_prep_depth_zero) > 0), ig ? g_learn_main : ld};   // (read before the copy: no more than it holds)   // PEANUTS: learn_main
+    pstamp st = {PSTAMP_MAGIC, vka_shader_lib_id(), g_pairs_id, atomic_load(&g_pairs_done), ld, (uint32_t)(atomic_load(&g_prep_depth_zero) > 0), (ig ? g_learn_main : ld) | PSTAMP_LM_SET};   // (read before the copy: no more than it holds)   // PEANUTS: learn_main
     VkPipelineCache c = ig ? g_pcl_dt : g_pcl; const char *path = ig ? g_pcd_path : g_pcl_path;   // PEANUTS
     size_t n = 0; void *d = NULL; VkResult gr = VK_INCOMPLETE;
     for (int tr = 0; tr < 3 && gr == VK_INCOMPLETE; tr++) {
@@ -2102,8 +2103,11 @@ static void pcl_save(int force) {
 // PEANUTS: before the game (vka_pso_prepare_launch): a delta merged at the start is saved into the main file (when the preparing step did not save it already), then the
 // in-game cache is made: from here on parts compile into it (parts_create) and saves write it alone
 static void pcl_fold(void) {
+    if (!getenv("DM_GLSLC_CAPTURE") && vka_init()) pc_open();   // (the preparing step may not have opened it: DM_VK_PSO_PREP=0)
     if (!g_pcl || !g_pcl_path[0]) return;
     if (g_pcl_fold) { pthread_mutex_lock(&g_save_mu); pcl_save(1); pthread_mutex_unlock(&g_save_mu); }
+    // A merged delta the main file could not take (a full disk): one cache this run, written whole as before, so the next delta save cannot replace the old one's parts
+    if (g_pcl_fold) { VRED_ONCE("shader parts cache: the main file was not written: no in-game cache this run"); return; }
     if (atomic_load(&g_pcl_ig) || !VKA_ENV("DM_VK_PSO_PARTS_DELTA", 1)) return;
     VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
     if (!vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pcl_dt)) atomic_store_explicit(&g_pcl_ig, 1, memory_order_release);
