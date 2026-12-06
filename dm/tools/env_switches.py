@@ -110,8 +110,8 @@ def gate_problems(gates):
     """What keeps each default gate {switch: (epoch, old_default, retire_by)} from holding: its columns, and that the replay's gate lookup (vka_env_slow) is the only
     reader of the switch, so every read of it sees the same default; a switch whose default depends on the driver (vka_auto.h) has no one old default"""
     out = []
-    auto = set(re.findall(r'VKA_AUTO_ADD\([^;]*?"(DM_[A-Z0-9_]+)"', AUTO_H.read_text())) if gates else set()
-    texts = {p: (REPO / p).read_text(errors='replace') for p in tracked() if gates and p.endswith(CODE) and (REPO / p).is_file()}
+    auto = set(re.findall(r'VKA_AUTO_ADD\([^;]*?"(DM_[A-Z0-9_]+)"', AUTO_H.read_text(encoding='utf-8'))) if gates else set()
+    texts = {p: (REPO / p).read_text(encoding='utf-8', errors='replace') for p in tracked() if gates and p.endswith(CODE) and (REPO / p).is_file()}
     for n, (epoch, old, retire) in sorted(gates.items()):
         if not re.fullmatch('[1-9][0-9]{0,5}', epoch): out.append(f'{n}: epoch {epoch!r} is not a whole number from 1')
         if not re.fullmatch(r'-?[0-9]+(\.[0-9]+)?', old): out.append(f'{n}: old_default {old!r} is not a number (the replay reads it as one)')
@@ -128,7 +128,7 @@ def gate_problems(gates):
             out.append(f'{n}: its VKA_ENV reads do not share one number as their default, so one old default cannot stand for them')
         others = [p for p in texts if quoted[p] > via[p] and '/tests/' not in p and p not in ('dm/gfx/vk_android/vka_ctl.c', 'dm/gfx/vk_android/vka_gates.h')]   # vka_ctl.c: the live tables name keys
         if others: out.append(f'{n}: read besides VKA_ENV, where no default gate applies ({", ".join(others)})')
-    lines = (REPO / RETIRED).read_text().split('\n') if (REPO / RETIRED).is_file() else []
+    lines = (REPO / RETIRED).read_text(encoding='utf-8').split('\n') if (REPO / RETIRED).is_file() else []
     if lines[:1] != ['name\tepoch']: out.append(f'{RETIRED}: its first line is not "name<TAB>epoch"')
     for l in lines[1:]:
         f = l.split('\t')
@@ -192,12 +192,13 @@ if __name__ == '__main__':
     if unread: print('quoted in the docs but read nowhere (check that each mention says it was removed): ' + ' '.join(unread))
     if sys.argv[1:] == ['--check']:
         problems = []
-        if not TABLE.exists() or TABLE.read_text() != text: problems.append('docs/env_switches.tsv does not list the switches the code reads: run dm/tools/env_switches.py, then write the new rows\' meanings')
-        if not GATES_H.exists() or GATES_H.read_text() != gates_text: problems.append('dm/gfx/vk_android/vka_gates.h is not the table\'s default gates: run dm/tools/env_switches.py')
+        if not TABLE.exists() or TABLE.read_text(encoding='utf-8') != text: problems.append('docs/env_switches.tsv does not list the switches the code reads: run dm/tools/env_switches.py, then write the new rows\' meanings')
         if bad: problems.append('switches without a meaning or a class (one of ' + ', '.join(CLASSES) + '): ' + ' '.join(bad))
+        if not GATES_H.exists() or GATES_H.read_text(encoding='utf-8') != gates_text: problems.append('dm/gfx/vk_android/vka_gates.h is not the table\'s default gates: run dm/tools/env_switches.py')
         problems += ['default gate ' + x for x in gate_bad]
         print('\n'.join(problems))
         sys.exit(1 if problems else 0)
-    TABLE.write_text(text)
-    GATES_H.write_text(gates_text, newline='\n')
-    print(f'{TABLE.relative_to(REPO)}: {text.count(chr(10)) - 1} switches, {len(bad)} without a meaning' + ''.join(f'\ndefault gate {x}' for x in gate_bad))
+    TABLE.write_text(text, encoding='utf-8', newline='\n')   # LF on Windows too: the file is kept byte for byte (.gitattributes: -text)
+    print(f'{TABLE.relative_to(REPO)}: {text.count(chr(10)) - 1} switches, {len(bad)} without a meaning')
+    GATES_H.write_text(gates_text, encoding='utf-8', newline='\n')
+    for x in gate_bad: print('default gate ' + x)
