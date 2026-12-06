@@ -56,7 +56,7 @@ public final class Kits {
      * so a line's lists change nothing for an earlier line. A version that is not X.Y... (a bring-up build) is 0.1's
      */
     static String tag(String version) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)").matcher(version == null ? "" : version);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{1,6})\\.(\\d{1,6})(?!\\d)").matcher(version == null ? "" : version);
         if (!m.find()) return "kits";
         int major = Integer.parseInt(m.group(1)), minor = Integer.parseInt(m.group(2));
         return major == 0 && minor <= 1 ? "kits" : "kits-" + major + "." + minor;

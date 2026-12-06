@@ -86,6 +86,7 @@ public final class KitsJvmTest {
         // the release of a version's line (kits.py tag names the same): 0.1.x keeps kits, from 0.2.0 on each line has its own
         check(Kits.tag("0.1.10").equals("kits") && Kits.tag("0.1.11.1").equals("kits") && Kits.tag("0.1-bringup").equals("kits") && Kits.tag("").equals("kits") && Kits.tag(null).equals("kits"), "0.1.x reads the kits release");
         check(Kits.tag("0.2.0").equals("kits-0.2") && Kits.tag("0.2.3-test").equals("kits-0.2") && Kits.tag("1.0.0").equals("kits-1.0"), "a later line reads its own");
+        check(Kits.tag("0.99999999999.0").equals("kits"), "an overlong number is no line, and no class load fails on it");
         check(Kits.BASE.equals("https://github.com/igawa6/peanuts-native/releases/download/kits/"), "this app (0.1.10) reads the kits release");
         String good = manifest("0.1.10", row(ID, 1, kit), row(OTHER, 2, other));
         Map<String, Kits.Kit> m = Kits.parse(good, "0.1.10");

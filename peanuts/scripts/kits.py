@@ -1329,7 +1329,7 @@ def mods(repo, a):
 
 def release_tag(version):
     """The kits release of an app version's line, as Kits.tag: kits for 0.1.x (and a version that is not X.Y...), kits-<major>.<minor> from 0.2.0 on"""
-    m = re.match(r'(\d+)\.(\d+)', version or '')
+    m = re.match(r'(\d{1,6})\.(\d{1,6})(?!\d)', version or '')   # Kits.tag's pattern: an overlong number is no line
     if not m:
         return 'kits'
     major, minor = int(m.group(1)), int(m.group(2))

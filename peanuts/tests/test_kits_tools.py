@@ -1078,7 +1078,7 @@ class ReleaseDryRun(unittest.TestCase):
 
     def test_the_tag_of_a_version(self):
         """kits.py tag and Kits.tag (KitsJvmTest) name the same release for a version"""
-        for v, tag in (('0.1.11', 'kits'), ('0.1.11.1', 'kits'), ('0.1-bringup', 'kits'), ('', 'kits'), ('0.2.0', 'kits-0.2'), ('0.2.3-test', 'kits-0.2'), ('1.0.0', 'kits-1.0')):
+        for v, tag in (('0.1.11', 'kits'), ('0.1.11.1', 'kits'), ('0.1-bringup', 'kits'), ('', 'kits'), ('0.2.0', 'kits-0.2'), ('0.2.3-test', 'kits-0.2'), ('1.0.0', 'kits-1.0'), ('0.99999999999.0', 'kits')):
             self.assertEqual(kits.release_tag(v), tag, v)
 
     def test_a_stale_version_stops_before_anything(self):
