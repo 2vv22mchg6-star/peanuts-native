@@ -316,19 +316,22 @@ public final class Library {
         });
     }
 
-    // ---- Screens off (Home's header, left of the Settings gear) ----
+    // ---- Home's header ----
 
-    private static View screensOffB;
+    /** The gap between two of the header's buttons (dp); every button sits in a cell of HEADER_CELL dp, so the gaps look the same whatever a caption says */
+    public static final int HEADER_GAP = 6, HEADER_CELL = 66;
 
     /** An icon above its caption in Home's header. The optional key glyph is shown beside the caption. */
     public static View headerAction(Activity a, int iconRes, String label, String description, Drawable key, View.OnClickListener action) {
         LinearLayout column = new LinearLayout(a);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
+        column.setMinimumWidth(PUi.dp(a, HEADER_CELL));
         column.addView(PUi.iconButton(a, iconRes, description, PUi.Kind.TONAL, action));
 
         TextView caption = PUi.text(a, label, 10, R.color.bn_accent, 700);
         caption.setSingleLine(true);
+        caption.setEllipsize(TextUtils.TruncateAt.END);
         caption.setGravity(Gravity.CENTER);
         caption.setPadding(0, PUi.dp(a, 2), 0, 0);
         caption.setMinHeight(PUi.dp(a, 16));
@@ -341,18 +344,7 @@ public final class Library {
         return column;
     }
 
-    /**
-     * The "Screens off" button of Home's header (MainActivity.buildHome puts it left of the Settings gear): shown only while a build runs or waits. A long build
-     * with a card that hardly changes marks an OLED panel, so it turns every screen black until a tap (ScreensOff); render() shows and hides it
-     */
-    public static View screensOffButton(Activity a) {
-        screensOffB = headerAction(a, R.drawable.ic_screens_off, "Screens off", "Screens off while a build runs", null,
-                Haptics.on(Haptics.Word.CLICK, v -> ScreensOff.show(a)));
-        screensOffB.setVisibility(View.GONE);
-        return screensOffB;
-    }
-
-    // ---- Find, Sort, View, Build all (Home's header, left of the Screens off, FAQ and Settings buttons; on a phone held upright the dock's) ----
+    // ---- Find, Sort, View, Build all (Home's header, left of the FAQ and Settings buttons; on a phone held upright the dock's) ----
 
     /** One set of the library's buttons: the header's or the dock's, each an icon above its caption */
     private static final class Tools {
@@ -377,9 +369,9 @@ public final class Library {
             for (View t : new View[] {find, sort, view, buildAll}) {
                 View b = ((ViewGroup) t).getChildAt(0);
                 b.setOnKeyListener((v, code, ev) -> { Library l = current; return l != null && l.a == a && l.shoulders.onKey(v, code, ev); });
-                if (!dock && t != buildAll) {   // the header's Build all stands apart, with Screens off (headerTools, spaceHeader)
+                if (!dock && t != buildAll) {   // the header's Build all comes after the update button (headerTools, spaceHeader)
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (row.getChildCount() > 0) lp.setMarginStart(PUi.dp(a, 10));
+                    if (row.getChildCount() > 0) lp.setMarginStart(PUi.dp(a, HEADER_GAP));
                     row.addView(t, lp);
                 }
             }
@@ -402,23 +394,22 @@ public final class Library {
     private static View updateB;
 
     /**
-     * The header's buttons in three groups, a wider gap between them: the library's (Find, Sort, View), the builds' (Build all, Screens off: each only while it
-     * has something to do), then the app's (FAQ, Settings). A hidden button takes no room, so no gap is left where it was
+     * The header's buttons, one gap between every two: the library's (Find, Sort, View), Build all and the app's update (each only while it has something
+     * to do), then the app's (FAQ, Settings). A hidden button takes no room, so no gap is left where it was
      */
     private static void spaceHeader() {
         Tools t = headerTools;
         if (t == null) return;
         View prev = null;
-        for (View v : new View[] {t.row, t.buildAll, updateB, screensOffB}) {
+        for (View v : new View[] {t.row, t.buildAll, updateB}) {
             if (v == null || v.getVisibility() != View.VISIBLE || !(v.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) continue;
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
-            lp.setMarginStart(prev == null ? 0 : PUi.dp(v.getContext(), prev == t.row ? 22 : 10));
+            lp.setMarginStart(prev == null ? 0 : PUi.dp(v.getContext(), HEADER_GAP));
             lp.setMarginEnd(0);
             prev = v;
         }
-        if (prev != null) ((ViewGroup.MarginLayoutParams) prev.getLayoutParams()).setMarginEnd(PUi.dp(prev.getContext(), 22));   // then FAQ and Settings
+        if (prev != null) ((ViewGroup.MarginLayoutParams) prev.getLayoutParams()).setMarginEnd(PUi.dp(prev.getContext(), HEADER_GAP));   // then FAQ and Settings
         if (t.row.getParent() instanceof View) ((View) t.row.getParent()).requestLayout();
-        if (screensOffB != null) screensOffB.requestLayout();
         if (updateB != null) updateB.setLayoutParams(updateB.getLayoutParams());   // it comes after the first layout: its start and end margins are read again
     }
 
@@ -429,7 +420,7 @@ public final class Library {
     }
 
     /**
-     * MainActivity.buildHome (PEANUTS hook): Find, Sort, View and Build all, in the header's row of buttons before Screens off, FAQ and Settings. render()
+     * MainActivity.buildHome (PEANUTS hook): Find, Sort, View and Build all, in the header's row of buttons before FAQ and Settings. render()
      * says what they show; on a phone held upright, or with no game in the library, they are hidden (the dock has them, or there is nothing to find)
      */
     public static View headerTools(Activity a) {
@@ -1320,7 +1311,6 @@ public final class Library {
         int building = (pc != null ? 1 : 0) + (buildCard ? 1 : 0) + waiting.size() + stoppedQ.size();
         if (building == 0 && filter == BUILDING) filter = ALL;   // the last job finished: the filter goes away
         if (building == 0) ScreensOff.hide();   // nothing builds any more: the screens come back by themselves
-        if (screensOffB != null) screensOffB.setVisibility(building > 0 && !docked() ? View.VISIBLE : View.GONE);   // Home's header shows it only while something builds (a phone upright: on the build card)
         spaceHeader();
         int all = rows.size(), ready = 0, toBuild = 0, noProfile = 0;
         List<Row> bl = new ArrayList<>(), rd = new ArrayList<>(), bd = new ArrayList<>(), np = new ArrayList<>();
