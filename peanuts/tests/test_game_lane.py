@@ -57,6 +57,30 @@ class Lane(unittest.TestCase):
         self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/README.md'), row('dm/games/README.md', '@@ -1 +1 @@\n-## Keys\n+## The keys')]))
         self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/README.md'), row('dm/games/README.md', '')]))   # binary or too large: no patch to read
 
+    def test_rows_of_a_shared_per_game_list(self):
+        mine = f'@@ -9 +8,0 @@\n-dm/host/hle_fpslock.c\t{"a" * 32}\tbuild of {A}'
+        tested = f'@@ -5,0 +6 @@\n+{A}\tGame 1.0.0: AYN Thor, Fill on the second screen'
+        for path, patch in (('peanuts/game-ids-allowlist.tsv', mine), ('peanuts/aspect-tested.tsv', tested)):
+            self.assertEqual(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row(path, patch)]), A)
+            self.assertEqual(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row(path)]), A)   # no patch known: as the games table
+        other = mine + f'\n-dm/host/hle_fpslock.c\t{"b" * 32}\tbuild of {B}'
+        self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row('peanuts/game-ids-allowlist.tsv', other)]))
+        self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row('peanuts/aspect-tested.tsv', '@@ -1 +1 @@\n-# title ID\n+# the title ID')]))
+        self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row('peanuts/other-list.tsv', tested)]))   # not a per-game list
+        self.assertFalse(game_lane.rows_of({A}, []))
+        self.assertFalse(game_lane.rows_of({A}, [f'path\t{"0" * 32}\ttitle']))   # a build ID is no title ID
+        self.assertTrue(game_lane.rows_of({A, B}, [f'x\t{A}', f'y\t{B.lower()}']))
+
+    def test_kit_index_games(self):
+        index = f'# build kit index\tformat 1\tapp 0.1.11\n{A}\tGame\t1\n{B.lower()}\tOther\t2\n\n'
+        self.assertEqual(game_lane.index_games(index), {A, B})
+        self.assertEqual(game_lane.index_games(None), set())
+        self.assertEqual(game_lane.index_games(f'{A}\tGame\n'), set())   # not an index
+        kits = game_lane.kit_games()   # this tree: the release's games and every game with kit notes
+        import kits as kit_tool
+        self.assertLessEqual({g.upper() for g in kit_tool.release_games(REPO)}, kits)
+        self.assertIn('0400000000000001', game_lane.kit_games('# build kit index\tformat 1\tapp 0.1.11\n0400000000000001\tAdded\n'))
+
     def test_read_files(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / 'files'
@@ -109,6 +133,10 @@ class Batch(unittest.TestCase):
         self.assertIn('#7 (' + A + '): a patches.py comes only with the APK', out)
         self.assertIn(f'#8 ({B}): not a release game', out)
         self.assertNotIn('release-kits.sh', out)
+
+    def test_kit_added_game_gets_a_kit_fix(self):
+        out = self.text([pr(8, B)], release=game_lane.index_games(f'# build kit index\tformat 1\tapp 0.1.11\n{A}\tGame\n{B}\tAdded\n') | {A})
+        self.assertIn(f'release-kits.sh 0.1.11 --only {B} --dry-run', out)
 
 
 @unittest.skipUnless(BASH, 'needs bash')

@@ -109,7 +109,7 @@ meets every rule; a changed profile meets the rules of what the change touches.
 
 | Rule | Held to |
 |---|---|
-| No engine change in the same pull request: every file that is not the game's own (`dm/games/<title ID>/`, `peanuts/kits/games/<title ID>.tsv`), not docs (`.md`) and not a test goes in its own pull request first. A new `shader_split.py` reader keyed on its own file magic may stay beside its profile, with a warning | every profile change |
+| No engine change in the same pull request: every file that is not the game's own (`dm/games/<title ID>/`, `peanuts/kits/games/<title ID>.tsv`, and rows of `peanuts/game-ids-allowlist.tsv` or `peanuts/aspect-tested.tsv` when every changed row names only this game), not docs (`.md`) and not a test goes in its own pull request first. A new `shader_split.py` reader keyed on its own file magic may stay beside its profile, with a warning. | every profile change |
 | `game.tsv`: keys a tool reads and no iOS-only one, a display version on every `build` row, a `recommend` row under a comment naming its note section or `docs/reference` page | a new profile; the rows a change adds |
 | `package` is the highest `build` | a new profile; a change to `game.tsv` |
 | `name`, `build`, `package` and `shader_note` rows | a new profile |
@@ -148,12 +148,13 @@ without `save` or `reach`.
 ### The kit notes of a change
 
 A release game's build kit carries every file of `dm/games/<title ID>/` but its note (`README.md`), code (`.py`), `mod_ports/` and the
-prewarm binaries (`kits.py kit_files`, from `build.gradle`'s rule). A
+prewarm binaries (`kits.py kit_files`, from the `build.gradle` rule of the branch checked). A
 pull request that changes one of them adds the kit's next version on top of `peanuts/kits/games/<title ID>.tsv`
 ([BUILD-KITS.md, The versions](BUILD-KITS.md#the-versions)): commit the change, run `python3 peanuts/scripts/kits.py next --only <title ID>`,
 put its sentence in words for players, and name who made it (GitHub logins) and the pull request's number once it is open. One pull
 request is one version, with no digest: `kits.py stamp` writes that when the kit is published. A new game gets its first version when it
-joins the release.
+joins the release. A game a signed kit index adds (`pr_ready.py --kit-index`), or any game whose kit notes have a version, counts as a kit
+game too.
 
 ## The game lane
 

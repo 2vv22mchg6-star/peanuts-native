@@ -6,6 +6,7 @@ before a reviewer has to send the PR back for them. Run it from a checkout of th
 
 The base is the remote's dev (upstream/dev, else origin/dev, else dev); --base picks another, such as the head of the PR this one stacks on.
 --body <file> (or - for stdin) checks a stacked PR's description for "Depends on: #<n>".
+--kit-index <file> names a signed game index (kits-index-<version>.tsv): the games its rows add count as kit games, as do games with kit notes.
 --impact prints only the non-blocking impact analysis for shared-code changes (always exits 0 unless git fails).
 
 Must fix (exit 1):
@@ -17,7 +18,8 @@ Must fix (exit 1):
               catalog (peanuts/games.json, peanuts/games.tsv, peanuts_games.json), the release list, the version, .github/ISSUE_TEMPLATE/*, the shader chain
               lock and headers, a game added to nxGames or a profile's readiness.tsv (both put the game in the default APK)
   split       a new env switch or [auto] rule together with a game profile; any engine change together with a game profile (engine: every file that is
-              not a game's own, game_lane.py, not docs (.md) and not a test)
+              not a game's own, game_lane.py, not docs (.md) and not a test; a shared per-game list such as peanuts/game-ids-allowlist.tsv counts as the
+              game's own when every changed row names only the pull request's games)
   profile     the rules a game profile is held to (CONTRIBUTING.md, "The profile rules"). A new profile meets all of them, a changed one those of what it
               changes. A recommend row without a comment above it citing README.md or docs/reference, a build row with an empty or '?' display version,
               iOS-only or unknown game.tsv keys (pad_layout, pso_mtl4, pso_gpu, present_snap, enc_thread, zip_store .metallib), a package that is not the
@@ -35,7 +37,7 @@ a runtime change without a docs entry, a shader_split.py change beside a profile
 (GitHub's web-flow committer, GitHub <noreply@github.com>, is fine). Then a list of what no script can check (device runs, drivers, gameplay), to say in
 the PR.
 
-Usage:  pr_ready.py [--base <ref>] [--body <file>] [--impact] [<head>]
+Usage:  pr_ready.py [--base <ref>] [--body <file>] [--kit-index <file>] [--impact] [<head>]
 Exit 0 when nothing must be fixed, 1 when something must, 2 on a usage or git error.
 """
 import argparse
@@ -282,6 +284,31 @@ def release_games(head):
     return {g.strip().upper() for g in row[len('nxGames='):].split(',') if g.strip()}
 
 
+def kit_games(head, index=None):
+    """The games with a build kit at <head>: the release's (nxGames), every game whose kit notes have a version (a game a signed index adds has its versions
+    there too), and the rows of a signed game index (--kit-index, kits-index-<version>.tsv) when one is given"""
+    r = subprocess.run(['git', 'grep', '-l', '-E', '^version\t', head, '--', 'peanuts/kits/games/'], capture_output=True, text=True)
+    noted = {m.group(1).upper() for l in r.stdout.splitlines() if (m := re.search(r'peanuts/kits/games/([0-9A-Fa-f]{16})\.tsv$', l))}
+    return release_games(head) | noted | sibling('game_lane').index_games(index)
+
+
+RULES = {}
+
+
+def kit_rules(head):
+    """build.gradle's kit rule (kits.rules) as <head> has it: the tree under test, not the checkout this runs from"""
+    import pathlib, tempfile
+    kits = sibling('kits')
+    if head not in RULES:
+        if not blob_exists(head, 'android/app/build.gradle'): raise kits.Problem(f'no android/app/build.gradle at {head}')
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / 'android/app/build.gradle'
+            p.parent.mkdir(parents=True)
+            p.write_bytes(subprocess.run(['git', 'cat-file', 'blob', f'{head}:android/app/build.gradle'], capture_output=True).stdout)
+            RULES[head] = kits.rules(pathlib.Path(t))
+    return RULES[head]
+
+
 def pr_number():
     """The pull request's number in a GitHub Actions run of it (GITHUB_REF refs/pull/<n>/merge), else None"""
     import os
@@ -385,7 +412,7 @@ def game_findings(mb, head, gid, paths, files, release):
     if gid.upper() in release and not new:   # a new game gets its first version when it joins the release
         kits = sibling('kits')
         try:
-            carried = sorted(kits.kit_files(kits.REPO, gid, kits.rules(kits.REPO), {p[len(d) + 1:]: None for p in own + gone}))
+            carried = sorted(kits.kit_files(kits.REPO, gid, kit_rules(head), {p[len(d) + 1:]: None for p in own + gone}))
         except kits.Problem as e:   # build.gradle's kit rule is not where kits.py reads it
             return fix + [('profile', f'{d}: what its build kit carries is not known: {e}')], warn
         if carried or f'{kits.GAME_NOTES}/{gid}.tsv' in paths:
@@ -394,20 +421,23 @@ def game_findings(mb, head, gid, paths, files, release):
     return fix, warn
 
 
-def engine_paths(paths, files, switches):
+def engine_paths(paths, files, switches, profiles=()):
     """The engine files a change touches, deleted ones too: every file that is not a game's own (game_lane.py), not docs and not a test. shader_split.py has its
-    own warning, and the switch table and the [auto] rules their own finding when they add a switch"""
+    own warning, and the switch table and the [auto] rules their own finding when they add a switch. A shared per-game list (game_lane.GAME_LISTS) is the
+    games' own when every row the change adds or takes out names only games of this pull request (profiles)"""
     game_lane = sibling('game_lane')
     skip = {SPLIT_READER} | ({SWITCHES, AUTO_RULES} if switches else set())
-    return [p for p in dict.fromkeys(list(paths) + list(files)) if not game_lane.game_of(p) and not DOC.search(p) and not TESTS.search(p) and p not in skip]
+    own_rows = lambda p: p in game_lane.GAME_LISTS and p in files and game_lane.rows_of(set(profiles), [t for _, t in files[p][1]] + files[p][2])
+    return [p for p in dict.fromkeys(list(paths) + list(files)) if not game_lane.game_of(p) and not DOC.search(p) and not TESTS.search(p) and p not in skip
+            and not own_rows(p)]
 
 
-def profile_findings(head, paths, files, profiles, mb):
+def profile_findings(head, paths, files, profiles, mb, index=None):
     """profile checks on touched dm/games/<id>/ files: recommend citations, display versions, keys, tables, notes, and each game's rules (game_findings);
     kit notes changed on their own"""
     fix, warn, missing_notes = [], [], set()
     known = known_game_keys(head) if any(PROFILE_GAME_TSV.match(p) for p in paths) else KNOWN_GAME_KEYS
-    release = release_games(head)
+    release = kit_games(head, index)
     for gid in profiles:
         note_path = f'dm/games/{gid}/README.md'
         if not blob_exists(head, note_path):
@@ -462,7 +492,7 @@ def profile_findings(head, paths, files, profiles, mb):
     return fix, warn, missing_notes
 
 
-def diff_findings(base, head):
+def diff_findings(base, head, index=None):
     fix, warn = [], []
     status = dict(reversed(l.split('\t', 1)) for l in git('diff', '--no-renames', '--name-status', f'{base}...{head}').splitlines())
     size = 0
@@ -496,7 +526,7 @@ def diff_findings(base, head):
 
     every = [p for p in paths if EVERY_GAME.match(p) and not TESTS.search(p) and p != SPLIT_READER]
     profiles = sorted({PROFILE.match(p).group(1) for p in paths if PROFILE.match(p)})
-    pfix, pwarn, missing_notes = profile_findings(head, paths, files, profiles, mb)
+    pfix, pwarn, missing_notes = profile_findings(head, paths, files, profiles, mb, index)
     fix += pfix; warn += pwarn
     if SPLIT_READER in paths and profiles:
         warn.append(('split', f'{SPLIT_READER} with the profile of {", ".join(profiles)}: fine beside it when the new reader runs only on its own file'
@@ -507,7 +537,7 @@ def diff_findings(base, head):
     if switches and profiles:
         fix.append(('split', f'new switch {", ".join(switches)} with the profile of {", ".join(profiles)}: the switch is its own PR (off by default, its docs rows'
                              ' and tests); the profile that sets it stacks on it'))
-    engine = engine_paths(paths, files, switches)
+    engine = engine_paths(paths, files, switches, profiles)
     if engine and profiles:
         fix.append(('split', f'engine change ({", ".join(engine[:3])}{", ..." if len(engine) > 3 else ""}) with the profile of {", ".join(profiles)}: the engine'
                              ' change goes in its own PR first, off by default or behind a switch, and the profile that takes it stacks on it ("Depends on: #<n>")'))
@@ -672,6 +702,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog='pr_ready.py', description='the mechanical rules a pull request is sent back for')
     ap.add_argument('--base', help='the branch the PR targets (default: upstream/dev, else origin/dev, else dev)')
     ap.add_argument('--body', help='PR description file (or - for stdin), checked for "Depends on: #<n>" when the branch is stacked')
+    ap.add_argument('--kit-index', help='a signed game index (kits-index-<version>.tsv): the games its rows add count as kit games')
     ap.add_argument('--impact', action='store_true', help='run only the non-blocking impact analysis for shared-code changes (always exits 0)')
     ap.add_argument('head', nargs='?', default='HEAD')
     try: args = ap.parse_args(argv[1:])
@@ -695,8 +726,13 @@ def main(argv):
                 try:
                     with open(args.body, encoding='utf-8', errors='replace') as f: body = f.read()
                 except OSError as e: raise RuntimeError(f'cannot read --body {args.body}: {e}') from None
+        index = None
+        if args.kit_index:
+            try:
+                with open(args.kit_index, encoding='utf-8') as f: index = f.read()
+            except OSError as e: raise RuntimeError(f'cannot read --kit-index {args.kit_index}: {e}') from None
         fix, w1, mb = base_findings(base, head, body)
-        f2, warn, nfiles = diff_findings(base, head)
+        f2, warn, nfiles = diff_findings(base, head, index)
         w3 = author_findings(base, head)
         f4, w4 = script_findings(base, head, mb)
         impact = impact_analysis(base, head)
