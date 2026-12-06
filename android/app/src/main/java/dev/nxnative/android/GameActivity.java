@@ -563,11 +563,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             case COPIED:
                 Prefs.migratedFrom(this, id, old.getPath());
                 saveNote = "copied once from " + old + " (" + r.copied.files + " files, " + SaveStore.size(r.copied.bytes) + ", checked); that folder is kept as it was";
-                Toast.makeText(this, "Your save was copied into the app's storage (" + app + "). The old folder " + old + " is kept as it was.", Toast.LENGTH_LONG).show();
+                dev.peanuts.ui.Toasts.makeText(this, "Your save was copied into the app's storage (" + app + "). The old folder " + old + " is kept as it was.", Toast.LENGTH_LONG).show();
                 return app;
             case FAILED:
                 saveNote = "not copied into the app's storage (" + r.message + "): this start plays the save in " + old + "; the next start tries again";
-                Toast.makeText(this, "Your save could not be copied into the app's storage (" + r.message + "). This start plays it where it is, " + old + ".", Toast.LENGTH_LONG).show();
+                dev.peanuts.ui.Toasts.makeText(this, "Your save could not be copied into the app's storage (" + r.message + "). This start plays it where it is, " + old + ".", Toast.LENGTH_LONG).show();
                 return old;
             default:   // the app has a save already, or there is none to copy
                 return app;
@@ -599,7 +599,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 throw new IOException("Your save could not be backed up (" + why + "), so the game does not start without its code mods: it could write over the save you made with them. "
                         + "Back up saves on the game's Saves tab, or wait for the build with mods.");
             note = "not backed up before the first start after an update or a pack change (" + why + ")";
-            Toast.makeText(this, "Your save could not be backed up before the first start after an update or a pack change: " + why, Toast.LENGTH_LONG).show();
+            dev.peanuts.ui.Toasts.makeText(this, "Your save could not be backed up before the first start after an update or a pack change: " + why, Toast.LENGTH_LONG).show();
         }
         saveNote = saveNote == null ? note : saveNote + "; " + note;
     }

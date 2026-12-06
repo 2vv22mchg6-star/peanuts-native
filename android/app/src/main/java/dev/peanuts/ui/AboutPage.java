@@ -416,7 +416,7 @@ final class AboutPage {
     /** A page in the browser */
     static void open(Activity a, String url) {
         try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
-        catch (android.content.ActivityNotFoundException e) { Toast.makeText(a, "No browser to open " + url, Toast.LENGTH_LONG).show(); }
+        catch (android.content.ActivityNotFoundException e) { Toasts.makeText(a, "No browser to open " + url, Toast.LENGTH_LONG).show(); }
     }
 
     /** Views side by side, wrapping to the next line when one does not fit (AdvancedPage's chips do the same) */

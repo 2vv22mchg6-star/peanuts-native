@@ -172,7 +172,7 @@ public final class LibrarySettings {
         companionsRow.view.setOnLongClickListener(v -> {
             boolean on = !PeanutsPrefs.developerReadout(a);
             PeanutsPrefs.developerReadout(a, on);
-            Toast.makeText(a, "Developer second-screen readout: " + (on ? "on" : "off"), Toast.LENGTH_SHORT).show();
+            Toasts.makeText(a, "Developer second-screen readout: " + (on ? "on" : "off"), Toast.LENGTH_SHORT).show();
             refreshRows();
             return true;
         });
@@ -395,7 +395,7 @@ public final class LibrarySettings {
     private static final String[] ZIP_TYPES = {"application/zip", "application/x-zip-compressed", "application/x-zip", "multipart/x-zip", "application/octet-stream"};
 
     static void pickFile(Activity a, int request, String title, String mime) {
-        Toast.makeText(a, title, Toast.LENGTH_LONG).show();
+        Toasts.makeText(a, title, Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE);
         // A zip is not application/zip on every phone: a file manager or a download can label it x-zip-compressed, x-zip or plain octet-stream, and the
         // picker then greys it out so it cannot be chosen at all (GitHub issue #42 may be this). The importer says what a wrong file is
@@ -419,7 +419,7 @@ public final class LibrarySettings {
 
     /** As upstream's MainActivity.pickFolder: the system folder picker opened at the shared storage's root */
     static void pickFolder(Activity a, int request, String title) {
-        Toast.makeText(a, title, Toast.LENGTH_LONG).show();
+        Toasts.makeText(a, title, Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
         a.startActivityForResult(i, request);
@@ -492,7 +492,7 @@ public final class LibrarySettings {
                         + "Without it the app waits in the background, and Android may stop that wait before the night.")
                 .setPositiveButton("Open settings", (d, w) -> {
                     try { a.startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + a.getPackageName()))); }
-                    catch (RuntimeException e) { Toast.makeText(a, "Android has no Alarms & reminders page here", Toast.LENGTH_LONG).show(); }
+                    catch (RuntimeException e) { Toasts.makeText(a, "Android has no Alarms & reminders page here", Toast.LENGTH_LONG).show(); }
                 }).setNegativeButton("Later", null).show();
     }
 
@@ -549,7 +549,7 @@ public final class LibrarySettings {
                 if (!placed) { keysRefused(a, "keys refused by the importer: " + err); return; }
                 SetupPage.keysRejected = false;
                 Haptics.play(a.getWindow().getDecorView(), Haptics.Word.CLICK);
-                Toast.makeText(a, "Keys loaded", Toast.LENGTH_LONG).show();
+                Toasts.makeText(a, "Keys loaded", Toast.LENGTH_LONG).show();
                 keysLanded(a);
             });
         }, "peanuts-keys").start();
@@ -734,7 +734,7 @@ public final class LibrarySettings {
                             boolean ok = f.isFile() && t.base.file.isFile() && t.base.file.length() > 0 && f.delete();   // the built copy checked again just before
                             UI.post(() -> {
                                 if (a.isFinishing() || a.isDestroyed()) return;
-                                Toast.makeText(a, ok ? "Deleted " + f.getName() + ", " + size + " freed" : "Could not delete " + f.getName(), Toast.LENGTH_LONG).show();
+                                Toasts.makeText(a, ok ? "Deleted " + f.getName() + ", " + size + " freed" : "Could not delete " + f.getName(), Toast.LENGTH_LONG).show();
                                 if (d[0] != null) d[0].dismiss();
                                 Library.rescan(a);
                             });

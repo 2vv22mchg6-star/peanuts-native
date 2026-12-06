@@ -353,7 +353,7 @@ public final class BottomPanel extends Presentation {
         exCard.setPadding(p, p, p, p);
         LinearLayout top = PUi.row(c);
         FrameLayout box = new FrameLayout(c);
-        box.setBackground(PUi.round(PUi.col(c, R.color.bn_tint), PUi.dp(c, 14), 0, 0));
+        box.setBackground(ThemeParts.surface(c, ThemeParts.Part.TILE, PUi.col(c, R.color.bn_tint), PUi.dp(c, 14), 0, 0));
         exIcon = new ImageView(c);
         exIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         box.addView(exIcon, new FrameLayout.LayoutParams(PUi.dp(c, 28), PUi.dp(c, 28), Gravity.CENTER));
@@ -453,9 +453,9 @@ public final class BottomPanel extends Presentation {
         labels.addView(crNext, PUi.wrap());
         next.addView(labels, PUi.fill());
         FrameLayout track = new FrameLayout(c);
-        track.setBackground(PUi.round(PUi.col(c, R.color.bn_tint), PUi.dp(c, 999), 0, 0));
+        track.setBackground(ThemeParts.surface(c, ThemeParts.Part.PILL, PUi.col(c, R.color.bn_tint), PUi.dp(c, 999), 0, 0));
         crFill = new View(c);
-        crFill.setBackground(PUi.round(PUi.col(c, R.color.bn_banana), PUi.dp(c, 999), 0, 0));
+        crFill.setBackground(ThemeParts.surface(c, ThemeParts.Part.PROGRESS, PUi.col(c, R.color.bn_banana), PUi.dp(c, 999), 0, 0));
         crFill.setPivotX(0f);
         track.addView(crFill, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         track.setClipToOutline(true);
@@ -553,7 +553,7 @@ public final class BottomPanel extends Presentation {
     private static PUi.Action keyButton(Context c, String key, String label, View.OnClickListener l) {
         PUi.Action b = PUi.action(c, 0, label, PUi.Kind.TONAL, l);
         b.setMinimumHeight(PUi.dp(c, 48));
-        b.setBackground(PUi.ripple(c, PUi.round(PUi.col(c, R.color.bn_tint), PUi.dp(c, 14), 0, 0)));
+        b.setBackground(ThemeParts.pressable(c, ThemeParts.Part.BUTTON, PUi.col(c, R.color.bn_tint), PUi.dp(c, 14), 0, 0));
         b.label.setTextSize(15);
         b.label.setTypeface(PUi.face(600));
         setKey(b, key);
@@ -911,14 +911,14 @@ public final class BottomPanel extends Presentation {
         } else if (k.queued) {   // waits in the build queue (issue #348): the cover's quiet pill
             TextView pill = PUi.text(c, k.state, 12, R.color.bn_text_2, 700);
             pill.setSingleLine(true);
-            pill.setBackground(PUi.round(PUi.col(c, R.color.bn_card), PUi.dp(c, 999), PUi.col(c, R.color.bn_card_stroke), Math.max(1, PUi.dp(c, 1))));
+            pill.setBackground(ThemeParts.surface(c, ThemeParts.Part.PILL, PUi.col(c, R.color.bn_card), PUi.dp(c, 999), PUi.col(c, R.color.bn_card_stroke), Math.max(1, PUi.dp(c, 1))));
             pill.setPadding(PUi.dp(c, 10), PUi.dp(c, 5), PUi.dp(c, 10), PUi.dp(c, 5));
             cardMark.addView(pill, PUi.wrap());
         } else {
             boolean danger = k.kind == BottomScreen.Card.K_NO_PROFILE || !"Build needed".equals(k.state);
             TextView pill = PUi.text(c, k.state, 12, danger ? R.color.bn_danger : R.color.bn_on_banana, 700);
             pill.setSingleLine(true);
-            pill.setBackground(PUi.round(PUi.col(c, danger ? R.color.bn_danger_tint : R.color.bn_banana), PUi.dp(c, 999), 0, 0));
+            pill.setBackground(ThemeParts.surface(c, danger ? ThemeParts.Part.PILL : ThemeParts.Part.PRIMARY, PUi.col(c, danger ? R.color.bn_danger_tint : R.color.bn_banana), PUi.dp(c, 999), 0, 0));
             pill.setPadding(PUi.dp(c, 10), PUi.dp(c, 5), PUi.dp(c, 10), PUi.dp(c, 5));
             cardMark.addView(pill, PUi.wrap());
         }

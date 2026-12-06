@@ -48,8 +48,45 @@ public final class Backdrop {
         float[] f = BackgroundFlow.place(v);
         float ox = 0, oy = 0, fw = w / d, fh = h / d, hz = fh * 0.56f;
         if (f != null) { ox = f[0]; oy = f[1]; fw = f[2]; fh = f[3]; hz = f[4] * HORIZON_ON_TOP; }
-        paint(c, v.getContext(), k, ox, oy, fw, fh, hz, w / d, h / d, d, AnimationUtils.currentAnimationTimeMillis() / 1000.0);
+        double t = AnimationUtils.currentAnimationTimeMillis() / 1000.0;
+        double[] at = DRAWN.get(v);
+        if (at == null) { at = new double[2]; DRAWN.put(v, at); }
+        at[0] = t;
+        at[1] = SystemClock.uptimeMillis();
+        paint(c, v.getContext(), k, ox, oy, fw, fh, hz, w / d, h / d, d, t);
         return true;
+    }
+
+    /** The background views that drew a theme's field, with the moment they drew it (its seconds) and when (uptime, ms): what glass reads (Glass.Slab) */
+    private static final java.util.Map<View, double[]> DRAWN = new java.util.WeakHashMap<>();
+    private static final int[] WIN = new int[2], HOST = new int[2];
+
+    /**
+     * For a view over a background (a slab of glass): its top-left corner in the background's field, the field's size, its horizon (all dp) and the moment
+     * the background last drew (seconds), so the piece of field it paints again lies exactly on what the background shows. Null when no background in its
+     * window drew a theme's field (a dialog's own window, Classic's peanuts)
+     */
+    static double[] field(View host) {
+        View root = host.getRootView(), bg = null;
+        for (View v : DRAWN.keySet()) if (v != null && v.isAttachedToWindow() && v.getRootView() == root) { bg = v; break; }
+        if (bg == null || bg.getWidth() == 0) return null;
+        double t = DRAWN.get(bg)[0];
+        float[] f = BackgroundFlow.place(host);
+        if (f != null) return new double[] {f[0], f[1], f[2], f[3], f[4] * HORIZON_ON_TOP, t};
+        float d = host.getResources().getDisplayMetrics().density, fh = bg.getHeight() / d;
+        bg.getLocationInWindow(WIN);
+        host.getLocationInWindow(HOST);
+        return new double[] {(HOST[0] - WIN[0]) / d, (HOST[1] - WIN[1]) / d, bg.getWidth() / d, fh, fh * 0.56f, t};
+    }
+
+    /** Whether the background in root's window is moving: it drew in the last frames and its theme moves (glass over it then draws with it) */
+    static boolean live(View root) {
+        long now = SystemClock.uptimeMillis();
+        for (java.util.Map.Entry<View, double[]> e : DRAWN.entrySet()) {
+            View v = e.getKey();
+            if (v != null && v.getRootView() == root && now - e.getValue()[1] < 100 && v.isAttachedToWindow() && moves(v)) return true;
+        }
+        return false;
     }
 
     /** A view that draws a theme's field itself (the Theme page's previews): drawn again with the others ({@link #redraw}) */

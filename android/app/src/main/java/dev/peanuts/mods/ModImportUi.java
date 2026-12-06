@@ -44,14 +44,14 @@ public final class ModImportUi {
     }
 
     public static void pickFolder(Activity a, int request) {
-        Toast.makeText(a, "Pick the mod's folder", Toast.LENGTH_LONG).show();
+        dev.peanuts.ui.Toasts.makeText(a, "Pick the mod's folder", Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
         a.startActivityForResult(i, request);
     }
 
     public static void pickZip(Activity a, int request) {
-        Toast.makeText(a, "Pick the mod's zip file", Toast.LENGTH_LONG).show();
+        dev.peanuts.ui.Toasts.makeText(a, "Pick the mod's zip file", Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
         a.startActivityForResult(i, request);

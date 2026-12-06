@@ -256,7 +256,7 @@ public final class SettingsPage {
         t.setMinimumHeight(PUi.dp(a, 148));
         int p = PUi.dp(a, 16);
         t.setPadding(p, p, p, p);
-        t.setBackground(PUi.ripple(a, PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 20), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1))));
+        t.setBackground(ThemeParts.pressable(a, ThemeParts.Part.CARD, PUi.col(a, R.color.bn_card), PUi.dp(a, 20), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1)));
         ImageView ic = new ImageView(a);
         ic.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         ic.setImageDrawable(Icons.get(a, icon(s), Icons.Ink.NORMAL));
@@ -344,11 +344,11 @@ public final class SettingsPage {
         if (lp == null || lp.width <= tileDp) return;
         lp.width = lp.height = tileDp;
         tile.setLayoutParams(lp);
-        tile.setBackground(PUi.round(PUi.col(c, R.color.bn_tint), PUi.dp(c, 11), 0, 0));
+        tile.setBackground(ThemeParts.surface(c, ThemeParts.Part.TILE, PUi.col(c, R.color.bn_tint), PUi.dp(c, 11), 0, 0));
         ((TextView) tile).setTextSize(17);
         r.setPadding(PUi.dp(c, 10), PUi.dp(c, 7), PUi.dp(c, 10), PUi.dp(c, 7));
         r.setMinimumHeight(PUi.dp(c, 52));
-        r.setBackground(PUi.ripple(c, PUi.round(Color.TRANSPARENT, PUi.dp(c, 12), 0, 0)));
+        r.setBackground(ThemeParts.pressable(c, ThemeParts.Part.ROW, Color.TRANSPARENT, PUi.dp(c, 12), 0, 0));
         LinearLayout col = (LinearLayout) r.getChildAt(1);
         col.setPadding(PUi.dp(c, 12), 0, PUi.dp(c, 8), 0);
         ((TextView) col.getChildAt(0)).setTextSize(15);
@@ -495,6 +495,7 @@ public final class SettingsPage {
     private static void picked(View v, String key) {
         if (key.equals(current)) return;
         Haptics.play(v, Haptics.Word.CLICK);
+        ThemeParts.picked(v);
         show(key, true);
     }
 
@@ -567,8 +568,12 @@ public final class SettingsPage {
         Entry tag = (Entry) l.getTag();
         boolean big = tag.big;
         float r = PUi.dp(a, big ? 14 : 11);
-        l.setBackground(on ? PUi.round(PUi.col(a, R.color.bn_banana), r, 0, 0) : PUi.ripple(a, PUi.round(Color.TRANSPARENT, r, 0, 0)));
+        l.setBackground(on && !ThemeParts.slides(a) ? ThemeParts.surface(a, ThemeParts.Part.PRIMARY, PUi.col(a, R.color.bn_banana), r, 0, 0) : ThemeParts.pressable(a, ThemeParts.Part.ROW, Color.TRANSPARENT, r, 0, 0));
         l.setSelected(on);
+        if (on) {   // the glass look: the mark slides to it (an entry being made gets it once it is in its card)
+            Runnable mark = () -> { if (l.isSelected() && l.getParent() instanceof ViewGroup) ThemeParts.slide((ViewGroup) l.getParent(), l, ThemeParts.Part.PRIMARY, PUi.col(a, R.color.bn_banana), r); };
+            if (l.getParent() != null) mark.run(); else l.post(mark);
+        }
         SettingsSections.Section s = SettingsSections.section(tag.key);
         ((ImageView) l.getChildAt(0)).setImageDrawable(s == null ? null : Icons.get(a, icon(s), on ? Icons.Ink.ON_BANANA : big ? Icons.Ink.NORMAL : Icons.Ink.QUIET));
         TextView t = (TextView) l.getChildAt(1);

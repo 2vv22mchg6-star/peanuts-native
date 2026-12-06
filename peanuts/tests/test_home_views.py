@@ -128,7 +128,8 @@ class Library(unittest.TestCase):
     def test_marks_on_a_letter_cover(self):
         """A cover without its picture is PUi.tile's letter on banana yellow, the yellow marks' own colour: the pill, Build needed and a new update keep an edge there"""
         pui = (UI / 'PUi.java').read_text(encoding='utf-8')
-        self.assertIn('t.setBackground(round(col(c, R.color.bn_banana), dp(c, 16), 0, 0));', method(pui, 'public static TextView tile('),
+        self.assertIn('t.setBackground(ThemeParts.cover(c, round(col(c, R.color.bn_banana), ThemeParts.radius(c, ThemeParts.Part.COVER, dp(c, 16)), 0, 0), dp(c, 16)));',
+                      method(pui, 'public static TextView tile('),
                       'the letter tile is banana yellow: if that changes, so does the reason for the edge')
         cover = method(self.src, 'private Cover cover(Row r, int coverDp, int padDp, boolean marks) {')
         self.assertLess(cover.index('k.letter = bm == null;'), cover.index('mark(k, '), 'known before the mark is made')

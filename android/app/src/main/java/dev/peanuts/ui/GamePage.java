@@ -306,9 +306,11 @@ public final class GamePage {
         ImageView cover = new ImageView(a);
         cover.setTag(COVER_TAG);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setBackground(PUi.round(PUi.col(a, R.color.bn_tint), PUi.dp(a, 16), 0, 0));
+        float coverR = ThemeParts.radius(a, ThemeParts.Part.COVER, PUi.dp(a, 16));
+        cover.setBackground(PUi.round(PUi.col(a, R.color.bn_tint), coverR, 0, 0));
+        cover.setForeground(ThemeParts.coverRim(a, PUi.dp(a, 16)));   // a theme of parts: the light round the cover (none as built)
         cover.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), PUi.dp(v.getContext(), 16)); }
+            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), coverR); }
         });
         cover.setClipToOutline(true);
         cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -409,7 +411,7 @@ public final class GamePage {
         bar.setOrientation(LinearLayout.VERTICAL);
         int p16 = PUi.dp(a, 16);
         bar.setPadding(p16, PUi.dp(a, 10), p16, PUi.dp(a, 14));
-        bar.setBackground(PUi.round(PUi.col(a, R.color.bn_bg), 0, 0, 0));
+        bar.setBackground(ThemeParts.surface(a, ThemeParts.Part.TOPBAR, PUi.col(a, R.color.bn_bg), 0, 0, 0));
         bar.setElevation(PUi.dp(a, 6));
         bar.addView(pb, PUi.fill());
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
@@ -584,7 +586,7 @@ public final class GamePage {
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setMinimumHeight(PUi.dp(a, 52));
         t.setPadding(PUi.dp(a, 8), PUi.dp(a, 6), PUi.dp(a, 10), PUi.dp(a, 6));
-        t.setBackground(PUi.ripple(a, PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 14), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1))));
+        t.setBackground(ThemeParts.pressable(a, ThemeParts.Part.CARD, PUi.col(a, R.color.bn_card), PUi.dp(a, 14), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1)));
         t.addView(rowTile(a, "update"), new LinearLayout.LayoutParams(PUi.dp(a, 36), PUi.dp(a, 36)));
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -652,7 +654,7 @@ public final class GamePage {
         t.setMinimumHeight(PUi.dp(a, upright ? 104 : quiet ? 48 : 60));
         int pad = PUi.dp(a, upright ? 12 : 10);
         t.setPadding(pad, PUi.dp(a, upright ? 12 : 8), pad, PUi.dp(a, upright ? 12 : 8));
-        t.setBackground(PUi.ripple(a, PUi.round(quiet ? Color.TRANSPARENT : PUi.col(a, R.color.bn_card), PUi.dp(a, 16), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1))));
+        t.setBackground(ThemeParts.pressable(a, ThemeParts.Part.CARD, quiet ? Color.TRANSPARENT : PUi.col(a, R.color.bn_card), PUi.dp(a, 16), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1)));
         TextView ic = rowTile(a, ar.icon);
         t.addView(ic, new LinearLayout.LayoutParams(PUi.dp(a, 36), PUi.dp(a, 36)));
         LinearLayout col = new LinearLayout(a);
@@ -724,7 +726,7 @@ public final class GamePage {
     private static TextView rowTile(Context c, String icon) {
         TextView t = PUi.text(c, "", 17, R.color.bn_text, 400);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(PUi.round(PUi.col(c, R.color.bn_tint), PUi.dp(c, 11), 0, 0));
+        t.setBackground(ThemeParts.surface(c, ThemeParts.Part.TILE, PUi.col(c, R.color.bn_tint), PUi.dp(c, 11), 0, 0));
         t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         t.setLayoutParams(new LinearLayout.LayoutParams(PUi.dp(c, 36), PUi.dp(c, 36)));
         Icons.tile(t, icon);
