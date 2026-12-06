@@ -130,7 +130,7 @@ public final class GameCatalogPage extends Activity {
         ClipboardManager cm = getSystemService(ClipboardManager.class);
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Title ID", game.titleId));
         Haptics.play(getWindow().getDecorView(), Haptics.Word.TICK);
-        Toast.makeText(this, "Title ID " + game.titleId + " copied.", Toast.LENGTH_SHORT).show();
+        Toasts.makeText(this, "Title ID " + game.titleId + " copied.", Toast.LENGTH_SHORT).show();
     }
 
     // ---- The page
