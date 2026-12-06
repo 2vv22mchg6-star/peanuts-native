@@ -302,8 +302,6 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
     ('0100453019AA8000', 'malloc region 60 GB → 4 GB and its first arena', _MONOLITH),
     ('01004AB00A260000', 'frame limiter 30 → 60 fps and the 1/60 update step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('010055D009F78000', 'render intervals, the forced-interval flag and the render-wait timeout', {'class': 'enhance', 'why': 'every update shown: 60 fps where the console presents 30'}),
-    ('010055D009F78000', 'frame limiter wait: yield → sleep', {'class': 'repair', 'why': "its purpose says power, but the cause is the host's yield back-off (thr_yield): 59.7 fps at several times the CPU power without it",
-     'retire': "host: a yield back-off that reaches a yield-and-tick loop's deadline sooner (thr_yield), for every game (the binding's goal: host)"}),
     ('010056B015FE8000', '60 fps intervals and dynamic-resolution constants', _NIER),
     ('010062E01FE0C000', 'animation job pool: the wait no longer tidies the job vectors it may empty under running workers (crash at main+0xb7f958 / +0xb7f980, the picture stopping)',
      {'class': 'repair', 'why': "the game's pool tidies its job vectors holding neither mutex: a crash or a stopped picture where the console's timing hides it", 'retire': _SCHED}),
