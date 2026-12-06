@@ -65,6 +65,7 @@ WEB_FLOW = 'GitHub <noreply@github.com>'   # the committer of every commit made 
 TESTS = re.compile(r'(^|/)tests?/|(^|/)test_[^/]*\.py$|Test\.(java|kt)$|_test\.(c|cc|cpp)$')
 PROFILE = re.compile(r'^dm/games/([0-9A-Fa-f]{16})/')
 PROFILE_GAME_TSV = re.compile(r'^dm/games/[0-9A-Fa-f]{16}/game\.tsv$')
+PATCHES_FORMAT = re.compile(rb'format\t[0-9]+\r?\n')   # patches.tsv's header is its first row, format<TAB><n> (nso_match.py read_patch_table); its bytes are in the rewrite key
 PROFILE_TABLE = re.compile(r'^dm/games/[0-9A-Fa-f]{16}/(?!game\.tsv$|readiness\.tsv$)[^/]+\.tsv$')
 PROFILE_NOTE = re.compile(r'^dm/games/[0-9A-Fa-f]{16}/README\.md$')
 NOTES = re.compile(r'^(docs/reference/[^/]+\.md|dm/games/[0-9A-Fa-f]{16}/README\.md)$')
@@ -496,7 +497,7 @@ def profile_findings(head, paths, files, profiles, mb, index=None):
             raw = subprocess.run(['git', 'cat-file', 'blob', f'{head}:{p}'], capture_output=True).stdout
             if not raw.strip():
                 fix.append(('profile', f'{p}: empty (0-byte) table; regenerate it with the tool that writes it'))
-            elif not raw.startswith(b'#'):
+            elif not raw.startswith(b'#') and not (p.endswith('/patches.tsv') and PATCHES_FORMAT.match(raw)):
                 fix.append(('profile', f'{p}: table has no "#" header line; keep the header written by the tool'))
         elif PROFILE_GAME_TSV.match(p):
             full = git('show', f'{head}:{p}').splitlines()

@@ -2,7 +2,7 @@
 
 Batman: Arkham Knight 1.0.5's allocator row was compiled into hle_uemalloc.c (k_ue) until it moved to its profile. These checks hold the move to "no change": the string the
 launcher builds from its game.tsv parses, for that main build, to exactly the values the compiled row had; no other profile gets the environment line; and each row's cut is
-the one its patches.py makes, leaving the instruction the host checks for."""
+the one its patch tables make (patches.tsv, or patches.py), leaving the instruction the host checks for."""
 import glob
 import importlib.util
 import os
@@ -106,18 +106,32 @@ class Environment(unittest.TestCase):
                 self.assertEqual(v, ue_malloc_of(g))
 
 
+def profile_cuts(g):
+    """The profile's CUTS as the rewriter reads them: its patches.tsv rows (dm/tools/nso_match.py read_patch_table), and the CUTS of its patches.py if it has one"""
+    import sys
+    sys.path.insert(0, str(ROOT / 'dm/tools'))
+    from nso_match import read_patch_table
+    cuts = {}
+    if (GAMES / g / 'patches.tsv').is_file():
+        for b, rows in read_patch_table(str(GAMES / g / 'patches.tsv')).get('CUTS', {}).items(): cuts.setdefault(b, []).extend(rows)
+    if (GAMES / g / 'patches.py').is_file():
+        mod = importlib.util.module_from_spec(s := importlib.util.spec_from_file_location(f'patches_{g}', GAMES / g / 'patches.py'))
+        s.loader.exec_module(mod)
+        for b, rows in getattr(mod, 'CUTS', {}).items(): cuts.setdefault(b, []).extend(rows)
+    return cuts
+
+
 class CutMatchesPatches(unittest.TestCase):
     def test_row_cut_is_the_patches_py_cut(self):
         for g in games():
             spec = ue_malloc_of(g)
             if not spec: continue
-            mod = importlib.util.module_from_spec(s := importlib.util.spec_from_file_location(f'patches_{g}', GAMES / g / 'patches.py'))
-            s.loader.exec_module(mod)
+            table = profile_cuts(g)
             for row in spec.split(';'):
                 build, _, _, _, cut, insn = row.split(',')
                 with self.subTest(game=g, build=build):
-                    cuts = {off: new for off, _, new, _ in getattr(mod, 'CUTS', {}).get(build, [])}
-                    self.assertIn(int(cut, 16), cuts, 'the row names a cut its patches.py does not make')
+                    cuts = {off: new for off, _, new, _ in table.get(build, [])}
+                    self.assertIn(int(cut, 16), cuts, 'the row names a cut its patches.tsv / patches.py does not make')
                     self.assertEqual(int.from_bytes(bytes.fromhex(cuts[int(cut, 16)]), 'little'), int(insn, 16), "the instruction the host checks is the cut's new word")
 
 

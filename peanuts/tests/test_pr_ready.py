@@ -263,6 +263,17 @@ class PrReady(unittest.TestCase):
         self.commit('filled display version')
         self.assertEqual(self.run_it()[0], 0)
 
+    def test_patch_table_format_row_is_its_header(self):
+        # patches.tsv starts with its format row (nso_match.py), not a "#" line: that is its header; another table still needs the "#" line
+        gid = 'dm/games/0100ACD0163D0000'
+        self.profile_at_base()
+        self.write(f'{gid}/patches.tsv', 'format\t1\n# cuts\ncut\tmain\t0123456789abcdef\t0x10\t1f2003d5\tidle\n')
+        self.commit('a patch table')
+        self.assertNotIn('patches.tsv: table has no', self.run_it()[2])
+        self.write(f'{gid}/patches.tsv', 'cut\tmain\t0123456789abcdef\t0x10\t1f2003d5\tidle\n')
+        self.commit('a patch table without its format row')
+        self.assertIn('patches.tsv: table has no "#" header line', self.run_it()[1])
+
     def test_empty_and_headerless_tables(self):
         gid = 'dm/games/0100ACD0163D0000'
         self.profile_at_base()

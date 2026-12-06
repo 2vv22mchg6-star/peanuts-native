@@ -26,7 +26,8 @@ folder only. This page is the target; the Levels section shows how far the repos
 - **One-game changes in shared code** ship on for every game after the maintainer's multi-game check (the standard set: Hollow
   Knight, Super Mario Odyssey, Mario Kart 8 Deluxe, Octopath Traveler 0, plus the games the change names). If a fix cannot pass, it is
   a ledgered core-gap key with the condition that removes it and the owner's OK, or it does not land.
-- **Profile code** (`patches.py`) ships with the app and uses only `nso_asm`, `struct` and the rewriter's `ctx` helpers (`here`, `emit`,
+- **Profile data and code.** The rewriter's patch tables of a game's builds (cuts, observation gates, function-matched rules, capabilities, variants) are data rows in
+  `patches.tsv` ([format](../../dm/games/README.md)), which a build kit can carry. **Profile code** (`patches.py`: frame-step stubs, a table only code can make) ships with the app and uses only `nso_asm`, `struct` and the rewriter's `ctx` helpers (`here`, `emit`,
   `state`, `site`, `put`, `render_scale`; `peanuts/tests/test_patch_api.py`). A need beyond them becomes a rewriter helper. Each patch's
   `BINDING` purpose says what it is: frame rate and power are enhancements; address space, race and runtime are repairs, which
   `game_levels.py` counts and which become rewriter or host work.
@@ -34,7 +35,7 @@ folder only. This page is the target; the Levels section shows how far the repos
 ## Levels
 
 `python3 peanuts/scripts/game_levels.py` prints how deep each game reaches into shared code (CI prints it on every pull request):
-L0 data only, L1 a core-gap key or a `DM_` option row, L2 code in the profile (`patches.py`), L3 named in shared code. The aim is
+L0 data only (`patches.tsv` included), L1 a core-gap key or a `DM_` option row, L2 code in the profile (`patches.py`), L3 named in shared code. The aim is
 that L3 reaches zero and L1 shrinks as core gaps are fixed. L1 counts every ledger `goal: host` key; a few of them (for example
 `gpu_timestamps`) are still to be reclassified as game facts.
 

@@ -11,7 +11,6 @@ test. FFT's SDK event calls are replaced with a FIFO auto-clear event; Link's
 Awakening is paused between completion publication and its later release.
 """
 import argparse
-import importlib.util
 from pathlib import Path
 import struct
 
@@ -19,6 +18,7 @@ from unicorn import Uc, UcError, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
 from unicorn.arm64_const import UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X22, UC_ARM64_REG_SP, UC_ARM64_REG_LR, UC_ARM64_REG_PC
 
 from nso2elf import load
+from nso_match import read_patch_table
 
 BASE, STATE, STACK, STOP = 0x10000000, 0x40000000, 0x50000000, 0x60000000
 GAMES = Path(__file__).resolve().parents[1] / 'games'
@@ -27,16 +27,14 @@ GAMES = Path(__file__).resolve().parents[1] / 'games'
 class Replay:
     def __init__(self, path, game, patched):
         img, _, bss, bid = load(path)
-        spec = importlib.util.spec_from_file_location('thread_cuts', GAMES / game / 'patches.py')
-        cuts = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cuts)
+        registered = read_patch_table(str(GAMES / game / 'patches.tsv')).get('CUTS', {})   # the profile's cuts, as patch_nso.py reads them
         build = bid[:16].hex()
-        if build not in cuts.CUTS:
+        if build not in registered:
             raise ValueError(f'{path}: unregistered {game} main build {build}')
         self.vm = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
         self.vm.mem_map(BASE, (len(img) + bss + 0xfff) & ~0xfff)
         self.vm.mem_write(BASE, img)
-        for off, before, after, _ in cuts.CUTS[build]:
+        for off, before, after, _ in registered[build]:
             old = bytes.fromhex(before)
             if img[off:off + len(old)] != old:
                 raise ValueError(f'{path}: original instructions differ at {off:#x}')

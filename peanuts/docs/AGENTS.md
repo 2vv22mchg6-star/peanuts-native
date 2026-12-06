@@ -23,7 +23,7 @@ upstream edit rows are needed for new changes. Leave the `PEANUTS` comments alre
   `baseline` takes the new one. A proven core fix of the replay (it replaces the per-game rows that worked around
   it, with A/B runs on a phone across games) becomes the default for every game without a gate.
 - A fix that's true for every title belongs in the core (`dm/peanuts/`, or the shared host code). A fix true only
-  for one title's own code goes in that title's profile (`dm/games/<title ID>/patches.py`, gated by build ID), never
+  for one title's own code goes in that title's profile (`dm/games/<title ID>/patches.tsv` rows, or `patches.py` for code, gated by build ID), never
   as a per-title branch in shared code.
 - A profile change and an engine change never share a pull request: the engine change lands first, off by default or
   behind a switch, and the profile that takes it stacks on it. `peanuts/scripts/pr_ready.py` runs the profile rules

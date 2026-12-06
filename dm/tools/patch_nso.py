@@ -104,10 +104,11 @@ else:
     PATCH_OFF = (len(IMG) + 0xFFFF) & ~0xFFFF
     IMAGE_SIZE = BACK_OFF = 0   # only the layout with the patch area before the base has them
 
-# ---- Registered patches of particular builds, keyed by NSO build ID: dm/tools/sdk_patches.py (Nintendo SDK module builds, which several games can ship) and dm/games/<id>/patches.py
-# (a game's own modules: its profile's builds). The rewrite loads sdk_patches.py and the selected profile's (DM_GAME) own patches.py only, so a mistake in one game's file
-# cannot change another game's rewrite (the rewrite key, scripts/pack_android.py rewrite_key, hashes the same files); a build ID claimed twice stops the rewrite.
-# A file may define:
+# ---- Registered patches of particular builds, keyed by NSO build ID: dm/tools/sdk_patches.py (Nintendo SDK module builds, which several games can ship) and, for a game's own
+# modules (its profile's builds), dm/games/<id>/patches.tsv (the tables as data rows, nso_match.py read_patch_table; dm/games/README.md) and dm/games/<id>/patches.py (code:
+# FRAME_STEP). The rewrite loads sdk_patches.py and the selected profile's (DM_GAME) own two files only, so a mistake in one game's file cannot change another game's rewrite
+# (the rewrite key, scripts/pack_android.py rewrite_key, hashes the same files); a build ID claimed twice (in two files, for the same table) stops the rewrite.
+# A file may define (patches.tsv: every table but FRAME_STEP, with the same types):
 #   CUTS = {build ID: [(offset, original bytes, new bytes, reason)]}: before rewriting, the original bytes are asserted one by one and any mismatch aborts (listed in <name>.cuts.tsv)
 #   OBS = {build ID: [(offset, number, original instruction word, reason)]}: observation gates. Numbers match OBS_* in the host's hle.h; the original instruction must be position
 #     independent (no PC-relative / branch / anything involving x18 or tpidr), asserted offline; when the host has no callback attached the gate block goes in and out once and returns
@@ -128,17 +129,21 @@ PATCH_FILES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sdk_pat
 # The selected profile: DM_GAME's folder name (pack_android.py, build_ipa_from_nsp.py and regress.py set it to the title ID). Without DM_GAME no game is selected and only
 # sdk_patches.py is loaded (every caller that rewrites a game sets it; the rewriter's unit tests on made-up modules do not)
 PATCH_GAME = os.path.basename(os.environ.get('DM_GAME', '').rstrip('/'))
-PATCH_FILES += [p for p in [os.path.join(os.path.dirname(os.path.abspath(__file__)), '../games', PATCH_GAME, 'patches.py')] if PATCH_GAME and os.path.isfile(p)]
+PATCH_FILES += [p for f in ('patches.tsv', 'patches.py') for p in [os.path.join(os.path.dirname(os.path.abspath(__file__)), '../games', PATCH_GAME, f)] if PATCH_GAME and os.path.isfile(p)]
 # Profiles outside the repository (DM_GAMES_DIR, folders separated by os.pathsep, which is ':' as in dm/games/game.py: the NSP script's provisional or derived profile of a game) may have
-# a patches.py of the selected profile too; it is loaded after the repository's, under the same rule (a build ID claimed twice stops the rewrite)
-PATCH_FILES += [p for d in os.environ.get('DM_GAMES_DIR', '').split(os.pathsep) if d and PATCH_GAME for p in [os.path.join(d, PATCH_GAME, 'patches.py')] if os.path.isfile(p)]
+# a patches.tsv and patches.py of the selected profile too; they are loaded after the repository's, under the same rule (a build ID claimed twice stops the rewrite)
+PATCH_FILES += [p for d in os.environ.get('DM_GAMES_DIR', '').split(os.pathsep) if d and PATCH_GAME for f in ('patches.tsv', 'patches.py') for p in [os.path.join(d, PATCH_GAME, f)] if os.path.isfile(p)]
 patch_paths = {}
 for path in PATCH_FILES: patch_paths.setdefault(os.path.realpath(path), path)   # repeated roots and symlinks name the same file, not competing build claims
 PATCH_FILES = list(patch_paths.values())
 def load_patches():
     tables, where = {'CUTS': {}, 'OBS': {}, 'FRAME_STEP': {}, 'MATCH_CUTS': {}, 'SDK_MATCH_CUTS': {}, 'CAPABILITIES': {}, 'VARIANT_CUTS': {}}, {}
     for n, path in enumerate(PATCH_FILES):
-        spec = importlib.util.spec_from_file_location(f'patches_{n}', path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        if os.path.basename(path) == 'patches.tsv':   # data rows (nso_match.py read_patch_table: validated against the profile's game.tsv beside it)
+            from nso_match import read_patch_table
+            m = type('patch_table', (), read_patch_table(path))
+        else:
+            spec = importlib.util.spec_from_file_location(f'patches_{n}', path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
         for kind, table in tables.items():
             if kind == 'SDK_MATCH_CUTS': continue
             if kind == 'MATCH_CUTS' and os.path.basename(path) == 'sdk_patches.py':   # SDK-wide
@@ -149,7 +154,9 @@ def load_patches():
                 roots = [os.path.join(os.path.dirname(os.path.abspath(__file__)), '../games')] + [d for d in os.environ.get('DM_GAMES_DIR', '').split(os.pathsep) if d]
                 profile_dir = next((os.path.join(root, profile) for root in roots if os.path.isdir(os.path.join(root, profile))), None)
                 if profile_dir and os.path.realpath(os.path.dirname(path)) != os.path.realpath(profile_dir): continue
-                if getattr(m, kind, {}): table[profile] = m.MATCH_CUTS   # repository rules win for derived profiles; otherwise use the first external root
+                if getattr(m, kind, {}):   # repository rules win for derived profiles; otherwise use the first external root
+                    assert profile not in table, f'{kind} of profile {profile} in both {where[kind, profile]} and {path}'
+                    table[profile], where[kind, profile] = m.MATCH_CUTS, path
                 continue
             if kind == 'VARIANT_CUTS':   # {variant: {build ID: cuts}}
                 for var, builds in getattr(m, kind, {}).items():

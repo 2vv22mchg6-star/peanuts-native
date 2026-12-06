@@ -264,7 +264,7 @@ that), the capture boot collects them, and the second pass builds the full libra
    (the game's own code, or a platform/driver limit).
 5. **Decide where the fix goes.** A fix that holds for every title belongs in the core (`dm/peanuts/`, or the shared host
    code if it's not Peanuts-specific at all). A fix that's genuinely true of only one title's own code goes
-   in that title's profile (`patches.py`, gated by build ID). Never a per-title `if` branch
+   in that title's profile (`patches.tsv` rows, or `patches.py` for code, gated by build ID). Never a per-title `if` branch
    inside shared code.
 6. **Verify on a real device.** Not "it builds" — actually boot the title on the Thor (or another dual-screen
    handheld), confirm the companion still loads and its pages still read correctly, and say what you checked and on

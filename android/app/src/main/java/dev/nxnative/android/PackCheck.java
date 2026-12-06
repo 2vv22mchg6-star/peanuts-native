@@ -21,7 +21,7 @@ import java.util.zip.ZipInputStream;
  *     A mismatch means the rewritten code is of another game version: the game would crash, so the launcher does not start it and offers Prepare again.</li>
  * <li>{@link #shaders}: the pack has this APK's shader library (Pack.libraryProblem).</li>
  * <li>{@link #code} (slower: hashes the modules, so it runs off the main thread): the pack's code was rewritten by this APK's rewriter. The key
- *     scripts/pack_android.py writes as &lt;module&gt;.android.key (rewrite_key: the rewriter's files, the module, the profile's patches.py and game.tsv's build rows) is
+ *     scripts/pack_android.py writes as &lt;module&gt;.android.key (rewrite_key: the rewriter's files, the module, the profile's patches.py, patches.tsv and game.tsv's build rows) is
  *     computed here (RewriteKey, which also accepts a key made with an earlier rewriter file of identical output, dm/tools/rewriter_equiv, and one of the earlier
  *     formula over the whole game.tsv, the APK's or the pack's copy when its build rows are the APK's) from the tools in the APK (assets/pack/tools.zip) and the folder's module. Another key is not an error: a pack made by an earlier commit
  *     usually runs; the card says so and Prepare again brings the code up to date (the shaders are kept).</li>
@@ -178,7 +178,7 @@ final class PackCheck {
         return out;
     }
 
-    /** dm/tools/*.py, dm/tools/rewriter_equiv/* and dm/games/&lt;id&gt;/{patches.py,game.tsv} from assets/pack/tools.zip; null without it (-PnxPackEngine=fake) */
+    /** dm/tools/*.py, dm/tools/rewriter_equiv/* and dm/games/&lt;id&gt;/{patches.py,patches.tsv,game.tsv} from assets/pack/tools.zip; null without it (-PnxPackEngine=fake) */
     private static synchronized Map<String, byte[]> tools(Context c) {
         if (tools != null) return tools;
         Map<String, byte[]> out = new HashMap<>();
@@ -187,7 +187,7 @@ final class PackCheck {
             while ((e = z.getNextEntry()) != null) {
                 String n = e.getName();
                 boolean want = n.startsWith("dm/tools/") && n.indexOf('/', 9) < 0 || n.startsWith(RewriteKey.EQUIV) && n.indexOf('/', RewriteKey.EQUIV.length()) < 0
-                        || n.startsWith("dm/games/") && (n.endsWith("/patches.py") || n.endsWith("/game.tsv"));
+                        || n.startsWith("dm/games/") && (n.endsWith("/patches.py") || n.endsWith("/patches.tsv") || n.endsWith("/game.tsv"));
                 if (want && !e.isDirectory()) out.put(n, Streams.readAll(z));   // PEANUTS: Android 12 (Streams: the same call from API 33)
             }
         } catch (IOException e) {

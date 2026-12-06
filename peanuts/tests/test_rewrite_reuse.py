@@ -91,6 +91,22 @@ class Rewrite(unittest.TestCase):
         (other / 'patches.py').write_text(f'CUTS = {{{SDK!r}: [(0, "00", "00", "x")]}}\n'); rr._LOADED.clear()
         self.assertTrue(self.keeps('sdk', sdk, self.profile([('v1', '1.0.0', MAIN_A, SDK), ('v2', '1.0.1', MAIN_B, SDK)])))
 
+    def test_table_file_rows_for_this_build_rewrite_it(self):
+        # the profile's patch tables as data (patches.tsv) count as its patches.py does: rows of the module's build are in its part, rows of another build are not
+        def prof(why):
+            g = self.profile([('v1', '1.0.0', MAIN_A, SDK), ('v2', '1.0.1', MAIN_B, SDK)])
+            t = self.prof / 'patches.tsv'; t.write_text(f'format\t1\ncut\t{MAIN_A}\t0x0\t00000000\t1f2003d5\t{why}\n'); rr._LOADED.pop(os.path.realpath(t), None)
+            return g
+        main, sdk = self.src('main', module(MAIN_A)), self.src('sdk', module(SDK))
+        self.built('main', main, prof('a'))
+        self.assertTrue(self.keeps('main', main, prof('a')))
+        self.built('main', main, prof('a'))
+        self.assertFalse(self.keeps('main', main, prof('b')))
+        self.built('sdk', sdk, prof('a'))
+        self.assertTrue(self.keeps('sdk', sdk, prof('b')))   # another build's rows: kept
+        os.environ['DM_GAMES_DIR'] = str(self.d / 'games')
+        self.assertEqual(rr.patch_files('0100000000BB0000')[1:], [self.prof / 'patches.tsv'])   # in DM_GAMES_DIR too, as patch_nso.py's PATCH_FILES
+
     def test_match_cuts_of_the_module_rewrite_it(self):
         sdk = self.src('sdk', module(SDK))
         self.built('sdk', sdk, self.profile([('v1', '1.0.0', MAIN_A, SDK)], patches='MATCH_CUTS = {}\n'))
@@ -340,6 +356,7 @@ class BuildSrc(unittest.TestCase):
         Rewrite.setUp(self)
         for gid in ('0100000000BB0000', '0100000000EE0000'):   # the selected profile's (the tests' game) and another game's
             more = self.d / 'more' / gid; more.mkdir(parents=True); (more / 'patches.py').write_text('CUTS = {}\n')
+            (more / 'game.tsv').write_text('modules\tmain\n'); (more / 'patches.tsv').write_text('format\t1\n')   # and its tables as data, listed as well
         os.environ['DM_GAMES_DIR'] = str(self.d / 'more')
         import test_xmod
         src = self.d / 'rewrite' / 'main'; src.parent.mkdir(); src.write_bytes(test_xmod.module({0x100: 0xD65F03C0}))   # a RET
@@ -350,6 +367,8 @@ class BuildSrc(unittest.TestCase):
         self.assertIn(b'  patch_nso.py\n', self.want)
         self.assertIn(b'/0100000000BB0000/patches.py\n', self.want)
         self.assertNotIn(b'/0100000000EE0000/patches.py\n', self.want)   # only the selected profile's
+        self.assertIn(b'/0100000000BB0000/patches.tsv\n', self.want)
+        self.assertNotIn(b'/0100000000EE0000/patches.tsv\n', self.want)
 
     def test_after_a_keep(self):
         sdk = self.src('sdk', module(SDK))

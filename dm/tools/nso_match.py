@@ -260,12 +260,163 @@ def resolve(image, text_end, rules, report=print, outcomes=None, red=True):
     return cuts
 
 
-def registered_cuts(build_id):
-    """The CUTS the patch files register for a build ID (dm/tools/sdk_patches.py, dm/games/*/patches.py), or None"""
-    import glob, os, runpy
+# ---- A game's patch tables as data: dm/games/<id>/patches.tsv (dm/games/README.md "patches.tsv"), read by patch_nso.py load_patches beside the profile's patches.py,
+# which keeps only code (FRAME_STEP). The rows give exactly the tables a patches.py would define (CUTS, OBS, CAPABILITIES, VARIANT_CUTS, MATCH_CUTS, BINDING), with
+# the same types; anything else is refused, never guessed: an unknown row, a wrong cell count, a build ID the profile's game.tsv (in the same folder) does not
+# list for a module other than sdk, a malformed hex or offset, a repeated row
+PATCH_TABLE = 'patches.tsv'
+PATCH_TABLE_FORMAT = '1'
+TABLE_KINDS = ('CUTS', 'OBS', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'BINDING')
+BINDING_KEYS = ('what', 'now', 'goal', 'purpose', 'why', 'blocked', 'kept', 'checked')
+
+
+class TableError(ValueError):
+    pass
+
+
+def profile_builds(game_tsv):
+    """{build ID: module name} of a game.tsv's build rows (build <version> <display> <module>=<build ID>...) and nro_build rows (nro_build <version> <NRO>=<build ID>...)"""
+    out = {}
+    for line in game_tsv.splitlines():
+        if not line.strip() or line.lstrip().startswith('#'): continue
+        c = [x.strip() for x in line.split('\t')]
+        mods = c[3:] if c[0] == 'build' else c[2:] if c[0] == 'nro_build' else []
+        for m in mods:
+            if '=' in m:
+                name, bid = m.split('=', 1); out.setdefault(bid, name)
+    return out
+
+
+def read_patch_table(path, builds=None, modules=None):
+    """The tables of a patches.tsv: {kind: table} for each kind it has rows of, as a patches.py defines them. builds: {build ID: module} the rows may name (default:
+    profile_builds of game.tsv beside the file); modules: the module names MATCH_CUTS may name (default: game.tsv's modules row). Raises TableError"""
+    import os, re
+    here = os.path.dirname(os.path.abspath(path))
+    if builds is None or modules is None:
+        gt = os.path.join(here, 'game.tsv')
+        if not os.path.isfile(gt): raise TableError(f'{path}: no game.tsv beside it (its rows name the builds of that profile)')
+        with open(gt, encoding='utf-8') as f: text = f.read()
+        if builds is None: builds = profile_builds(text)
+        if modules is None:
+            rows = [[x.strip() for x in l.split('\t')] for l in text.splitlines() if l.strip() and not l.lstrip().startswith('#')]
+            modules = next((r[1].split() for r in rows if r[0] == 'modules' and len(r) > 1), [])
+    with open(path, 'rb') as f: raw = f.read()
+    try: text = raw.decode('utf-8')
+    except UnicodeDecodeError as e: raise TableError(f'{path}: not UTF-8 ({e})') from e
+    hexw = re.compile(r'[0-9a-f]+')
+    tables, seen, rule, fn = {}, set(), None, None
+
+    def bad(n, why): raise TableError(f'{path}:{n}: {why}')
+    def off(n, s, what='offset'):
+        if not re.fullmatch(r'0x[0-9a-f]+', s) or f'{int(s, 16):#x}' != s: bad(n, f'{what} {s!r}: 0x and lower-case hex digits, no leading zeros')
+        return int(s, 16)
+    def words(n, s, what):
+        if not hexw.fullmatch(s) or len(s) % 8: bad(n, f'{what} {s!r}: lower-case hex, whole 4-byte words')
+        return s
+    def reason(n, s):
+        if not s.strip(): bad(n, 'no reason')
+        return s
+    def build(n, s):
+        if not re.fullmatch(r'[0-9a-f]{32}', s): bad(n, f'build ID {s!r}: 32 lower-case hex digits (the first 16 bytes of the module\'s)')
+        if s not in builds: bad(n, f'build {s} is no build or nro_build of this profile\'s game.tsv')
+        if builds[s] == 'sdk': bad(n, f'build {s} is an sdk build: its patches go in dm/tools/sdk_patches.py, for every game')
+        return s
+    def once(n, key):
+        if key in seen: bad(n, f'{key[0]} row repeated: {key[1:]}')
+        seen.add(key)
+    def cut(n, c):
+        o, ob, nb = off(n, c[0]), words(n, c[1], 'original'), words(n, c[2], 'replacement')
+        if len(ob) != len(nb): bad(n, 'original and replacement differ in length')
+        return (o, ob, nb, reason(n, c[3]))
+    def close_rule(n):
+        if rule is None: return
+        try: validate(rule[1])
+        except ValueError as e: bad(n, f'MATCH_CUTS {rule[1]["name"]!r}: {e}')
+
+    lines = text.split('\n')
+    if lines and lines[-1] == '': lines.pop()
+    fmt = False
+    for n, line in enumerate(lines, 1):
+        if '\r' in line: bad(n, 'a carriage return (LF line ends only)')
+        if not line.strip() or line.startswith('#'): continue
+        k, *c = line.split('\t')
+        if not fmt:
+            if [k] + c != ['format', PATCH_TABLE_FORMAT]: bad(n, f'the first row must be format<TAB>{PATCH_TABLE_FORMAT}')
+            fmt = True; continue
+        want = {'cut': 5, 'obs': 5, 'capability': 2, 'variant_cut': 6, 'match': (2, 4), 'match_function': 2, 'match_cut': 4}
+        if k == 'binding':
+            if not c: bad(n, 'binding without fields')
+            e = {}
+            for x in c:
+                if '=' not in x: bad(n, f'binding field {x!r}: <key>=<text>')
+                key, v = x.split('=', 1)
+                if key not in BINDING_KEYS: bad(n, f'binding key {key!r}: one of {", ".join(BINDING_KEYS)}')
+                if key in e: bad(n, f'binding key {key} twice')
+                if not v.strip(): bad(n, f'binding {key} is empty')
+                e[key] = v
+            tables.setdefault('BINDING', []).append(e); continue
+        if k not in want: bad(n, f'unknown row {k!r}')
+        if len(c) not in (want[k] if isinstance(want[k], tuple) else (want[k],)): bad(n, f'{k}: {want[k]} cells after the row name, not {len(c)}')
+        if k == 'cut':
+            b = build(n, c[0]); e = cut(n, c[1:]); once(n, ('cut', b, e[0]))
+            tables.setdefault('CUTS', {}).setdefault(b, []).append(e)
+        elif k == 'obs':
+            b = build(n, c[0]); o = off(n, c[1]); once(n, ('obs', b, o))
+            gate = off(n, c[2], 'gate number')
+            if not re.fullmatch(r'[0-9a-f]{8}', c[3]): bad(n, f'original instruction {c[3]!r}: one word, 8 lower-case hex digits')
+            tables.setdefault('OBS', {}).setdefault(b, []).append((o, gate, c[3], reason(n, c[4])))
+        elif k == 'capability':
+            b = build(n, c[0])
+            if not re.fullmatch(r'[A-Z][A-Z0-9_]*', c[1]): bad(n, f'capability {c[1]!r}: upper case, digits, _')
+            once(n, ('capability', b, c[1]))
+            caps = tables.setdefault('CAPABILITIES', {}); caps[b] = caps.get(b, ()) + (c[1],)
+        elif k == 'variant_cut':
+            if not re.fullmatch(r'[0-9A-Za-z_]+', c[0]): bad(n, f'variant {c[0]!r}: letters, digits, _')
+            b = build(n, c[1]); e = cut(n, c[2:]); once(n, ('variant_cut', c[0], b, e[0]))
+            tables.setdefault('VARIANT_CUTS', {}).setdefault(c[0], {}).setdefault(b, []).append(e)
+        elif k == 'match':
+            close_rule(n)
+            if c[0] not in modules: bad(n, f'MATCH_CUTS of module {c[0]!r}, which game.tsv\'s modules row does not list')
+            if c[0] == 'sdk': bad(n, 'SDK fixes belong in dm/tools/sdk_patches.py, for every game')
+            if not c[1].strip(): bad(n, 'a rule without a name')
+            if len(c) == 2: r = {'name': c[1], 'functions': []}; fn = None
+            else:
+                if not re.fullmatch(r'[1-9][0-9]*', c[2]): bad(n, f'function size {c[2]!r}: a decimal byte count')
+                r = {'name': c[1], 'size': int(c[2]), 'fingerprints': c[3].split(','), 'cuts': []}; fn = r
+            rule = (c[0], r); tables.setdefault('MATCH_CUTS', {}).setdefault(c[0], []).append(r)
+        elif k == 'match_function':
+            if rule is None or 'functions' not in rule[1]: bad(n, 'match_function outside a match row of several functions')
+            if not re.fullmatch(r'[1-9][0-9]*', c[0]): bad(n, f'function size {c[0]!r}: a decimal byte count')
+            fn = {'size': int(c[0]), 'fingerprints': c[1].split(','), 'cuts': []}; rule[1]['functions'].append(fn)
+        elif k == 'match_cut':
+            if fn is None: bad(n, 'match_cut outside a function (a match row with a size, or a match_function row)')
+            fn['cuts'].append(cut(n, c))
+    if not fmt: raise TableError(f'{path}: no rows (a file without tables is left out)')
+    close_rule(len(lines))
+    return tables
+
+
+def load_patch_file(path):
+    """The tables of one patch file, patches.tsv (read_patch_table) or a patches.py (run as patch_nso.py runs it, from dm/tools): {table name: value} for each it has"""
+    import importlib.util, os, sys
+    if os.path.basename(path) == PATCH_TABLE: return read_patch_table(path)
     here = os.path.dirname(os.path.abspath(__file__))
-    for path in [os.path.join(here, 'sdk_patches.py')] + sorted(glob.glob(os.path.join(here, '../games/*/patches.py'))):
-        cuts = runpy.run_path(path).get('CUTS', {})
+    if here not in sys.path: sys.path.insert(0, here)   # a patch file imports the rewriter's helpers (nso_asm)
+    _LOADS.append(path)
+    spec = importlib.util.spec_from_file_location(f'patches_file_{len(_LOADS)}', path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return {k: getattr(m, k) for k in PATCH_KINDS if hasattr(m, k)}
+
+
+_LOADS = []
+PATCH_KINDS = ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'BINDING')   # what a patches.py may define (FRAME_STEP only there: code)
+
+
+def registered_cuts(build_id):
+    """The CUTS the patch files register for a build ID (dm/tools/sdk_patches.py, dm/games/*/patches.tsv and patches.py), or None"""
+    import glob, os
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in [os.path.join(here, 'sdk_patches.py')] + sorted(glob.glob(os.path.join(here, '../games/*/patches.tsv')) + glob.glob(os.path.join(here, '../games/*/patches.py'))):
+        cuts = load_patch_file(path).get('CUTS', {})
         if build_id in cuts: return cuts[build_id]
     return None
 

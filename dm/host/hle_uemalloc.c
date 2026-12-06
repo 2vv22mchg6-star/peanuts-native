@@ -27,7 +27,7 @@
 // Unreal Engine 3 (Batman: Arkham Knight, with a backported binned allocator) takes UE3's 32-bit sizes (DWORD Count / Alignment) and has no TryMalloc / TryRealloc: 0-1 destructors, 2 Exec,
 // 3 QuantizeSize, 4 Malloc, 5 Realloc, 6 Free (call sites by vtable offset: 4 / 5 / 6 at 8090 / 8423 / 20308; malloc main+0xb2e3d0 calls +0x20 with alignment 16), 13 the TLS cache flush,
 // 14 IsInternallyThreadSafe (1), 20 GetAllocationSize (stores a 32-bit size), 21 the TLS cache setup, 22 Trim (main+0x329a408). Its object is in the bss and its constructor is inlined into
-// the GMalloc setup, which the cut skips (the game's patches.py). It has no Binned3 name to find, so its profile keeps a row of fixed addresses (game.tsv ue_malloc, passed as DM_UE_MALLOC:
+// the GMalloc setup, which the cut skips (the game's patches.tsv). It has no Binned3 name to find, so its profile keeps a row of fixed addresses (game.tsv ue_malloc, passed as DM_UE_MALLOC:
 // ue_malloc_row.h), which runs only on the main build it was found in (AGENTS.md)
 #include "hle.h"
 #include <sys/mman.h>
@@ -198,7 +198,7 @@ void dm_ue_malloc_install(void) {
         if (!n) { LOG("[RED] main %.8s: the profile's ue_malloc rows are for other main builds: Unreal's own allocator runs", m->build_id); return; }
         const char *why = uem_check(&r, (unsigned)k_lay[r.layout].nslot, m->text_end, m->ro_off, m->data_off, m->size);
         if (why) { LOG("[RED] main %.8s: the profile's ue_malloc row does not fit main (%s): Unreal's own allocator runs", m->build_id, why); return; }
-        if (*(uint32_t *)(b + r.cut) != r.cut_insn) { LOG("[RED] main %.8s: main is rewritten without the allocator cut at main+%#llx (its patches.py): Unreal's own allocator runs", m->build_id, (unsigned long long)r.cut); return; }
+        if (*(uint32_t *)(b + r.cut) != r.cut_insn) { LOG("[RED] main %.8s: main is rewritten without the allocator cut at main+%#llx (its patches.tsv): Unreal's own allocator runs", m->build_id, (unsigned long long)r.cut); return; }
         static char what[64]; snprintf(what, sizeof what, "main %.8s", m->build_id);
         fill(b + r.vtable, r.layout, what);
         *(void **)(b + r.obj) = g_vt;

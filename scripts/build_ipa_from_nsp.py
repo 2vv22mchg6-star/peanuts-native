@@ -663,7 +663,7 @@ def write_profile(pdir, app, f):
 
 
 # ---- Derived profile (a version the game's profile was not brought up on) ----
-DERIVED_SKIP = {'game.tsv', 'shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv', 'c1_full.tsv', 'cb_extent.tsv', 'vk_capture.tsv', 'gl_capture.tsv', 'patches.py'}   # made again from the packed version's own files (patches.py: the rewriter's patches of the registered builds)
+DERIVED_SKIP = {'game.tsv', 'shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv', 'c1_full.tsv', 'cb_extent.tsv', 'vk_capture.tsv', 'gl_capture.tsv', 'patches.py', 'patches.tsv'}   # made again from the packed version's own files (patches.py, patches.tsv: the rewriter's patches of the registered builds)
 
 
 def derived_key(profile_dir):
@@ -688,7 +688,7 @@ def derive_profile(g, pdir, ver, d, mods, app=None, shader_only=False):
     stages wrote into it (mem_used, the heap check, the split's tables), so their own reuse holds. shader_only preserves all registered game.tsv rows and links its existing cuts:
     only the shader tables change with installed DLC or newly decoded compute kernels. A profile with frame step stubs (FRAME_STEP) for other builds only gets fps_target 0 for this version:
     its main has no state page, so a cap of 30 or 60 would present every vsync while the game steps 1/30 s per frame (double speed). Returns the version's display version"""
-    src = sorted(p for p in g.dir.iterdir() if p.is_file() and (p.name not in DERIVED_SKIP or shader_only and p.name == 'patches.py'))
+    src = sorted(p for p in g.dir.iterdir() if p.is_file() and (p.name not in DERIVED_SKIP or shader_only and p.name in ('patches.py', 'patches.tsv')))
     T, disp = '\t', nacp.version(d / 'control.nacp') or '?'
     row = T.join(['build', ver, disp] + [f'{m}={build_id(d / "ExeFS" / m)}' for m in mods if (d / 'ExeFS' / m).exists()])
     out, put = [f'# Derived from game profile {g.dir} by scripts/build_ipa_from_nsp.py for {ver} ({disp}), a version that profile was not brought up on:',
@@ -723,7 +723,7 @@ def derive_profile(g, pdir, ver, d, mods, app=None, shader_only=False):
         if p.name != 'game.tsv': rmtree(p)
     for p in src:
         # Registered cuts stay the same file: patch_nso.py deduplicates real paths, so an external profile must not register copied claims for the same builds.
-        if shader_only and p.name == 'patches.py': (pdir / p.name).symlink_to(p.resolve())
+        if shader_only and p.name in ('patches.py', 'patches.tsv'): (pdir / p.name).symlink_to(p.resolve())
         else: shutil.copyfile(p, pdir / p.name)
     kf.write_text(f'{key}\n')
     return disp
@@ -806,7 +806,7 @@ def package_key(pkg):   # the shader package's content (file names and bytes): w
 
 
 def profile_files(g):   # every file of the game profile (game.tsv and its tables) but the c1 / uniform extent tables, which the iOS shader step makes (chain_tables): no step reads them,
-    out = {name for name, _, _ in CHAIN_TABLES} | {'patches.py'}   # and the rewriter's patches, which only the rewrite step reads (patch_files)
+    out = {name for name, _, _ in CHAIN_TABLES} | {'patches.py', 'patches.tsv'}   # and the rewriter's patches, which only the rewrite step reads (patch_files)
     return sorted(p for p in g.dir.iterdir() if p.is_file() and p.name not in out)
 
 
@@ -906,15 +906,15 @@ def build_mismatch(d, name, g):   # the modules of an extraction whose build ID 
 
 
 def patch_files(repo, exe_dir, mods, game_id=None):
-    """The patch files that name one of the modules' builds (dm/tools/sdk_patches.py, dm/games/*/patches.py), for the reuse key: patch_nso.py loads only sdk_patches.py and the
+    """The patch files that name one of the modules' builds (dm/tools/sdk_patches.py, dm/games/*/patches.tsv and patches.py), for the reuse key: patch_nso.py loads only sdk_patches.py and the
     selected game's file, so a file of another game that names a build only makes the key stricter. The selected game's file also counts for unknown builds: it may supply MATCH_CUTS. Another game's rules do not change this game's rewrite. sdk_patches.py always counts:
-    its MATCH_CUTS are SDK-wide and apply to builds it does not name. The patches.py of profiles in DM_GAMES_DIR (a provisional profile's) count the same way"""
+    its MATCH_CUTS are SDK-wide and apply to builds it does not name. The patch files of profiles in DM_GAMES_DIR (a provisional profile's) count the same way"""
     ids = {build_id(exe_dir / m) for m in mods}
     selected = Path(game_id).name if game_id else None
-    extra = [p for d in os.environ.get('DM_GAMES_DIR', '').split(os.pathsep) if d for p in sorted(Path(d).glob('*/patches.py'))]
+    extra = [p for d in os.environ.get('DM_GAMES_DIR', '').split(os.pathsep) if d for p in sorted(Path(d).glob('*/patches.tsv')) + sorted(Path(d).glob('*/patches.py'))]
     sdk_wide = repo / 'dm/tools/sdk_patches.py'
     files = {}
-    for p in [sdk_wide] + sorted((repo / 'dm/games').glob('*/patches.py')) + extra: files.setdefault(p.resolve(), p)
+    for p in [sdk_wide] + sorted((repo / 'dm/games').glob('*/patches.tsv')) + sorted((repo / 'dm/games').glob('*/patches.py')) + extra: files.setdefault(p.resolve(), p)
     return [p for p in files.values()
             if p == sdk_wide or p.parent.name == selected or any(i in p.read_text(errors='replace') for i in ids)]
 

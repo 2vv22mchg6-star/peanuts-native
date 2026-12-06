@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Writes docs/agents/game-patches.md, the index of game-specific code: per game, the rewriter's patches of its builds (CUTS, OBS, FRAME_STEP sites, MATCH_CUTS and CAPABILITIES of its
-# dm/games/<id>/patches.py, with each patch's reason), the host's rows keyed by its build IDs (32-hex string literals in dm/host and dm/gfx), and each patch's binding (below); then the SDK
+# dm/games/<id>/patches.tsv and patches.py, with each patch's reason), the host's rows keyed by its build IDs (32-hex string literals in dm/host and dm/gfx), and each patch's binding (below); then the SDK
 # cuts of dm/tools/sdk_patches.py by sdk build and the games that ship it, the SDK-wide function-matched rules, translator rules keyed by a shader's code hash, and the profile keys that switch
 # host behaviour away from their default, with the games that set them. The gaps (patches bound tighter than they could be) are listed first: the work list. Frame-step sites are found by running each
 # FRAME_STEP function against a recording context (no game files). Run it after changing a patch file, a build-keyed host table or a profile key; --check only reports whether the page is
@@ -38,7 +38,7 @@ PURPOSES = ('address space', 'memory', 'race', 'frame rate', 'power', 'rendering
 UNREVIEWED = 'unreviewed'   # a goal nobody has judged yet
 
 
-def binding_error(e, own=False):   # what is wrong with a BINDING entry (own: in a game's own patches.py), or None
+def binding_error(e, own=False):   # what is wrong with a BINDING entry (own: in a game's own patches.tsv or patches.py), or None
     if not isinstance(e, dict) or set(e) - {'what', 'now', 'goal', 'purpose', 'why', 'blocked', 'kept', 'checked'} or \
             not all(isinstance(e.get(k), str) and e[k] for k in ('what', 'now', 'goal', 'purpose', 'why')) or not all(isinstance(e[k], str) and e[k] for k in ('blocked', 'kept', 'checked') if k in e):
         return f'not {{what, now, goal, purpose, why[, blocked or kept][, checked]}} strings: {e!r}'
@@ -258,6 +258,16 @@ def load(path, n):
     return m
 
 
+def merged(paths):   # one game's patch files as one: their tables (a build is in one file per table, patch_nso.py checks it) and their BINDING, the data file's first
+    import nso_match
+    out = {}
+    for p in paths:
+        for k, v in nso_match.load_patch_file(str(p)).items():
+            if k == 'BINDING': out[k] = out.get(k, []) + list(v)
+            else: out[k] = {**out.get(k, {}), **v}
+    return types.SimpleNamespace(**out)
+
+
 def games():
     return [game.Game(d) for d in sorted((REPO / 'dm/games').iterdir()) if (d / 'game.tsv').is_file()]
 
@@ -356,8 +366,9 @@ def version(builds, bid, owner=None):   # "1.4.3 main" from the build rows (of t
 def page():
     gs = games(); names = [g.get('name', g.id) for g in gs]; DUP.update(g.id for g in gs if names.count(g.get('name', g.id)) > 1)
     gs.sort(key=lambda g: name(g).casefold()); builds = build_rows(gs); host = host_rows(builds)
-    files = {p.parent.name: p for p in sorted((REPO / 'dm/games').glob('*/patches.py'))}
-    mods = {gid: load(p, n) for n, (gid, p) in enumerate(files.items())}
+    files = {}   # a game's patch files: its tables as data (patches.tsv), its code (patches.py)
+    for p in sorted((REPO / 'dm/games').glob('*/patches.tsv')) + sorted((REPO / 'dm/games').glob('*/patches.py')): files.setdefault(p.parent.name, []).append(p)
+    mods = {gid: merged(fs) for gid, fs in files.items()}
     sdk = load(SDK, 'sdk'); sdk_text = SDK.read_text()
     host_games = {}
     for bid, rows in host.items():
@@ -379,11 +390,11 @@ def page():
     for g in gs:
         m = mods.get(g.id)
         if not m and g.id not in host_games: continue
-        text = files[g.id].read_text() if m else ''
+        texts = [(f, f.read_text(), repr) if f.suffix == '.py' else (f, f.read_text(), str) for f in files[g.id]] if m else []
         cuts, obs, fs, mc, caps = (getattr(m, k, {}) for k in ('CUTS', 'OBS', 'FRAME_STEP', 'MATCH_CUTS', 'CAPABILITIES'))
         bids = list(dict.fromkeys([*cuts, *obs, *fs, *caps, *sorted(host_games.get(g.id, ()))]))
-        n_fs = 0; lines = [f'### {name(g)}', '', f'{note(g)}, `{g.id}`' + (f', {link(files[g.id])}' if m else '') + '.', '']
-        es = list(bound(m, rel(files[g.id]), own=True)) if m else []
+        n_fs = 0; lines = [f'### {name(g)}', '', f'{note(g)}, `{g.id}`' + ''.join(f', {link(f)}' for f in files.get(g.id, []) if m) + '.', '']
+        es = list(bound(m, ' and '.join(rel(f) for f in files[g.id]), own=True)) if m else []
         for b in sorted(host_games.get(g.id, ())):
             for _, _, _, e in host.get(b, []):
                 if not any(same(x) == same(e) for x in es): es.append(e)
@@ -394,7 +405,8 @@ def page():
                 if note(g) not in where: where.append(note(g))
         if es: lines.append('')
         for bid in bids:
-            lines.append(f'- **{version(builds, bid, g)}** {short(bid)}' + (f' ({link(files[g.id], lineno(text, repr(bid)))})' if bid in text else ''))
+            at = next(((f, lineno(text, q(bid))) for f, text, q in texts if q(bid) in text), None)   # the first row or line that names the build
+            lines.append(f'- **{version(builds, bid, g)}** {short(bid)}' + (f' ({link(*at)})' if at else ''))
             for off, ob, nb, why in cuts.get(bid, []): lines.append(f'  - cut `+{off:#x}`: {why}')
             for off, gate, word, why in obs.get(bid, []): lines.append(f'  - gate {gate} at `+{off:#x}`: {why}')
             if bid in fs:
@@ -454,7 +466,7 @@ def page():
     assert len(rule_lines) == n_rules, f'sdk_patches.py MATCH_CUTS: {len(rule_lines)} commented rules of {n_rules}'
 
     L = ['# Game-specific patches', '',
-         'Every piece of code that runs for one game and not the others: the rewriter\'s patches of a game\'s builds (`dm/games/<id>/patches.py`, keyed by NSO build ID: '
+         'Every piece of code that runs for one game and not the others: the rewriter\'s patches of a game\'s builds (`dm/games/<id>/patches.tsv` and `patches.py`, keyed by NSO build ID: '
          '[rewriter](../reference/rewriter.md)), the host\'s rows keyed by a game\'s build ID, the SDK cuts of the Nintendo SDK builds the games ship, translator rules keyed by one '
          'shader\'s code, and the profile keys that switch host behaviour. Each patch\'s reason is the one in its source; why it is needed, and what was measured, is in the game\'s note. '
          'Each patch states its binding: what it depends on now, the loosest it could depend on (its goal), its purpose and why ([Binding](#binding)); the [gaps](#gaps) are the work list. '

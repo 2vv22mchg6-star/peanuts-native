@@ -16,7 +16,7 @@ Update 1.0.3 (v131072) over the base cartridge dump. PlatinumGames' engine, SDK 
 | `fps_target 60` | `game.tsv`, `hle_fpslock.c` | initializes the verified build's engine interval at 60 fps; the launcher can select 30 fps independently of resolution policy |
 | `gpu_timestamps segment` | `game.tsv` | the renderer subtracts two raw timestamp reports; one timestamp for the whole submission makes its measured GPU cost zero |
 | `place_join_mb 512` | `game.tsv`, `vka_mem.c` `join_cap` (Android) | buffers in the game's 1.3 GiB pool (`0x405e200000+0x53840000`) lie across two of its placed parts that join to 288 to 368 MiB, past the 256 MiB default: they were not joined and their draws were skipped (missing textures, a black box; GitHub issues #394, #651). With 512 a player's 6 GB phone joined every range (24 joins, the largest 192 MiB in 123 ms). A `DM_VK_PLACE_JOIN_MB` line in Extra environment still overrides it <!-- PEANUTS --> |
-| Four dynamic-resolution threshold cuts | [`patches.py`](patches.py) | the verified 1.0.3 main build uses 22.5 / 16.005 / 15 ms thresholds for a 60 fps budget |
+| Four dynamic-resolution threshold cuts | [`patches.tsv`](patches.tsv) | the verified 1.0.3 main build uses 22.5 / 16.005 / 15 ms thresholds for a 60 fps budget |
 
 ## Files and shaders
 

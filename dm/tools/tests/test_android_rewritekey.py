@@ -27,7 +27,7 @@ GAME = '0100000000000000'
 def key_with(tree, files, src, gdir, game_tsv=None, v1=False):   # the key over the given rewriter bytes, as a pack made with them carries; v1: the earlier formula (whole game.tsv)
     h = hashlib.sha256()
     for name, b in files: h.update(name.encode() + b'\0' + b)
-    for p in [src, gdir / 'patches.py']: h.update(p.name.encode() + b'\0' + p.read_bytes())
+    for p in [src] + [q for q in (gdir / 'patches.py', gdir / 'patches.tsv') if q.is_file()]: h.update(p.name.encode() + b'\0' + p.read_bytes())
     gt = (gdir / 'game.tsv').read_bytes() if game_tsv is None else game_tsv
     h.update(b'game.tsv\0' + gt if v1 else b'game.tsv build rows\0' + pack_android.build_rows(gt))
     return h.hexdigest() + ' target=android'
@@ -92,6 +92,28 @@ class Equiv(Tree):
         self.assertEqual(jk[0], self.py_keys()[0])
         self.assertIn(key_with(self.tree, self.swap('patch_nso.py', b'old patch_nso'), self.mod, self.gdir), jk)
         self.assertNotIn(key_with(self.tree, self.swap('patch_nso.py', b'unrelated bytes'), self.mod, self.gdir), jk)
+
+
+class DataFile(Tree):
+    """The profile's patch tables as data (patches.tsv) are in the key after its code (patches.py), each when there is one, in Python and in the launcher alike"""
+    def keys(self): return pack_android.rewrite_keys(self.mod, types.SimpleNamespace(dir=self.gdir))
+
+    def test_patches_tsv_in_the_key(self):
+        code_only = self.keys()
+        (self.gdir / 'patches.tsv').write_text('format\t1\n')
+        both = self.keys()
+        self.assertEqual(both[0], key_with(self.tree, self.cur, self.mod, self.gdir))
+        self.assertFalse(set(both) & set(code_only))   # a pack made before the rows moved is not current (it rewrites once)
+        (self.gdir / 'patches.tsv').write_text('format\t1\n# a comment\n')
+        self.assertFalse(set(self.keys()) & set(both))   # any byte of the file counts
+        (self.gdir / 'patches.py').unlink()
+        data_only = self.keys()
+        self.assertEqual(data_only[0], key_with(self.tree, self.cur, self.mod, self.gdir))
+        self.assertIn(key_with(self.tree, self.swap('patch_nso.py', b'old patch_nso'), self.mod, self.gdir), data_only)
+        if shutil.which('javac') and shutil.which('java'):
+            self.assertEqual(java_keys(self.t, self.tree, self.mod), data_only)
+            (self.gdir / 'patches.py').write_text('# patches\n')
+            self.assertEqual(java_keys(self.t, self.tree, self.mod), self.keys())
 
 
 PROFILE = 'name\tTest\nbuild\tv1\t1.0.0\tmain=aa\tsdk=bb\nmodules\tmain sdk\ngpu_timestamps\tsegment\n'

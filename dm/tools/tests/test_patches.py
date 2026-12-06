@@ -1,6 +1,7 @@
-"""The rewriter's per-build patch files (dm/tools/sdk_patches.py, dm/games/<id>/patches.py, loaded by dm/tools/patch_nso.py): no build ID is claimed twice, every entry has
-the form patch_nso.py expects, a game's file names only builds of its own profile's non-sdk modules, sdk_patches.py only sdk modules some profile ships; and the NSP script's
-rewrite step keys its reuse on the patch files of the game's builds only. No game files needed (temporary files only in a temporary folder)."""
+"""The rewriter's per-build patch files (dm/tools/sdk_patches.py, dm/games/<id>/patches.tsv and patches.py, loaded by dm/tools/patch_nso.py): no build ID is claimed twice, every
+entry has the form patch_nso.py expects, a game's file names only builds of its own profile's non-sdk modules, sdk_patches.py only sdk modules some profile ships, a game's
+patches.py holds only code (its tables are patches.tsv rows); patches.tsv's reader takes its rows exactly and refuses malformed ones; and the NSP script's rewrite step keys its
+reuse on the patch files of the game's builds only. No game files needed (temporary files only in a temporary folder)."""
 import ast
 import glob
 import importlib.util
@@ -17,11 +18,14 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/tools')); sys.path.insert(0, str(REPO / 'dm/games'))
 import game   # noqa: E402
 import docs_patches   # noqa: E402
+import nso_match   # noqa: E402
 
-FILES = [REPO / 'dm/tools/sdk_patches.py'] + sorted((REPO / 'dm/games').glob('*/patches.py'))
+FILES = [REPO / 'dm/tools/sdk_patches.py'] + sorted((REPO / 'dm/games').glob('*/patches.py')) + sorted((REPO / 'dm/games').glob('*/patches.tsv'))
+GAME_FILES = ('patches.py', 'patches.tsv')
 
 
 def load(path, n):
+    if path.name == 'patches.tsv': return type(f'patches_{n}', (), nso_match.read_patch_table(str(path)))   # its tables as attributes, as patch_nso.py takes them
     spec = importlib.util.spec_from_file_location(f'patches_{n}', path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     return m
 
@@ -68,9 +72,24 @@ class Registry(unittest.TestCase):
                 for name in names: self.assertRegex(name, r'^[A-Z][A-Z0-9_]*$')
             self.assertFalse({k for k in vars(m) if k.isupper() and not k.startswith('_') and k not in ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES', 'MATCH_CUTS', 'BINDING', 'VARIANT_CUTS')} - set(dir(__import__('nso_asm'))),
                              f'{p}: a table patch_nso.py does not read')
-            # every patch file states each patch's binding (docs_patches.py "Binding"), and no goal is tighter than the binding now
-            self.assertTrue(getattr(m, 'BINDING', None), f'{p}: no BINDING (docs/agents/game-patches.md, "Binding")')
-            for e in m.BINDING: self.assertIsNone(docs_patches.binding_error(e, own=p.name == 'patches.py'), f'{p}')
+            # each patch's binding (docs_patches.py "Binding"), and no goal is tighter than the binding now
+            for e in getattr(m, 'BINDING', []): self.assertIsNone(docs_patches.binding_error(e, own=p.name in GAME_FILES), f'{p}')
+        # every patch file states its patches' binding: sdk_patches.py, and each profile in its patches.tsv or patches.py
+        for where in {p.parent if p.name in GAME_FILES else p for p in MODS}:
+            self.assertTrue(any(getattr(m, 'BINDING', None) for p, m in MODS.items() if p == where or p.parent == where and p.name in GAME_FILES),
+                            f'{where}: no BINDING (docs/agents/game-patches.md, "Binding")')
+
+    def test_game_code_files_hold_only_code(self):
+        # a game's tables are patches.tsv rows (data a build kit could carry); its patches.py keeps code only: FRAME_STEP functions, and a table it computes (VARIANT_CUTS read
+        # from a rows file). A literal table there belongs in patches.tsv (dm/games/README.md)
+        for p in MODS:
+            if p.name != 'patches.py' or p.parent.parent != REPO / 'dm/games': continue
+            for n in ast.parse(p.read_text(encoding='utf-8')).body:
+                names = [t.id for t in (n.targets if isinstance(n, ast.Assign) else []) if isinstance(t, ast.Name)]
+                for k in names:
+                    self.assertNotIn(k, ('CUTS', 'OBS', 'CAPABILITIES', 'MATCH_CUTS'), f'{p}: {k} is data: its rows go in patches.tsv')
+                    if k == 'VARIANT_CUTS':
+                        with self.assertRaises(ValueError, msg=f'{p}: a literal VARIANT_CUTS is data: its rows go in patches.tsv'): ast.literal_eval(n.value)
 
     def test_unreviewed_goals_stay_in_a_games_own_build_bound_patches(self):
         e = {'what': 'a cut', 'now': 'build', 'goal': 'unreviewed', 'purpose': 'memory', 'why': 'found at bring-up'}
@@ -89,7 +108,7 @@ class Registry(unittest.TestCase):
                 if p.name == 'sdk_patches.py':   # SDK-wide: Nintendo's sdk module of any game
                     self.assertEqual(module, 'sdk')
                 else:
-                    self.assertEqual(p.name, 'patches.py')
+                    self.assertIn(p.name, GAME_FILES)
                     self.assertIn(module, game.load(p.parent.name).words('modules'))
                     self.assertNotEqual(module, 'sdk', 'SDK fixes belong in sdk_patches.py, for every game')
                 self.assertTrue(rules)
@@ -109,7 +128,7 @@ class Registry(unittest.TestCase):
 
     def test_game_files_name_their_own_builds(self):
         for p, m in MODS.items():
-            if p.name != 'patches.py' or not (p.parent / 'game.tsv').is_file(): continue
+            if p.name not in GAME_FILES or not (p.parent / 'game.tsv').is_file(): continue
             own = builds_of(p.parent.name)
             for kind in ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES'):
                 for bid in getattr(m, kind, {}):
@@ -201,6 +220,143 @@ class ExternalRegistry(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'in both'):
             self.registry()
 
+    def table_file(self, root, rows, gid=None, builds=('5e' * 16,)):   # a profile folder with a game.tsv (its build rows) and a patches.tsv
+        d = root / (gid or self.gid); d.mkdir(parents=True, exist_ok=True)
+        (d / 'game.tsv').write_text('modules\tmain sdk\n' + ''.join(f'build\tv{i}\t1.0.{i}\tmain={b}\tsdk={"7a" * 16}\n' for i, b in enumerate(builds)))
+        (d / 'patches.tsv').write_text('format\t1\n' + ''.join(r + '\n' for r in rows))
+        return d / 'patches.tsv'
+
+    def test_table_file_beside_the_code(self):
+        # the data rows and the code of one profile are merged into the same tables (a build may be in both files, for different tables)
+        bid = '5e' * 16
+        t = self.table_file(self.external, [f'cut\t{bid}\t0x10\t1f2003d5\t00000000\twhy', f'obs\t{bid}\t0x20\t0x123\td503201f\tgate', f'capability\t{bid}\tDYNAMIC_RESOLUTION'])
+        p = self.patch_file(self.external, f"FRAME_STEP = {{'{bid}': lambda ctx: None}}\n")
+        tables, where = self.registry()
+        self.assertEqual(tables['CUTS'][bid], [(0x10, '1f2003d5', '00000000', 'why')])
+        self.assertEqual(tables['OBS'][bid], [(0x20, 0x123, 'd503201f', 'gate')])
+        self.assertEqual(tables['CAPABILITIES'][bid], ('DYNAMIC_RESOLUTION',))
+        self.assertTrue(callable(tables['FRAME_STEP'][bid]))
+        self.assertEqual(Path(where['CUTS', bid]), t); self.assertEqual(Path(where['FRAME_STEP', bid]), p)
+
+    def test_table_file_and_code_cannot_claim_the_same_build(self):
+        bid = '5e' * 16
+        self.table_file(self.external, [f'cut\t{bid}\t0x10\t1f2003d5\t00000000\twhy'])
+        self.patch_file(self.external, f"CUTS = {{'{bid}': []}}\n")
+        with self.assertRaisesRegex(AssertionError, 'in both'):
+            self.registry()
+
+    def test_match_rules_in_one_file_of_a_profile(self):
+        rule = ['match\tmain\tr\t8\t' + 'ab' * 32, 'match_cut\t0x0\t1f2003d5\t00000000\twhy']
+        self.table_file(self.external, rule)
+        self.patch_file(self.external, "MATCH_CUTS = {'main': ['code']}\n")
+        with self.assertRaisesRegex(AssertionError, 'MATCH_CUTS of profile .* in both'):
+            self.registry()
+
+    def test_malformed_table_file_stops_the_rewrite(self):
+        self.table_file(self.external, ['cut\t' + '6f' * 16 + '\t0x10\t1f2003d5\t00000000\twhy'])   # a build this profile does not have
+        with self.assertRaisesRegex(nso_match.TableError, 'no build or nro_build of this profile'):
+            self.registry()
+
+
+class DataFile(unittest.TestCase):
+    """patches.tsv (nso_match.py read_patch_table): every table a patches.py defines, with the same types; anything malformed is refused, never guessed"""
+    BID, NRO, SDK = '5e' * 16, '6f' * 16, '7a' * 16
+    FP = 'ab' * 32
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.d)
+        (self.d / 'game.tsv').write_text(f'# a profile\nmodules\tmain sdk\nbuild\tv0\t1.0.0\tmain={self.BID}\tsdk={self.SDK}\nnro_build\tv0\tnro0={self.NRO}\n')
+
+    def read(self, rows, head='format\t1'):
+        (self.d / 'patches.tsv').write_text('\n'.join([head] + rows) + '\n', encoding='utf-8')
+        return nso_match.read_patch_table(str(self.d / 'patches.tsv'))
+
+    GOOD = [
+        '# a comment', '',
+        f'cut\t{BID}\t0x1b4d0\te0031faa\t1f2003d5\tmov x0, xzr → nop: a reason = with an equals sign',
+        f'cut\t{BID}\t0x8\t0800a4d20800a4d2\t1f2003d51f2003d5\ttwo words',
+        f'cut\t{NRO}\t0x0\t00000000\t1f2003d5\tan NRO\'s build',
+        f'obs\t{BID}\t0x1b4d0\t0x423\td503201f\ta gate',
+        f'capability\t{BID}\tDYNAMIC_RESOLUTION', f'capability\t{BID}\tSECOND',
+        f'variant_cut\t43\t{BID}\t0x40\t00000000\t11111111\t4:3',
+        f'match\tmain\tone function\t16\t{FP},{"cd" * 32}', 'match_cut\t0x4\te0031faa\t1f2003d5\tas 1.0.0 main+0x4',
+        f'match\tmain\ttwo functions', f'match_function\t8\t{FP}', 'match_cut\t0x0\te0031faa\t1f2003d5\ta', f'match_function\t12\t{"cd" * 32}', 'match_cut\t0x8\te0031faa\t1f2003d5\tb',
+        'binding\twhat=a cut\tnow=build\tgoal=game\tpurpose=frame rate\twhy=its reason, with = and → kept',
+    ]
+
+    def test_rows_give_the_tables_a_patches_py_defines(self):
+        py = self.d / 'patches.py'
+        py.write_text(f"""CUTS = {{'{self.BID}': [(0x1b4d0, 'e0031faa', '1f2003d5', 'mov x0, xzr → nop: a reason = with an equals sign'), (8, '0800a4d20800a4d2', '1f2003d51f2003d5', 'two words')],
+        '{self.NRO}': [(0, '00000000', '1f2003d5', "an NRO's build")]}}
+OBS = {{'{self.BID}': [(0x1b4d0, 0x423, 'd503201f', 'a gate')]}}
+CAPABILITIES = {{'{self.BID}': ('DYNAMIC_RESOLUTION', 'SECOND')}}
+VARIANT_CUTS = {{'43': {{'{self.BID}': [(0x40, '00000000', '11111111', '4:3')]}}}}
+MATCH_CUTS = {{'main': [{{'name': 'one function', 'size': 16, 'fingerprints': ['{self.FP}', '{"cd" * 32}'], 'cuts': [(4, 'e0031faa', '1f2003d5', 'as 1.0.0 main+0x4')]}},
+                       {{'name': 'two functions', 'functions': [{{'size': 8, 'fingerprints': ['{self.FP}'], 'cuts': [(0, 'e0031faa', '1f2003d5', 'a')]}},
+                                                              {{'size': 12, 'fingerprints': ['{"cd" * 32}'], 'cuts': [(8, 'e0031faa', '1f2003d5', 'b')]}}]}}]}}
+BINDING = [{{'what': 'a cut', 'now': 'build', 'goal': 'game', 'purpose': 'frame rate', 'why': 'its reason, with = and → kept'}}]
+""", encoding='utf-8')
+        want = nso_match.load_patch_file(str(py))
+        got = self.read(self.GOOD)
+        self.assertEqual(list(got), ['CUTS', 'OBS', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'BINDING'])
+        def typed(v):   # equal with the same types (a list is not a tuple)
+            if isinstance(v, dict): return ('dict', [(k, typed(x)) for k, x in v.items()])
+            if isinstance(v, (list, tuple)): return (type(v).__name__, [typed(x) for x in v])
+            return (type(v).__name__, v)
+        for k in got: self.assertEqual(typed(got[k]), typed(want[k]), k)
+        for rule in got['MATCH_CUTS']['main']: nso_match.validate(rule)
+
+    def test_a_file_has_only_the_tables_it_has_rows_of(self):
+        self.assertEqual(self.read([f'cut\t{self.BID}\t0x0\t00000000\t1f2003d5\tr']), {'CUTS': {self.BID: [(0, '00000000', '1f2003d5', 'r')]}})
+
+    def test_malformed_rows_are_refused(self):
+        b = self.BID
+        bad = {
+            f'cut\t{b}\t0x10\t1f2003d5\t00000000': 'cells',   # no reason cell
+            f'cut\t{b}\t0x10\t1f2003d5\t00000000\t ': 'no reason',
+            f'cut\t{b}\t16\t1f2003d5\t00000000\tr': 'offset',
+            f'cut\t{b}\t0x010\t1f2003d5\t00000000\tr': 'leading zeros',
+            f'cut\t{b}\t0X10\t1f2003d5\t00000000\tr': 'offset',
+            f'cut\t{b}\t0x10\t1F2003D5\t00000000\tr': 'lower-case hex',
+            f'cut\t{b}\t0x10\t1f2003\t000000\tr': 'whole 4-byte words',
+            f'cut\t{b}\t0x10\t1f2003d5\t0000000000000000\tr': 'differ in length',
+            f'cut\t{b.upper()}\t0x10\t1f2003d5\t00000000\tr': '32 lower-case hex',
+            f'cut\t{"00" * 16}\t0x10\t1f2003d5\t00000000\tr': 'no build or nro_build',
+            f'cut\t{self.SDK}\t0x10\t1f2003d5\t00000000\tr': 'sdk build',
+            f'obs\t{b}\t0x10\t291\td503201f\tr': 'gate number',
+            f'obs\t{b}\t0x10\t0x123\td503201\tr': 'one word',
+            f'capability\t{b}\tdynamic': 'upper case',
+            f'variant_cut\t4:3\t{b}\t0x10\t1f2003d5\t00000000\tr': 'variant',
+            f'match\tsdk\tr\t8\t{self.FP}': 'sdk_patches.py',
+            f'match\tsubsdk9\tr\t8\t{self.FP}': 'modules row',
+            f'match\tmain\tr\t0x8\t{self.FP}': 'decimal byte count',
+            'match_cut\t0x0\t1f2003d5\t00000000\tr': 'outside a function',
+            f'match_function\t8\t{self.FP}': 'outside a match row of several',
+            'binding\twhat=a\twho=b': 'binding key',
+            'binding\twhat=a\twhat=b': 'twice',
+            'binding\twhat': '<key>=<text>',
+            'binding\twhat=': 'empty',
+            'cuts\tx': 'unknown row',
+            f'cut\t{b}\t0x10\t1f2003d5\t00000000\tr\r': 'carriage return',
+        }
+        for row, why in bad.items():
+            with self.assertRaisesRegex(nso_match.TableError, why, msg=row): self.read([row])
+        with self.assertRaisesRegex(nso_match.TableError, 'repeated'): self.read([f'cut\t{b}\t0x10\t1f2003d5\t00000000\tr', f'cut\t{b}\t0x10\t1f2003d5\t00000000\ts'])
+        with self.assertRaisesRegex(nso_match.TableError, 'repeated'): self.read([f'obs\t{b}\t0x10\t0x1\td503201f\tr', f'obs\t{b}\t0x10\t0x2\td503201f\ts'])
+        with self.assertRaisesRegex(nso_match.TableError, 'repeated'): self.read([f'capability\t{b}\tA', f'capability\t{b}\tA'])
+        with self.assertRaisesRegex(nso_match.TableError, 'first row must be format'): self.read([], head='format\t2')
+        with self.assertRaisesRegex(nso_match.TableError, 'first row must be format'): self.read([f'cut\t{b}\t0x10\t1f2003d5\t00000000\tr'], head='# no format row')
+        with self.assertRaisesRegex(nso_match.TableError, 'at least two'): self.read(['match\tmain\tr', f'match_function\t8\t{self.FP}', 'match_cut\t0x0\t1f2003d5\t00000000\tr'])
+        with self.assertRaisesRegex(nso_match.TableError, 'no cuts'): self.read([f'match\tmain\tr\t8\t{self.FP}'])
+        with self.assertRaisesRegex(nso_match.TableError, 'fingerprint'): self.read([f'match\tmain\tr\t8\tabc', 'match_cut\t0x0\t1f2003d5\t00000000\tr'])
+        (self.d / 'game.tsv').unlink()
+        with self.assertRaisesRegex(nso_match.TableError, 'no game.tsv'): self.read([])
+
+    def test_repository_files_read(self):
+        for p in sorted((REPO / 'dm/games').glob('*/patches.tsv')):
+            self.assertTrue(nso_match.read_patch_table(str(p)), p)
+            self.assertTrue(p.read_bytes().endswith(b'\n') and b'\r' not in p.read_bytes(), p)
+
 
 class RewriteKey(unittest.TestCase):
     def test_patch_files_of_the_games_builds(self):
@@ -211,13 +367,14 @@ class RewriteKey(unittest.TestCase):
         for bid, m in builds_of(gid).items():
             if m in ('main', 'sdk'): (tmp / m).write_bytes(b'NSO0' + bytes(0x3c) + bytes.fromhex(bid))
         got = nsp.patch_files(REPO, tmp, ['main', 'sdk'])
-        self.assertEqual(got, [REPO / 'dm/tools/sdk_patches.py', REPO / 'dm/games' / gid / 'patches.py'])
+        own = [REPO / 'dm/games' / gid / 'patches.tsv', REPO / 'dm/games' / gid / 'patches.py']   # its main's cuts (data) and frame step (code)
+        self.assertEqual(got, [REPO / 'dm/tools/sdk_patches.py'] + own)
         (tmp / 'main').write_bytes(b'NSO0' + bytes(0x3c) + bytes(16)); (tmp / 'sdk').write_bytes(b'NSO0' + bytes(0x3c) + bytes(16))
         sdk_wide = REPO / 'dm/tools/sdk_patches.py'   # its SDK-wide MATCH_CUTS apply to any build, so it always counts
         self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk']), [sdk_wide])   # an unregistered build: no game's patch file counts
-        self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk'], gid), [sdk_wide, REPO / 'dm/games' / gid / 'patches.py'])
+        self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk'], gid), [sdk_wide] + own)
         g = game.load(gid)
-        self.assertNotIn(REPO / 'dm/games' / gid / 'patches.py', nsp.profile_files(g))   # only the rewrite step reads it
+        for p in own: self.assertNotIn(p, nsp.profile_files(g))   # only the rewrite step reads them
 
     def test_patch_files_of_a_provisional_profile(self):
         spec = importlib.util.spec_from_file_location('build_ipa_from_nsp', REPO / 'scripts/build_ipa_from_nsp.py')

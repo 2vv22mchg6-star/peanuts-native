@@ -1,0 +1,11 @@
+format	1
+# Paper Mario: The Thousand-Year Door (0100ECD018EBE000): the rewriter's cuts of this game's own builds, as rows (dm/games/README.md, patches.tsv); its frame step is code, in patches.py
+# beside this file. dm/tools/patch_nso.py loads both ("Registered patches"). Patches of Nintendo SDK module builds are in dm/tools/sdk_patches.py
+# 60 fps (30 on the Switch). Every frame main+0x2e7750 measures the time since the last one (oe::GetProgramTotalActiveTime), rounds it to 60 Hz vsyncs and clamps it to [2, cap]
+# (a step above cap + 10 counts as 2); the base clock (time object +0x20, main+0x2e753c) then advances by that step, the field and battle clocks by it times their scale, and game
+# seconds by step / 60. Timers, fades, animation and the scripts' frame counts follow the clocks. With the floor at 2 a frame shown every vsync still stepped two vsyncs, and
+# the game ran at double speed; with 1 the step is what really passed: 1 at 60 fps, 2 when a frame takes two vsyncs (and at the game's own 30 fps, as before)
+cut	0effe4af1dec3a7966b934d4a7c3d2bf	0x2e77a4	49008052	29008052	frame step floor in 60 Hz vsyncs: mov w9,#2 → mov w9,#1 (the game steps by the vsyncs that passed, down to one)
+# How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md): what, its binding now, the loosest it could have (goal),
+# purpose, why; blocked or kept: why the gap stays open (cannot close yet, or left open on purpose); checked: what was checked on game files (else a judgement)
+binding	what=frame step floor 2 → 1 vsync, and its frame step	now=build	goal=game	purpose=frame rate	why=the game's own clock floor and step	blocked=frame-step stubs have no function-matched form yet
