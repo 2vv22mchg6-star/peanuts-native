@@ -245,6 +245,8 @@ public final class GamePage {
             ed.setSingleLine(true);
             PUi.add(col, ed, 6, PUi.wrap());
         }
+        View unsigned = unsignedChip(a, f);
+        if (unsigned != null) PUi.add(col, unsigned, 6, PUi.wrap());
         CharSequence played = dev.peanuts.launch.PlayTime.line(a, f.titleId);
         if (played != null) PUi.add(col, PUi.small(a, played), 6);
         head.addView(col, PUi.weight());
@@ -352,6 +354,8 @@ public final class GamePage {
             ed.setSingleLine(true);
             PUi.add(side, ed, 6, PUi.wrap());
         }
+        View unsigned = unsignedChip(a, f);
+        if (unsigned != null) PUi.add(side, unsigned, 6, PUi.wrap());
         CharSequence played = dev.peanuts.launch.PlayTime.line(a, f.titleId);
         if (played != null) {
             TextView pt = PUi.small(a, played);
@@ -429,6 +433,16 @@ public final class GamePage {
             if (content.getPaddingBottom() < h) content.setPadding(content.getPaddingLeft(), content.getPaddingTop(), content.getPaddingRight(), h + PUi.dp(a, 12));
         });
         frame.requestApplyInsets();
+    }
+
+    /** The game's Unsigned kit mark (dev.peanuts.build.Kits.mark), or that its pack needs a signed kit now that unsigned kits are off; null for every other game */
+    private static TextView unsignedChip(Context c, Facts f) {
+        String m = dev.peanuts.build.Kits.mark(c, f.titleId, f.packDir == null ? null : new java.io.File(f.packDir));
+        if (m == null) return null;
+        TextView t = PUi.chip(c, m);
+        t.setSingleLine(true);
+        t.setContentDescription(m.equals(dev.peanuts.build.Kits.MARK) ? "Unsigned build kit, not checked by the project" : "Built with an unsigned build kit: needs a signed kit");
+        return t;
     }
 
     private static TextView chip(Context c) {

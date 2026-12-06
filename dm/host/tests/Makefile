@@ -37,8 +37,8 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_audio_stats
 	$(B)/t_fpslock
 	$(B)/t_fps_pace   # PEANUTS: t_fps_pace (#887)
-	TMPDIR="$(abspath $(B))" $(B)/t_mk8_cups   # PEANUTS: Mario Kart 8 Deluxe 4.0.1's extra cups
-	$(B)/t_mk8_hud   # PEANUTS: Mario Kart 8 Deluxe 4.0.1's race HUD speedometer
+	DM_MOD_LIBS="$(abspath $(B))/libpn_mod_ctgp.so" TMPDIR="$(abspath $(B))" $(B)/t_mod $(QUIET)   # mod libraries (hle_mod.c)
+	$(MAKE) -C ../../mods/ctgp/tests B="$(abspath $(B))/mod_ctgp" SAN="$(SAN)" run   # the CTGP mod library's own tests (they moved with it)
 	$(B)/t_uecvar # PEANUTS: t_oot_wide, t_dkb_wide, t_mkw_wide, t_mtf_size and t_pkp_aspect (Switch 2 games' gates) removed: Switch 1 only
 	$(B)/t_ue_heap_alignment # PEANUTS: #236
 	$(B)/t_audren_work
@@ -95,7 +95,10 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_psogate
 # PEANUTS: the preparing step guard (vka_psoguard.h)
 	$(B)/t_android_psoguard
+# PEANUTS: the pixel-input cover pairs (vka_ppcover.h)
+	$(B)/t_android_ppcover
 	$(B)/t_android_auto
+	$(B)/t_android_gate
 	$(B)/t_android_imgdecl   # PEANUTS: the declared-format scan (vka_imgdecl.h)
 	$(B)/t_nvn_dpool
 # PEANUTS: #807, empty-pool command memory grants
@@ -262,14 +265,12 @@ $(B)/t_fps_pace: t_fps_pace.c ../fps_pace.h | $(B)   # PEANUTS: t_fps_pace (#887
 run: $(B)/t_uecvar
 $(B)/t_uecvar: t_uecvar.c ../hle_uecvar.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wno-unused-function $(GINC) -o $@ t_uecvar.c
-# PEANUTS: Mario Kart 8 Deluxe 4.0.1's extra cups (hle_mk8_cups.c)
-run: $(B)/t_mk8_cups
-$(B)/t_mk8_cups: t_mk8_cups.c ../hle_mk8_cups.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Wextra -Wno-unused-function $(GINC) -o $@ t_mk8_cups.c
-# PEANUTS: Mario Kart 8 Deluxe 4.0.1's race HUD speedometer (hle_mk8_hud.c)
-run: $(B)/t_mk8_hud
-$(B)/t_mk8_hud: t_mk8_hud.c ../hle_mk8_hud.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Wextra -Wno-unused-function $(GINC) -o $@ t_mk8_hud.c
+# Mod libraries (hle_mod.c, dm_mod.h): the host against the CTGP mod library (dm/mods/ctgp) built for this machine. No Apple or Android header: it builds on Linux too
+run: $(B)/t_mod $(B)/libpn_mod_ctgp.so
+$(B)/t_mod: t_mod.c ../hle_mod.c ../dm_mod.h ../dm_input.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Wno-unused-function -D_GNU_SOURCE -I.. -o $@ t_mod.c ../hle_mod.c
+$(B)/libpn_mod_ctgp.so: $(wildcard ../../mods/ctgp/*.c ../../mods/ctgp/*.h) ../dm_mod.h ../dm_input.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Wno-unused-function -D_GNU_SOURCE -shared -fPIC -fvisibility=hidden -I.. -o $@ $(wildcard ../../mods/ctgp/*.c)
 # PEANUTS: the Unreal 4.27 page alignment (#236)
 run: $(B)/t_ue_heap_alignment
 $(B)/t_ue_heap_alignment: t_ue_heap_alignment.c ../hle_uemalloc.c ../hle.h ../dm.h $(GAME_H) | $(B)
@@ -481,7 +482,7 @@ coverage:
 	@$(call cov_export,$(B)/cov)
 # PEANUTS(upstream-candidate): t_android_texcontent joins the list below
 # The Android host's pure parts (dm/host/android): resampler, channel map, SPS size, MediaCodec picture layouts; gamepad / touch / sensor mapping
-run: $(B)/t_android_av $(B)/t_android_input $(B)/t_android_shlib $(B)/t_android_spvpatch $(B)/t_android_imgmem $(B)/t_android_zshare $(B)/t_android_texlimit $(B)/t_android_lowram $(B)/t_android_livemap $(B)/t_android_smap $(B)/t_android_mapbudget $(B)/t_android_psogate $(B)/t_android_psoguard $(B)/t_android_wbfollow $(B)/t_android_pckeep $(B)/t_android_pwlist $(B)/t_android_fmtlist $(B)/t_android_place $(B)/t_android_ovl $(B)/t_android_pace $(B)/t_android_skipwarn $(B)/t_android_gmem $(B)/t_android_fpenv $(B)/t_android_soft $(B)/t_android_qsched $(B)/t_android_poolslot $(B)/t_android_prepass $(B)/t_android_tlsig $(B)/t_android_texown $(B)/t_android_texcontent $(B)/t_android_gbar $(B)/t_android_memu $(B)/t_android_auto $(B)/t_android_glattr $(B)/t_android_imgdecl   # PEANUTS: t_android_glattr, t_android_imgdecl
+run: $(B)/t_android_av $(B)/t_android_input $(B)/t_android_shlib $(B)/t_android_spvpatch $(B)/t_android_imgmem $(B)/t_android_zshare $(B)/t_android_texlimit $(B)/t_android_lowram $(B)/t_android_livemap $(B)/t_android_smap $(B)/t_android_mapbudget $(B)/t_android_psogate $(B)/t_android_psoguard $(B)/t_android_ppcover $(B)/t_android_wbfollow $(B)/t_android_pckeep $(B)/t_android_pwlist $(B)/t_android_fmtlist $(B)/t_android_place $(B)/t_android_ovl $(B)/t_android_pace $(B)/t_android_skipwarn $(B)/t_android_gmem $(B)/t_android_fpenv $(B)/t_android_soft $(B)/t_android_qsched $(B)/t_android_poolslot $(B)/t_android_prepass $(B)/t_android_tlsig $(B)/t_android_texown $(B)/t_android_texcontent $(B)/t_android_gbar $(B)/t_android_memu $(B)/t_android_auto $(B)/t_android_gate $(B)/t_android_glattr $(B)/t_android_imgdecl   # PEANUTS: t_android_glattr, t_android_imgdecl
 $(B)/t_android_av: t_android_av.c ../android/av_android.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. $(WEAK_HOST) -o $@ t_android_av.c
 $(B)/t_android_input: t_android_input.c ../android/input_map.c ../android/input_map.h ../../gfx/vk_android/vka_present_fit.h ../motion_fusion.h ../dm_input.h | $(B)
@@ -523,6 +524,10 @@ $(B)/t_android_mapbudget: t_android_mapbudget.c $(VKA)/vka_mapbudget.h | $(B)
 # The preparing step's guard: programs a killed run ended in are left out, the MemAvailable floor (vka_psoguard.h; vka_pso.c pp_prepare)
 $(B)/t_android_psoguard: t_android_psoguard.c $(VKA)/vka_psoguard.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_psoguard.c
+# PEANUTS: the pixel-input cover pairs (vka_ppcover.h)
+# The preparing step's pairs without the pixel-input cover pairs (vka_ppcover.h; vka_pso.c pcl_open)
+$(B)/t_android_ppcover: t_android_ppcover.c $(VKA)/vka_ppcover.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_ppcover.c
 # The descriptor pools' ranges: a finalized pool's range is used again (nvn_dpool.h; hle_nvn.c "Descriptor pools")
 $(B)/t_nvn_dpool: t_nvn_dpool.c ../../gfx/nvn/nvn_dpool.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -I.. -o $@ t_nvn_dpool.c
@@ -561,6 +566,8 @@ $(B)/t_android_psogate: t_android_psogate.c $(VKA)/vka_psogate.h | $(B)
 # Automatic defaults by driver: the rules and the "[auto]" log line (vka_auto.h; vka_dev.c auto_log)
 $(B)/t_android_auto: t_android_auto.c $(VKA)/vka_auto.h $(VKA)/vka_psogate.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_auto.c
+$(B)/t_android_gate: t_android_gate.c $(VKA)/vka_gate.h $(VKA)/vka_gates.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_gate.c
 # PEANUTS: the storage image formats a module declares, by set 0 binding (vka_imgdecl.h vkid_spv_scan)
 $(B)/t_android_imgdecl: t_android_imgdecl.c $(VKA)/vka_imgdecl.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_imgdecl.c
