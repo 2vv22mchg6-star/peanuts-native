@@ -121,6 +121,10 @@ final class Status {
         folders.put("app", ext == null ? null : folder(ext.getPath()));
         m.put("folders", folders);
         try { m.put("gpu_driver", Up.gpuDriver(c)); } catch (ReflectiveOperationException | RuntimeException e) { m.put("gpu_driver", null); }
+        Map<String, Object> unsigned = new LinkedHashMap<>();   // Settings › App › Build kits › Allow unsigned build kits, read only: set refuses it
+        unsigned.put("allowed", dev.peanuts.build.Kits.unsignedAllowed(c));
+        unsigned.put("games", dev.peanuts.build.Kits.unsignedGames(c));
+        m.put("unsigned_kits", unsigned);
         m.put("gate", "dump_permission");
         return m;
     }
@@ -148,6 +152,8 @@ final class Status {
                 m.put("listed", r.listed);
                 m.put("game", r.game);
                 m.put("pack", r.pack);
+                String kitMark = dev.peanuts.build.Kits.mark(c, r.titleId, r.pack == null ? null : new File(r.pack));   // "Unsigned kit", "Needs a signed kit", or none
+                m.put("build_kit", !dev.peanuts.build.Kits.remote() ? "bundled" : kitMark == null ? "signed" : kitMark.equals(dev.peanuts.build.Kits.MARK) ? "unsigned" : "needs_signed");
                 Map<String, Object> comp = companion(r.companionRoot, r.titleId);
                 m.put("has_companion", comp != null);
                 m.put("companion", comp);

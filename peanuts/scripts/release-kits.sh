@@ -15,7 +15,9 @@
 # - the profiles are committed (dm/games has no change, new or ignored file): a published kit must come back from the tagged tree byte for byte;
 # - a fix (this version's manifest is published already) changes nothing outside dm/games/<title ID>/ and peanuts/kits/, and no patches.py, against the release's tag
 #   v<version>-1 (or v<version>): the app version's own tools and host read the kit. --allow publishes anyway. The first publish of a version takes every game;
-#   --only <title ID> then publishes those games' kits into the published manifest and keeps every other row;
+#   --only <title ID> then publishes those games' kits into the published manifest and keeps every other row. A game's patch tables (patches.tsv) are data and
+#   ride in its kit, so a fix may change them (kits.py verify reads them with the rewriter's own reader); they are in the game's rewrite key, so each
+#   player's pack of that game rewrites its game code once at its next build (shaders are kept), and the script names such games;
 # - the versions: each kit is the one its game's newest version stands for (kits.py verify; kits.py next and kits.py stamp write them, peanuts/kits/games/), no
 #   published version has another kit, and none is gone.
 # Then it makes the "kits" release when it is not there (a pre-release, never Latest; the updater only offers releases with an .apk, so it ignores this
@@ -142,6 +144,12 @@ if grep -qx "kits-$version.tsv" "$tmp/there"; then
         echo "kits-$version.tsv is published, so this is a fix, and the tree differs from $tag outside dm/games/<title ID>/ and peanuts/kits/, or in code:" >&2
         echo "$outside" | sed 's/^/  /' >&2
         [ -n "$allow" ] || { echo "a fix must not change the tools or a patches.py, which only an app release brings (--allow publishes the kits without it)" >&2; exit 1; }
+    fi
+    # patch tables are kit data, but they are in the game's rewrite key (pack_android.py rewrite_keys, the launcher's RewriteKey): say what that means for players
+    tables=$(echo "${changed:-}" | grep -E '^dm/games/[0-9A-F]{16}/patches\.tsv$' || true)
+    if [ -n "$tables" ]; then
+        echo "the fix changes patch tables (patches.tsv): each player's pack of these games rewrites its game code once at its next build (shaders are kept):"
+        echo "$tables" | sed 's/^/  /'
     fi
     if [ -n "$only" ]; then
         fetch "kits-$version.tsv" "$tmp/online"

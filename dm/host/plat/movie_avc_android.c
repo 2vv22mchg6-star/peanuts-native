@@ -24,8 +24,8 @@ struct mavc {
     int reorder;   // PEANUTS(upstream-candidate): the max_num_reorder_frames the decoder's SPS was given (profile avc_reorder), 0 for the stream's own
     int in_order, wait_misses;   // PEANUTS(upstream-candidate): in_order: the SPS allows no reordering (avc_sps_in_order): the decoder runs in low latency and each packet waits for its picture; wait_misses: waits that ended without it
 };
-#ifndef DM_GAME_AVC_LOW_LATENCY   // PEANUTS: a hand-written test profile; the profile's avc_low_latency (game.py), off unless a game.tsv turns it on
-#define DM_GAME_AVC_LOW_LATENCY 0
+#ifndef DM_GAME_AVC_LOW_LATENCY   // PEANUTS: a hand-written test profile; the profile's avc_low_latency (game.py), on unless a game.tsv turns it off
+#define DM_GAME_AVC_LOW_LATENCY 1
 #endif
 #ifndef DM_GAME_AVC_REORDER   // PEANUTS: a hand-written test profile; the profile's avc_reorder (game.py), 0 (off) unless a game.tsv sets it
 #define DM_GAME_AVC_REORDER 0
@@ -101,7 +101,8 @@ static int open_codec(mavc *a) {
     AMediaFormat_setBuffer(f, "csd-0", csd[0], 4 + nsps); AMediaFormat_setBuffer(f, "csd-1", csd[1], 4 + (size_t)a->npps);
     // PEANUTS(upstream-candidate): a stream whose output order is its decode order: MediaCodec's low latency (KEY_LOW_LATENCY, Android 11) hands each picture out as soon as it is decoded,
     // as the Switch's decoder and VideoToolbox (depth 0) do; without it c2.qti.avc.decoder kept the last 2 pictures until end of stream (avc_sps_in_order)
-    // Only for a game whose profile has avc_low_latency on (Donkey Kong Country Returns HD: GI.mp4 waited on its last frame): every other game keeps the decoder as it was
+    // On for every game (the profile's avc_low_latency, default on; DM_AVC_LOW_LATENCY=0 for one run, profile_rt_env_overrides): found on Donkey Kong Country Returns HD, whose
+    // GI.mp4 waited on its last frame. A stream that can reorder (avc_sps_in_order 0) keeps the decoder as it was
     a->in_order = DM_GAME_AVC_LOW_LATENCY && avc_sps_in_order(a->sps, (size_t)a->nsps); a->wait_misses = 0;
     if (a->in_order) AMediaFormat_setInt32(f, "low-latency", 1);
     media_status_t st = AMediaCodec_configure(a->c, f, NULL, NULL, 0);
@@ -111,7 +112,7 @@ static int open_codec(mavc *a) {
     char *name = NULL; AMediaCodec_getName(a->c, &name); snprintf(a->name, sizeof a->name, "%s", name ? name : "AMediaCodec"); if (name) AMediaCodec_releaseName(a->c, name);
     a->cw = w; a->chh = h;
     a->L = (nx_yuv_layout){NXYUV_NV12, w, h, 0, 0, w, h}; a->bt709 = h >= 720; a->full = 0;
-    LOG("[movie] AVC: %s decoding %d×%d, profile %d%s", a->name, w, h, a->nsps > 1 ? a->sps[1] : 0, a->in_order ? ", output order = decode order: low latency" : "");   // PEANUTS(upstream-candidate)
+    LOG("[movie] AVC: %s decoding %d×%d, profile %d%s", a->name, w, h, a->nsps > 1 ? a->sps[1] : 0, a->in_order ? ", output order = decode order: low latency" : avc_sps_in_order(a->sps, (size_t)a->nsps) ? ", output order = decode order: low latency off (avc_low_latency)" : "");   // PEANUTS(upstream-candidate)
     if (DM_GAME_AVC_REORDER > 0) LOG("[movie] AVC: reorder bound %d (profile avc_reorder)%s", DM_GAME_AVC_REORDER, a->reorder ? "" : ": not set, the SPS has HRD parameters or a bitstream_restriction, or is not readable");   // PEANUTS(upstream-candidate)
     a->dirty = 0; return 1;
 }

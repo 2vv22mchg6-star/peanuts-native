@@ -330,6 +330,19 @@ class CtlTest(unittest.TestCase):
         for key in ('env', 'gpu_driver_zip', 'game_dir', 'build_dir', 'pad_map', 'adb_control', 'lang', 'window', 'folder_save_' + TITLE):
             self.assertEqual(self.set(key, 'x'), 'bad unknown_key', key)
 
+    def test_unsigned_build_kits_are_refused(self):
+        """Allow unsigned build kits and the yes to one kit file put data into games from files: only the player, on the phone (BUILD-KITS.md, "Unsigned kits")"""
+        for key in ('unsigned_kits', 'allow_unsigned_kits', 'unsigned_build_kits', 'unsigned_kit', 'accept_unsigned_kit'):
+            for value in ('on', 'off', 'true', '1'):
+                self.assertEqual(self.set(key, value), 'bad refused', key)
+                self.assertEqual(self.set(key, value, own=True), 'bad refused', key)
+        self.assertNotIn('unsigned', (CTL / 'Settings.java').read_text(encoding='utf-8').split('KEYS =', 1)[1].split(';', 1)[0], 'not a key set changes')
+        status = (CTL / 'Status.java').read_text(encoding='utf-8')
+        self.assertIn('m.put("unsigned_kits", unsigned);', status, 'status reports the switch and the games')
+        self.assertIn('m.put("build_kit",', status)
+        self.assertNotIn('allowUnsigned', ''.join(p.read_text(encoding='utf-8') for p in CTL.glob('*.java')), 'no way to turn it on')
+        self.assertNotIn('acceptUnsigned', ''.join(p.read_text(encoding='utf-8') for p in CTL.glob('*.java')), 'no way to answer the question')
+
     def test_gpu_driver(self):
         inst = ['Turnip_27.0.0-R2', 'Turnip_26.1']
         self.assertEqual(self.set('gpu_driver', 'turnip_27.0.0-r2', own=True, drivers=inst), 'ok gpu_driver true Turnip_27.0.0-R2 next_start')   # the folder's own spelling is stored

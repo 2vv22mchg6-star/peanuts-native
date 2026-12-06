@@ -173,6 +173,26 @@ class Verify(unittest.TestCase):
         self.t.manifest()
         self.assertProblem(f'dm/games/{A}/patches.py is code, which only the APK brings')
 
+    def test_patch_tables_ride_in_the_kit(self):
+        """A profile's patches.tsv is kit data: verify wants it in the kit, as the tree has it, and reads it with the rewriter's own reader"""
+        tables = {f'dm/games/{A}/patches.tsv': b'format\t1\n# cuts\n'}
+        self.t.profile(A, {**self.t.files[A], **tables})
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A, files=in_kit(A, self.t.files[A]))
+        self.t.manifest()
+        kits.stamp(self.t.root, self.t.d, again=True)
+        self.assertEqual(self.problems(), [], 'the kit carries the profile\'s patches.tsv')
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A, files={n: b for n, b in in_kit(A, self.t.files[A]).items() if n not in tables})
+        self.t.manifest()
+        self.assertProblem(f'dm/games/{A}/patches.tsv: only in the tree (tools.zip)')
+        bad = {f'dm/games/{A}/patches.tsv': b'format\t1\nbogus\trow\n'}
+        self.t.profile(A, {**self.t.files[A], **bad})
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A, files=in_kit(A, self.t.files[A]))
+        self.t.manifest()
+        self.assertProblem(f"{A}: its patches.tsv is not one the rewriter reads (patches.tsv:2: unknown row 'bogus')")
+
     def test_kit_without_row_and_row_without_kit(self):
         self.t.manifest({B: self.t.rows[B]})
         self.assertProblem('a kit no manifest row names')
@@ -254,6 +274,31 @@ class Verify(unittest.TestCase):
         (self.t.d / f'kits-index-{V}.tsv').unlink()
         self.assertProblem('the game index nxKits writes')
 
+    def test_a_game_the_apk_does_not_list(self):
+        """C4: a kit and an index row of a game the release APK does not list (the app adds it, Kits.overlay) only for a data-only profile, from a row of the
+        APK rows' shape whose code column is empty"""
+        t = self.t
+        t.profile(C, game_files(C))
+        t.kit(C)
+        t.notes(C, FIRST)
+        wide = lambda g, code='': '\t'.join([g, f'Game {g[-3:]}', '2', 'unknown', '1 @1.0.0 main=00'] + [''] * (kits.INDEX_CODE - 5) + [code])
+        t.index(rows=[wide(A), wide(B), wide(C)])
+        t.manifest()
+        kits.stamp(t.root, t.d)
+        self.assertEqual(self.problems(complete=True), [], 'a data-only game the APK does not list')
+        t.index(rows=[wide(A), wide(B), wide(C, '1')])
+        self.assertProblem(f'{C}: its row in kits-index-{V}.tsv does not say its profile is data only')
+        t.index(rows=[wide(A), wide(B), wide(C) + '\tmore'])
+        self.assertProblem('rows of 2 shapes')
+        t.index(rows=[f'{A}\tGame\t2\tunknown\t1 @1.0.0 main=00', f'{B}\tGame\t2\tunknown\t1 @1.0.0 main=00', f'{C}\tGame\t2\tunknown\t1 @1.0.0 main=00'])
+        self.assertProblem(f'{C}: its row in kits-index-{V}.tsv does not say its profile is data only (column {kits.INDEX_CODE})')
+        t.index(rows=[wide(A), wide(B), wide(C)])
+        (t.root / 'dm/games' / C / 'patches.py').write_text('CUTS = {}\n')
+        self.assertProblem(f'{C}: in kits-index-{V}.tsv: its profile has code (patches.py)')
+        self.assertProblem(f'{C}: a kit of a game the release does not have, and its profile has code', complete=True)
+        self.assertEqual(kits.added_problems(t.root, [C, '0100000000000E00']),
+                         [f'{C}: its profile has code (patches.py), which only an app release brings: a build kit cannot add the game', '0100000000000E00: no profile (dm/games/0100000000000E00/game.tsv)'])
+
     def test_version_is_the_notes_newest(self):
         self.t.manifest({**self.t.rows, A: {**self.t.rows[A], 'version': '1.1.0'}})
         self.assertProblem('the manifest says 1.1.0, its notes 1.0.0')
@@ -303,7 +348,7 @@ class Equivalence(unittest.TestCase):
 
     def test_rules_come_from_build_gradle(self):
         r = kits.rules(REPO)
-        self.assertEqual(r['skip_top'], {'README.md', 'vk_prewarm.bin', 'vk_programs.bin'})
+        self.assertEqual(r['skip_top'], {'README.md', 'vk_prewarm.bin', 'vk_programs.bin', 'pc_build.tsv'})
         self.assertEqual(r['skip_part'], {'__pycache__', '.DS_Store', 'bin', 'obj'})
         x = lambda p: any(e.match(p) for e in r['exclude'])
         self.assertTrue(x(f'dm/games/{A}/README.md') and x(f'dm/games/{A}/vk_prewarm.bin') and x(f'dm/games/{A}/obj/a.tsv') and x(f'dm/games/{A}/a/.gitignore'))
@@ -328,6 +373,32 @@ class Equivalence(unittest.TestCase):
             self.assertEqual(kits.equivalence(t.root, [A, B]), [])
 
 
+    def test_patch_tables_ride_in_the_kit(self):
+        """A profile's patches.tsv is data: in its kit, in a bundled tools.zip, never in a remote one (Kits.place puts the kit's, PackCheck reads it there), and
+        no code: the game stays one a kit can add"""
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            (t.root / f'dm/games/{A}/patches.tsv').write_text('format\t1\n')
+            r = kits.rules(t.root)
+            self.assertIn(f'dm/games/{A}/patches.tsv', kits.kit_files(t.root, A, r))
+            self.assertIn(f'dm/games/{A}/patches.tsv', kits.tools_files(t.root, A, 'bundled', r))
+            self.assertNotIn(f'dm/games/{A}/patches.tsv', kits.tools_files(t.root, A, 'remote', r))
+            self.assertEqual(kits.equivalence(t.root, [A, B]), [])
+            self.assertFalse(kits.has_code(t.root, A))
+            self.assertEqual(kits.added_problems(t.root, [A]), [])
+
+    def test_rules_refuse_tables_in_a_remote_tools_zip(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            g = t.root / 'android/app/build.gradle'
+            g.write_text(g.read_text(encoding='utf-8').replace(kits.TABLES_BUNDLED, kits.TABLES_BUNDLED + "\n            include 'dm/games/*/patches.tsv'"), encoding='utf-8')
+            with self.assertRaisesRegex(kits.Problem, 'remote tools.zip too'):
+                kits.rules(t.root)
+            g.write_text(g.read_text(encoding='utf-8').replace(kits.TABLES_BUNDLED + "\n", ''), encoding='utf-8')
+            with self.assertRaisesRegex(kits.Problem, 'no longer has'):
+                kits.rules(t.root)
+
+
 class Gradle(unittest.TestCase):
     def test_index_and_history_in_the_remote_apk(self):
         """The game index is NX_PROFILES' own rows (nxProfiles, the string BuildConfig.NX_PROFILES is made of) with real tabs and line ends, and a remote
@@ -339,6 +410,133 @@ class Gradle(unittest.TestCase):
         for line in ('new File(out, "kits-index-${nxVersion}.tsv").setText(kitIndex, \'UTF-8\')', "new File(baked, 'index.tsv').setText(kitIndex, 'UTF-8')",
                      "'history', new File(baked, 'history.tsv').path]", "notes.readLines('UTF-8').find { it.startsWith('version\\t') }.split('\\t')[1] : '1.0.0'", "inputs.property('index', kitIndex)"):
             self.assertIn(line, kits_part)
+
+
+class AddedGames(unittest.TestCase):
+    """kits.py build --add / --only of a game the release APK does not list (C4): nxKits makes its kit and its index row, which is its full NX_PROFILES row
+    (build.gradle computes every column for each of nxGames), unless its profile has code"""
+
+    def run_build(self, root, argv):
+        ran = []
+        real_run, real_repo = kits.subprocess.run, kits.REPO
+        kits.subprocess.run = lambda cmd, **kw: ran.append(cmd) or unittest.mock.Mock(returncode=0)
+        kits.REPO = root
+        try:
+            return kits.main(argv), ran
+        finally:
+            kits.subprocess.run, kits.REPO = real_run, real_repo
+
+    def test_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            t.profile(C, game_files(C))
+            rc, ran = self.run_build(t.root, ['build', '--add', C, '--version', V])
+            self.assertEqual(rc, 0)
+            self.assertIn(f'-PnxGames={A},{B},{C}', ran[0], 'the release games and the added one')
+            rc, ran = self.run_build(t.root, ['build', '--only', C, '--version', V])
+            self.assertEqual((rc, ran[0][-1]), (0, f'-PnxGames={C}'), '--only takes a data-only game the release does not list')
+            (t.root / 'dm/games' / C / 'patches.py').write_text('CUTS = {}\n')
+            for argv in (['build', '--add', C], ['build', '--only', C]):
+                with self.subTest(argv=argv):
+                    rc, ran = self.run_build(t.root, argv + ['--version', V])
+                    self.assertEqual((rc, ran), (1, []), 'refused before nxKits runs: no kit, no index row')
+            with self.assertRaisesRegex(kits.Problem, 'has code'):
+                kits.build(t.root, [A, C], V)
+            rc, ran = self.run_build(t.root, ['build', '--add', '0100000000000E00', '--version', V])
+            self.assertEqual((rc, ran), (1, []), 'no profile')
+
+    def test_index_row_is_the_full_row(self):
+        g = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
+        self.assertIn("def kitIndex = \"# build kit index\\tformat 1\\tapp $nxVersion\\n\" + nxProfiles.replace(", g, 'the index rows are nxProfiles\' own: every computed column')
+        self.assertIn("androidThreadTuningOf(g), opModeOf(g), codeOf(g), ", g, 'op_mode and code follow android_thread_tuning (Profile 47, 48); later columns come after them')
+        self.assertIn('''def codeOf = { String game -> new File(repo, "dm/games/$game/patches.py").isFile() ? '1' : '' }''', g)
+        row = g.split('def nxProfiles =', 1)[1].split('g -> [', 1)[1].split('].join(', 1)[0]
+        self.assertEqual([c.strip() for c in re.split(r',\s*(?![^()]*\))', row)].index('codeOf(g)'), kits.INDEX_CODE, 'kits.INDEX_CODE is the code column')
+        java = (REPO / 'android/app/src/main/java/dev/peanuts/build/Kits.java').read_text(encoding='utf-8')
+        self.assertIn(f'static final int CODE_COLUMN = {kits.INDEX_CODE};', java)
+
+
+class UnsignedKits(unittest.TestCase):
+    """kits.py build --unsigned and install --unsigned (BUILD-KITS.md, "Unsigned kits"): a kit no manifest names, for a test of Allow unsigned build kits.
+    Its files are nxKits' own; kit.tsv adds the version, the source and the game's index row the app reads (Kits.unsignedInfo); never code; install puts it
+    into the phone's Download folder only, never into an app's files"""
+
+    def run_main(self, root, argv):
+        ran = []
+        real_run, real_repo = kits.subprocess.run, kits.REPO
+        kits.subprocess.run = lambda cmd, **kw: ran.append(cmd) or unittest.mock.Mock(returncode=0)
+        kits.REPO = root
+        try:
+            return kits.main(argv), ran
+        finally:
+            kits.subprocess.run, kits.REPO = real_run, real_repo
+
+    def test_unsigned_kit(self):
+        files = in_kit(A, game_files(A))
+        data, _, _ = kit_zip(A, files)
+        row = f'{A}\tGame A00\t2\tunknown\t1 @1.0.0 main={0:032x}'
+        out = kits.unsigned_kit(data, A, row, '1.2.0 unsigned', 'a test')
+        self.assertNotEqual(sha(out), sha(data), 'not the signed kit: no manifest names it')
+        with zipfile.ZipFile(io.BytesIO(out)) as z:
+            got = {i.filename: z.read(i) for i in z.infolist()}
+            self.assertEqual(z.comment, kits.KIT_COMMENT)
+            self.assertTrue(all(i.date_time == kits.KIT_TIME for i in z.infolist()))
+        self.assertEqual({n: b for n, b in got.items() if n != 'kit.tsv'}, files, 'the same files')
+        tsv = got['kit.tsv'].decode()
+        self.assertIn('version\t1.2.0 unsigned\n', tsv)
+        self.assertIn('source\ta test\n', tsv)
+        self.assertIn(f'index\t{row}\n', tsv)
+        self.assertLess(tsv.index('index\t'), tsv.index('file\t'), 'before the file rows')
+        self.assertEqual(kits.unsigned_kit(out, A, row, '1.2.0 unsigned', 'a test'), out, 'the same input makes the same bytes, no row twice')
+        code, _, _ = kit_zip(A, dict(files, **{f'dm/games/{A}/patches.py': b'CUTS = {}\n'}))
+        with self.assertRaisesRegex(kits.Problem, 'code'):
+            kits.unsigned_kit(code, A)
+        with self.assertRaisesRegex(kits.Problem, 'one line'):
+            kits.unsigned_kit(data, A, version='a\nb')
+
+    def test_build_unsigned(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            t.build()
+            rc, ran = self.run_main(t.root, ['build', '--unsigned', '--version', V])
+            self.assertEqual((rc, ran), (1, []), 'names its games')
+            rc, ran = self.run_main(t.root, ['build', '--unsigned', '--only', A, '--version', V])
+            self.assertEqual((rc, ran[0][-1]), (0, f'-PnxGames={A}'))
+            p = t.root / kits.UNSIGNED_DIR / f'kit-{A}-unsigned.zip'
+            with zipfile.ZipFile(p) as z:
+                tsv = z.read('kit.tsv').decode()
+            self.assertIn('version\t1.0.0 unsigned\n', tsv)
+            self.assertIn(f'source\t{kits.UNSIGNED_SOURCE}\n', tsv)
+            self.assertIn(f'index\t{A}\tGame A00\t', tsv, 'the game\'s index row: the app adds a game it does not list from it')
+            self.assertEqual(sorted(x.name for x in t.d.glob('kit-*.zip')), sorted(r['file'] for r in t.rows.values()), 'nxkits holds only the signed kits')
+            self.assertEqual(kits.verify(t.root, t.d), [], 'verify of the release kits is untouched')
+            (t.root / 'dm/games' / A / 'patches.py').write_text('CUTS = {}\n')
+            rc, ran = self.run_main(t.root, ['build', '--unsigned', '--only', A, '--version', V])
+            self.assertEqual((rc, ran), (1, []), 'a profile with code: refused before nxKits runs')
+
+    def test_install_unsigned(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            t.build()
+            kits.make_unsigned(t.root, t.d, [A, B])
+            calls = []
+
+            def adb(serial, *args):
+                calls.append(args)
+                if args[:2] == ('shell', 'sha256sum'):
+                    return sha((t.root / kits.UNSIGNED_DIR / args[2].rsplit('/', 1)[1]).read_bytes()) + '  ' + args[2] + '\n'
+                return ''
+            real = kits.adb
+            kits.adb = adb
+            try:
+                self.assertIn('1 unsigned kits', kits.install_unsigned(t.root, 'SERIAL', [A]))
+                with self.assertRaisesRegex(kits.Problem, 'no unsigned kit'):
+                    kits.install_unsigned(t.root, 'SERIAL', [C])
+            finally:
+                kits.adb = real
+            self.assertIn(('push', str(t.root / kits.UNSIGNED_DIR / f'kit-{A}-unsigned.zip'), f'/sdcard/Download/kit-{A}-unsigned.zip'), calls)
+            self.assertFalse(any('run-as' in c or B in ' '.join(c) for c in calls), 'shared storage only, never an app\'s files; --only')
+            self.assertTrue(any('MEDIA_SCANNER_SCAN_FILE' in ' '.join(c) for c in calls), 'the picker shows it')
 
 
 class ReleaseProfiles(unittest.TestCase):
@@ -582,7 +780,8 @@ class Install(unittest.TestCase):
                     return f'  versionName={self.version}\n'
                 if args[-2:-1] == ('sha256sum',):
                     name = args[-1].rsplit('/', 1)[1]
-                    return (sha(m.read_bytes()) if name == 'manifest.tsv' else name[:-4]) + '  ' + args[-1] + '\n'
+                    index = t.d / f'kits-index-{V}.tsv'
+                    return (sha(m.read_bytes()) if name == 'manifest.tsv' else sha(index.read_bytes()) if name == 'index.tsv' else name[:-4]) + '  ' + args[-1] + '\n'
                 return ''
             real = kits.adb
             kits.adb = adb
@@ -601,6 +800,26 @@ class Install(unittest.TestCase):
             self.assertIn(('SERIAL', 'shell', 'run-as', kits.TEST_APP, 'cp', f'/data/local/tmp/pn-{t.rows[A]["sha256"]}.zip', f'files/peanuts/kits/{t.rows[A]["sha256"]}.zip'), calls)
             self.assertIn(('SERIAL', 'shell', 'run-as', kits.TEST_APP, 'cp', '/data/local/tmp/pn-manifest.tsv', 'files/peanuts/kits/manifest.tsv'), calls)
             self.assertFalse(any(t.rows[B]['sha256'] in ' '.join(c) for c in calls), '--only puts that game\'s kit only')
+            self.assertIn(('SERIAL', 'shell', 'run-as', kits.TEST_APP, 'cp', '/data/local/tmp/pn-index.tsv', 'files/peanuts/kits/index.tsv'), calls,
+                          'and the game index, where Kits.refresh keeps a signed one: the games it adds (C4) show from the next start')
+
+    def test_another_test_app(self):
+        """--app: a test app of another package (-PnxAppId), never the Peanuts Native app"""
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            t.build()
+            for app in (kits.RELEASE_APP, 'com.example.app', 'dev.nxnative.android.'):
+                with self.subTest(app=app), self.assertRaisesRegex(kits.Problem, 'test app only'):
+                    kits.install(t.root, t.d, 'SERIAL', app=app)
+            calls = []
+            real = kits.adb
+            kits.adb = lambda serial, *args: calls.append(args) or ('versionName=0.0\n' if 'dumpsys' in args else '')
+            try:
+                with self.assertRaisesRegex(kits.Problem, 'the test app is 0.0'):
+                    kits.install(t.root, t.d, 'SERIAL', app='dev.nxnative.android.peanutsdev')
+            finally:
+                kits.adb = real
+            self.assertEqual(calls, [('shell', 'dumpsys', 'package', 'dev.nxnative.android.peanutsdev')])
 
 
 FAKE_GH = r'''#!/bin/sh

@@ -54,7 +54,7 @@ def read_env():
     out = {}
     for l in ENV.read_text().split('\n')[1:]:
         f = l.split('\t')
-        if len(f) == 3 and f[0]: out[f[0]] = (f[1], f[2])
+        if len(f) in (3, 6) and f[0]: out[f[0]] = (f[1], f[2])   # a default gate's row has epoch, old_default and retire_by after its meaning
     return out
 
 
