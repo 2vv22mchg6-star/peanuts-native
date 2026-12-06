@@ -60,10 +60,6 @@ fps_modes	30,60
 # over the bound ranges that was millions of vertices a frame in battle (26 fps at any target on the Mac); only over the vertices each draw reads. Shadow vertex inputs
 # (nvn_mtl.m vin_on) now take those attributes on the GPU; this still serves the draws that keep the CPU conversion (transform feedback, DM_NVN_VCONV_CPU=1)
 vconv_range	on
-# PEANUTS: Android: the clustered lighting stores its light list (a 4 MB buffer texture the lit draws read through an image binding) from a dispatch through a storage
-# buffer bound with a size, in the same submission. Read as the row image of the CPU's bytes, it held leftover memory in the save menu's first frame and the GPU timed out
-# at 60 fps on an AYN Thor with Turnip (7 of 12 quick entries to the menu on dev; 0 of 12 with the key; README.md). DM_VK_SB_GW still overrides it
-sb_gw	on
 
 # ---- Shader split ----
 shader_groups	/asset/system.rdb=system /asset/MaterialEditor.rdb=material /asset/FieldEditor4.rdb=field /asset/CharacterEditor.rdb=character /asset/EventMaker3.rdb=event /asset/ScreenLayout.rdb=layout /asset/RRPreview.rdb=preview /asset/KIDSSystemResource.rdb=kids
