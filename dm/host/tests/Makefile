@@ -17,6 +17,7 @@ GAME_H = ../gen/$(GAME)/game_profile.h
 WEAK_HOST = -Wl,-U,_vka_swap_rb
 
 run: $(B)/t_touch_hist   # PEANUTS: hle_touch.c touch_history (a prerequisite of run; its line in the recipe below runs it)
+run: $(B)/t_guest_layout   # guest_layout.h, the alias region's size (a prerequisite of run; its line in the recipe below runs it)
 run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture $(B)/t_oe $(B)/t_fs $(B)/t_fs_commit_list $(B)/t_thread_leak $(B)/t_fs_case $(B)/t_audio $(B)/t_output_stream $(B)/t_opus_hw $(B)/t_audio_spsc $(B)/t_swkbd $(B)/t_altstack $(B)/t_condvar $(B)/t_condvar_old $(B)/t_pollwait $(B)/t_pctl $(B)/t_sf $(B)/t_time $(B)/t_shared_font $(B)/t_vorbis $(B)/t_vorbis_divides $(B)/t_hid $(B)/t_haptics $(B)/t_haptics_apple $(B)/t_cheats $(B)/t_pad_hid
 	$(B)/t_language
 	$(B)/t_heap_size
@@ -75,6 +76,7 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_haptics
 	$(B)/t_haptics_apple
 	TMPDIR="$(abspath $(B))" $(B)/t_cheats $(QUIET)
+	$(B)/t_guest_layout
 	$(B)/t_nro
 	$(B)/t_pack_modules
 	$(B)/t_game_args
@@ -384,6 +386,12 @@ $(B):
 	mkdir -p $@
 .PHONY: run tsan
 # render_cfg (hle_render.c): the size arithmetic, the largest-buffer rule and the write path, with the test's own row; rt_pool (rt_pool.h): the encoding, the gate and the cap it raises
+# guest_layout.h (hle_svc.c mem_init_once): the alias region's size and the block's for the profile's sizes, address_space, the platform and DM_ALIAS_SIZE; no game profile, no platform
+$(B)/t_guest_layout: t_guest_layout.c ../guest_layout.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -o $@ t_guest_layout.c
+.PHONY: guest-layout
+guest-layout: $(B)/t_guest_layout
+	$(B)/t_guest_layout
 $(B)/t_render_cfg: t_render_cfg.c ../hle_render.c ../render_cfg.h ../rt_pool.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Wextra -Werror -Wno-unused-function -Wno-unused-parameter -fsanitize=undefined -I.. $(GINC) -o $@ t_render_cfg.c
 .PHONY: render-cfg
