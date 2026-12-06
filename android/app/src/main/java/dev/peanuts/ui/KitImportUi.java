@@ -30,7 +30,7 @@ public final class KitImportUi {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/zip", "application/x-zip-compressed", "application/octet-stream"});
         try { after = afterTaken; a.startActivityForResult(i, REQ_KIT); }
-        catch (android.content.ActivityNotFoundException e) { after = null; Toast.makeText(a, "This device has no file picker.", Toast.LENGTH_LONG).show(); end(); }
+        catch (android.content.ActivityNotFoundException e) { after = null; Toasts.makeText(a, "This device has no file picker.", Toast.LENGTH_LONG).show(); end(); }
     }
 
     private static void end() { Runnable r = ended; ended = null; if (r != null) r.run(); }
@@ -62,9 +62,9 @@ public final class KitImportUi {
                 if (why != null) { Feel.refused(a); new AlertDialog.Builder(a).setTitle("Kit file not used").setMessage(why).setPositiveButton("OK", null).setOnDismissListener(d -> end()).show(); return; }
                 if (got != null && got.ask != null) { ask(a, got.ask, file, then); return; }   // an unsigned kit: the player's yes first, then (end) the rest
                 if (got != null && mod == null) Library.kitsChanged();   // an unsigned kit used, or a checked one that ended it: the cover's mark at once
-                if (mod != null) Toast.makeText(a, "Mod kit " + mod.version + " checked. The game's Mods & Cheats offers it for the mod.", Toast.LENGTH_LONG).show();
-                else if (got != null && got.unsigned) Toast.makeText(a, "Unsigned build kit used. You said yes to this file before.", Toast.LENGTH_LONG).show();
-                else if (checked) Toast.makeText(a, "Build kit checked. Builds of this game use it.", Toast.LENGTH_LONG).show();
+                if (mod != null) Toasts.makeText(a, "Mod kit " + mod.version + " checked. The game's Mods & Cheats offers it for the mod.", Toast.LENGTH_LONG).show();
+                else if (got != null && got.unsigned) Toasts.makeText(a, "Unsigned build kit used. You said yes to this file before.", Toast.LENGTH_LONG).show();
+                else if (checked) Toasts.makeText(a, "Build kit checked. Builds of this game use it.", Toast.LENGTH_LONG).show();
                 else new AlertDialog.Builder(a).setTitle("Not checked")
                         .setMessage("No release names this build kit, so the app could not check where it comes from. It holds no code and only changes the game's "
                                 + "tables, so builds of the game use it, and their card and log say so. Settings › App › Build kits stops using it.")
@@ -101,7 +101,7 @@ public final class KitImportUi {
                         if (a.isFinishing() || a.isDestroyed()) { end(); return; }
                         if (said != null) { Feel.refused(a); new AlertDialog.Builder(a).setTitle("Kit file not used").setMessage(said).setPositiveButton("OK", null).setOnDismissListener(x -> end()).show(); return; }
                         Library.kitsChanged();   // the game's cover says Unsigned kit at once
-                        Toast.makeText(a, u.adds ? "Unsigned build kit used. Close and open the app to see " + game + "." : "Unsigned build kit used. Builds of " + game + " use it.", Toast.LENGTH_LONG).show();
+                        Toasts.makeText(a, u.adds ? "Unsigned build kit used. Close and open the app to see " + game + "." : "Unsigned build kit used. Builds of " + game + " use it.", Toast.LENGTH_LONG).show();
                         if (then != null) then.run();
                         end();
                     });

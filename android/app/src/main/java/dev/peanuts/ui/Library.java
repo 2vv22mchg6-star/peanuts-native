@@ -235,7 +235,7 @@ public final class Library {
             if (b == null || b.id != id) return;
             // The end is felt and seen only while one of the app's screens is in front; away from the app the service's notification tells it (BuildPipeline.endChannel)
             if (ok) {
-                Toast.makeText(a, b.name + " is ready to play.", Toast.LENGTH_LONG).show();
+                Toasts.makeText(a, b.name + " is ready to play.", Toast.LENGTH_LONG).show();
                 if (inFront) { Haptics.play(anchor(), Haptics.Word.DONE); popReady = b.titleId; popReadyAt = android.os.SystemClock.uptimeMillis(); }
                 TextView tile = tiles.get(b.titleId);
                 CoverMarks.BuildPill pill = coverPill;
@@ -316,19 +316,22 @@ public final class Library {
         });
     }
 
-    // ---- Screens off (Home's header, left of the Settings gear) ----
+    // ---- Home's header ----
 
-    private static View screensOffB;
+    /** The gap between two of the header's buttons (dp); every button sits in a cell of HEADER_CELL dp, so the gaps look the same whatever a caption says */
+    public static final int HEADER_GAP = 6, HEADER_CELL = 66;
 
     /** An icon above its caption in Home's header. The optional key glyph is shown beside the caption. */
     public static View headerAction(Activity a, int iconRes, String label, String description, Drawable key, View.OnClickListener action) {
         LinearLayout column = new LinearLayout(a);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
+        column.setMinimumWidth(PUi.dp(a, HEADER_CELL));
         column.addView(PUi.iconButton(a, iconRes, description, PUi.Kind.TONAL, action));
 
         TextView caption = PUi.text(a, label, 10, R.color.bn_accent, 700);
         caption.setSingleLine(true);
+        caption.setEllipsize(TextUtils.TruncateAt.END);
         caption.setGravity(Gravity.CENTER);
         caption.setPadding(0, PUi.dp(a, 2), 0, 0);
         caption.setMinHeight(PUi.dp(a, 16));
@@ -341,18 +344,7 @@ public final class Library {
         return column;
     }
 
-    /**
-     * The "Screens off" button of Home's header (MainActivity.buildHome puts it left of the Settings gear): shown only while a build runs or waits. A long build
-     * with a card that hardly changes marks an OLED panel, so it turns every screen black until a tap (ScreensOff); render() shows and hides it
-     */
-    public static View screensOffButton(Activity a) {
-        screensOffB = headerAction(a, R.drawable.ic_screens_off, "Screens off", "Screens off while a build runs", null,
-                Haptics.on(Haptics.Word.CLICK, v -> ScreensOff.show(a)));
-        screensOffB.setVisibility(View.GONE);
-        return screensOffB;
-    }
-
-    // ---- Find, Sort, View, Build all (Home's header, left of the Screens off, FAQ and Settings buttons; on a phone held upright the dock's) ----
+    // ---- Find, Sort, View, Build all (Home's header, left of the FAQ and Settings buttons; on a phone held upright the dock's) ----
 
     /** One set of the library's buttons: the header's or the dock's, each an icon above its caption */
     private static final class Tools {
@@ -377,9 +369,9 @@ public final class Library {
             for (View t : new View[] {find, sort, view, buildAll}) {
                 View b = ((ViewGroup) t).getChildAt(0);
                 b.setOnKeyListener((v, code, ev) -> { Library l = current; return l != null && l.a == a && l.shoulders.onKey(v, code, ev); });
-                if (!dock && t != buildAll) {   // the header's Build all stands apart, with Screens off (headerTools, spaceHeader)
+                if (!dock && t != buildAll) {   // the header's Build all comes after the update button (headerTools, spaceHeader)
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (row.getChildCount() > 0) lp.setMarginStart(PUi.dp(a, 10));
+                    if (row.getChildCount() > 0) lp.setMarginStart(PUi.dp(a, HEADER_GAP));
                     row.addView(t, lp);
                 }
             }
@@ -402,23 +394,22 @@ public final class Library {
     private static View updateB;
 
     /**
-     * The header's buttons in three groups, a wider gap between them: the library's (Find, Sort, View), the builds' (Build all, Screens off: each only while it
-     * has something to do), then the app's (FAQ, Settings). A hidden button takes no room, so no gap is left where it was
+     * The header's buttons, one gap between every two: the library's (Find, Sort, View), Build all and the app's update (each only while it has something
+     * to do), then the app's (FAQ, Settings). A hidden button takes no room, so no gap is left where it was
      */
     private static void spaceHeader() {
         Tools t = headerTools;
         if (t == null) return;
         View prev = null;
-        for (View v : new View[] {t.row, t.buildAll, updateB, screensOffB}) {
+        for (View v : new View[] {t.row, t.buildAll, updateB}) {
             if (v == null || v.getVisibility() != View.VISIBLE || !(v.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) continue;
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
-            lp.setMarginStart(prev == null ? 0 : PUi.dp(v.getContext(), prev == t.row ? 22 : 10));
+            lp.setMarginStart(prev == null ? 0 : PUi.dp(v.getContext(), HEADER_GAP));
             lp.setMarginEnd(0);
             prev = v;
         }
-        if (prev != null) ((ViewGroup.MarginLayoutParams) prev.getLayoutParams()).setMarginEnd(PUi.dp(prev.getContext(), 22));   // then FAQ and Settings
+        if (prev != null) ((ViewGroup.MarginLayoutParams) prev.getLayoutParams()).setMarginEnd(PUi.dp(prev.getContext(), HEADER_GAP));   // then FAQ and Settings
         if (t.row.getParent() instanceof View) ((View) t.row.getParent()).requestLayout();
-        if (screensOffB != null) screensOffB.requestLayout();
         if (updateB != null) updateB.setLayoutParams(updateB.getLayoutParams());   // it comes after the first layout: its start and end margins are read again
     }
 
@@ -429,7 +420,7 @@ public final class Library {
     }
 
     /**
-     * MainActivity.buildHome (PEANUTS hook): Find, Sort, View and Build all, in the header's row of buttons before Screens off, FAQ and Settings. render()
+     * MainActivity.buildHome (PEANUTS hook): Find, Sort, View and Build all, in the header's row of buttons before FAQ and Settings. render()
      * says what they show; on a phone held upright, or with no game in the library, they are hidden (the dock has them, or there is nothing to find)
      */
     public static View headerTools(Activity a) {
@@ -1070,21 +1061,21 @@ public final class Library {
         r.gameDir = PeanutsPrefs.homeFor(a, dump);   // the game folder that holds the file, else the first (issue #546)
         r.buildDestination = PeanutsPrefs.chosenBuildDir(a, r.titleId);
         Library l = current != null && current.a == a ? current : null;
-        if (l != null && l.building(r.titleId)) { Toast.makeText(a, r.name + " is being built now.", Toast.LENGTH_LONG).show(); return true; }
+        if (l != null && l.building(r.titleId)) { Toasts.makeText(a, r.name + " is being built now.", Toast.LENGTH_LONG).show(); return true; }
         final int[] mine = {0};
         int qid = BuildPipeline.start(a, r, false, new BuildListener() {
             @Override public void progress(String step, int percent, String detail) {}
             @Override public void done(boolean ok, String message, String code) {
                 if (mine[0] != 0) return;   // the game's own end: the build card's listener (attached when it starts) has it
                 Haptics.play(a.getWindow().getDecorView(), Haptics.Word.REJECT);
-                Toast.makeText(a, message, Toast.LENGTH_LONG).show();
+                Toasts.makeText(a, message, Toast.LENGTH_LONG).show();
             }
         });
         mine[0] = qid;
         if (qid == 0) return true;   // refused: the listener says why (a game file that is gone, no title ID)
         BuildQueue.Item qi = BuildPipeline.queued(r.titleId);
         String p = qi == null || BuildPipeline.queueNow() == null ? "" : BuildPipeline.queueNow().placeText(qi);
-        Toast.makeText(a, "Another game is building now, so " + r.name + " builds after it" + (p.isEmpty() ? "." : ", " + p + " in the build queue."), Toast.LENGTH_LONG).show();
+        Toasts.makeText(a, "Another game is building now, so " + r.name + " builds after it" + (p.isEmpty() ? "." : ", " + p + " in the build queue."), Toast.LENGTH_LONG).show();
         if (l != null) l.followQueue();
         return true;
     }
@@ -1249,7 +1240,7 @@ public final class Library {
                     int queued = startBuilds(states);   // all at once: one write of the queue, one redraw of Home (a refusal says why in its own dialog)
                     Haptics.play(anchor(), queued > 0 ? Haptics.Word.HEAVY : Haptics.Word.REJECT);
                     if (queued > 0) {
-                        Toast.makeText(a, queued == 1 ? "1 game is in the build queue." : queued + " games are in the build queue.", Toast.LENGTH_LONG).show();
+                        Toasts.makeText(a, queued == 1 ? "1 game is in the build queue." : queued + " games are in the build queue.", Toast.LENGTH_LONG).show();
                         askNotify();
                         filter = BUILDING; focusGrid = true; animateNext = true; render();
                     }
@@ -1291,7 +1282,7 @@ public final class Library {
                 "Remove", () -> {
                     boolean ok = BuildPipeline.remove(a, i.id);
                     Haptics.play(anchor(), ok ? Haptics.Word.CLICK : Haptics.Word.REJECT);
-                    if (!ok) Toast.makeText(a, i.name() + " is being built now.", Toast.LENGTH_LONG).show();
+                    if (!ok) Toasts.makeText(a, i.name() + " is being built now.", Toast.LENGTH_LONG).show();
                 });
     }
 
@@ -1338,7 +1329,6 @@ public final class Library {
         int building = (pc != null ? 1 : 0) + (buildCard ? 1 : 0) + waiting.size() + stoppedQ.size();
         if (building == 0 && filter == BUILDING) filter = ALL;   // the last job finished: the filter goes away
         if (building == 0) ScreensOff.hide();   // nothing builds any more: the screens come back by themselves
-        if (screensOffB != null) screensOffB.setVisibility(building > 0 && !docked() ? View.VISIBLE : View.GONE);   // Home's header shows it only while something builds (a phone upright: on the build card)
         spaceHeader();
         int all = rows.size(), ready = 0, toBuild = 0, noProfile = 0;
         List<Row> bl = new ArrayList<>(), rd = new ArrayList<>(), bd = new ArrayList<>(), np = new ArrayList<>();
@@ -2129,7 +2119,7 @@ public final class Library {
     /** The session a game's Stop left (dev.peanuts.launch.PlayTime.sessionNote), shown once */
     private void sessionToast() {
         String note = dev.peanuts.launch.PlayTime.sessionNote(a);
-        if (note != null) Toast.makeText(a, note, Toast.LENGTH_LONG).show();
+        if (note != null) Toasts.makeText(a, note, Toast.LENGTH_LONG).show();
     }
 
     /** The bottom screen's card shows the focused game's total, read again after a game (playTimesAgain) */
@@ -2427,10 +2417,12 @@ public final class Library {
         cover.setContentDescription(placed(k));
         // the ripple under the cover (masked to its 16 dp corners) and the focus ring, 3 dp outside the cover's edge
         StateListDrawable ring = new StateListDrawable();
-        ring.addState(new int[] {android.R.attr.state_focused}, PUi.round(Color.TRANSPARENT, PUi.dp(a, 20), PUi.col(a, R.color.bn_banana), PUi.dp(a, 3)));
-        ring.addState(new int[] {android.R.attr.state_activated}, PUi.round(Color.TRANSPARENT, PUi.dp(a, 20), PUi.col(a, R.color.bn_banana), PUi.dp(a, 3)));   // split: the pane's game
+        float ringR = ThemeParts.radius(a, ThemeParts.Part.COVER, PUi.dp(a, 20));
+        if (!ThemeParts.glides(a))   // a gliding ring (a theme's parts) shows the controller's place itself
+            ring.addState(new int[] {android.R.attr.state_focused}, PUi.round(Color.TRANSPARENT, ringR, PUi.col(a, R.color.bn_banana), PUi.dp(a, 3)));
+        ring.addState(new int[] {android.R.attr.state_activated}, PUi.round(Color.TRANSPARENT, ringR, PUi.col(a, R.color.bn_banana), PUi.dp(a, 3)));   // split: the pane's game
         ring.addState(new int[0], new ColorDrawable(Color.TRANSPARENT));
-        RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(0x336B4423), null, new InsetDrawable(PUi.round(Color.BLACK, PUi.dp(a, 16), 0, 0), p4));
+        RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(ThemeParts.press(a)), null, new InsetDrawable(PUi.round(Color.BLACK, ThemeParts.radius(a, ThemeParts.Part.COVER, PUi.dp(a, 16)), 0, 0), p4));
         cover.setForeground(new LayerDrawable(new Drawable[] {ripple, ring}));
 
         int nameColor = !k.building && r.status() == NO_PROFILE ? R.color.bn_text_2 : R.color.bn_text;
@@ -3174,7 +3166,7 @@ public final class Library {
                 .setPositiveButton("Pick the file", (d, w) -> KitImportUi.pick(a, taken))
                 .setNeutralButton("Open that page", (d, w) -> {
                     try { a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(KITS_PAGE))); }
-                    catch (RuntimeException e) { Toast.makeText(a, "This device has no browser.", Toast.LENGTH_LONG).show(); }
+                    catch (RuntimeException e) { Toasts.makeText(a, "This device has no browser.", Toast.LENGTH_LONG).show(); }
                 })
                 .setNegativeButton("Cancel", null).show();
     }
@@ -3542,7 +3534,7 @@ public final class Library {
                     left = PUi.button(a, "Free up space", PUi.Kind.TONAL, v -> {
                         Haptics.play(v, Haptics.Word.CLICK);
                         try { a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS)); }
-                        catch (RuntimeException e) { Toast.makeText(a, "Open Settings › Library › Storage to free some space.", Toast.LENGTH_LONG).show(); }
+                        catch (RuntimeException e) { Toasts.makeText(a, "Open Settings › Library › Storage to free some space.", Toast.LENGTH_LONG).show(); }
                     });
                     right = PUi.button(a, "Retry", PUi.Kind.SOFT, Haptics.on(Haptics.Word.CLICK, v -> openSheet.run()));
                     break;
@@ -3748,7 +3740,7 @@ public final class Library {
             if (build != null && build.failed && build.titleId.equalsIgnoreCase(s.titleId)) build = null;   // its stopped card: this build stands for it
             BuildQueue.Item qi = BuildPipeline.queued(s.titleId);
             String p = qi == null || BuildPipeline.queueNow() == null ? "" : BuildPipeline.queueNow().placeText(qi);
-            if (say) Toast.makeText(a, s.name + (p.isEmpty() ? " waits in the build queue." : " is in the build queue, " + p + "."), Toast.LENGTH_LONG).show();
+            if (say) Toasts.makeText(a, s.name + (p.isEmpty() ? " waits in the build queue." : " is in the build queue, " + p + "."), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -3764,7 +3756,7 @@ public final class Library {
      * was already saved by Prepare and picks up where it stopped, Prepare.java's job.json resume path), and hands it straight to {@link #startBuild}
      */
     void resumeBuild(LibraryScanner.Title t) {
-        if (t == null) { Haptics.play(anchor(), Haptics.Word.REJECT); Toast.makeText(a, "Open the game from Home to resume it.", Toast.LENGTH_LONG).show(); return; }
+        if (t == null) { Haptics.play(anchor(), Haptics.Word.REJECT); Toasts.makeText(a, "Open the game from Home to resume it.", Toast.LENGTH_LONG).show(); return; }
         if (GameSheet.differs(a, t)) { GameSheet.importAgain(a, this, t, CompanionPort.forTitle(catalog, t.titleId), null); return; }   // what goes in was changed since (issue #867)
         GameSheet.State s = GameSheet.resumeState(a, t, CompanionPort.forTitle(catalog, t.titleId));
         String why = startBuild(s);
@@ -3777,7 +3769,7 @@ public final class Library {
      * (Prepare.run0: a failed job whose failure offers Try anyway). The control interface's job try_anyway comes the same way (CtlPort.build)
      */
     void tryAnyway(LibraryScanner.Title t) {
-        if (t == null) { Haptics.play(anchor(), Haptics.Word.REJECT); Toast.makeText(a, "Open the game from Home to try it anyway.", Toast.LENGTH_LONG).show(); return; }
+        if (t == null) { Haptics.play(anchor(), Haptics.Word.REJECT); Toasts.makeText(a, "Open the game from Home to try it anyway.", Toast.LENGTH_LONG).show(); return; }
         GameSheet.State s = GameSheet.resumeState(a, t, CompanionPort.forTitle(catalog, t.titleId));
         s.buildAnyway = true;
         String why = startBuild(s);
