@@ -6,10 +6,10 @@ Update 1.2.0 (v327680) over the base game, SDK 6.5.0. Koei Tecmo's older KTGL en
 
 | Setting | Where | Why |
 |---|---|---|
-| Present interval table → 1 for every render mode (int and float tables) | [`patches.py`](patches.py) `CUTS`, `main` build `89048449…` | 60 fps at the same game speed: KTGL already updates the game 60 times a second; see [Frame rate](#frame-rate) |
-| Render thread's forced interval 2 ignored (`main+0x50fb7c`) | `patches.py` | the opening movie and scenes such as character creation run at 60 too |
-| Frame limiter sleeps instead of yielding (`main+0x5be4c0`–`0x5be4d0`) | `patches.py` | its yield loop spun on the host: 59.5 updates a second and 1.5 W of CPU on the Mac |
-| Render thread waits a frame instead of 16 µs (`main+0x50f8e8`–`0x50f8f4`) | `patches.py` | its wait polled about 50,000 times a second at 60 fps |
+| Present interval table → 1 for every render mode (int and float tables) | [`patches.tsv`](patches.tsv) `CUTS`, `main` build `89048449…` | 60 fps at the same game speed: KTGL already updates the game 60 times a second; see [Frame rate](#frame-rate) |
+| Render thread's forced interval 2 ignored (`main+0x50fb7c`) | `patches.tsv` | the opening movie and scenes such as character creation run at 60 too |
+| Frame limiter sleeps instead of yielding (`main+0x5be4c0`–`0x5be4d0`) | `patches.tsv` | its yield loop spun on the host: 59.5 updates a second and 1.5 W of CPU on the Mac |
+| Render thread waits a frame instead of 16 µs (`main+0x50f8e8`–`0x50f8f4`) | `patches.tsv` | its wait polled about 50,000 times a second at 60 fps |
 | GLSLC capture (`/glslc_capture/=runtime` in `shader_groups`) | [`game.tsv`](game.tsv), NSP script | 9 built-in shaders exist only as compiles of the game's own GLSLC at boot; see [Files and shaders](#files-and-shaders) |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | the NPDM declares no system resource (META +0x14 = 0): the game uses `SetHeapSize`. Link's Awakening's partition, not measured for this game |
 | `pad_layout full` | `game.tsv` | the 3D gamepad layout: the camera is on the right stick in the monastery and in battle |

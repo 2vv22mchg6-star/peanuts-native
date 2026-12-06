@@ -19,6 +19,10 @@ public final class ProfileOptionsJvmTest {
         check(!tuned.threadTuningMatches("TestModel Plus", build), "model must match exactly");
         check(!tuned.threadTuningMatches("TestModel", "another-build"), "build must match exactly");
         check(!tuned.threadTuningMatches("TestModel", null), "unidentified pack has no tuning");
+        // PEANUTS: ue_malloc rows (column 49) as build.gradle ueMallocOf writes them, passed unchanged as DM_UE_MALLOC; an older table has none
+        String ue = build + ",UE3,0x51818c0,0x329a408,0x192ec14,0x140004a4";
+        check(baseline.ueMalloc.isEmpty() && tuned.ueMalloc.isEmpty(), "a table without column 49 has no ue_malloc rows");
+        check(Profile.parse(prefix + "\t".repeat(48) + ue).get(0).ueMalloc.equals(ue), "column 49 is the ue_malloc rows");
         // PEANUTS end
         check(Profile.parseOptions(null).isEmpty(), "null -> empty");
         check(Profile.parseOptions("").isEmpty(), "empty -> empty");
