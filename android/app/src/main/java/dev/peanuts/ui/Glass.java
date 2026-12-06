@@ -43,8 +43,8 @@ public final class Glass {
 
     private static final String TAG = "PeanutsGlass";
 
-    /** How much of the card's colour lies over the background in a slab's middle (its rim gets a third of it), so the words keep standing out from
-     *  what moves behind them */
+    /** How much of the card's colour lies over the background in a slab's middle (its rim gets a third of it), so quiet text keeps 4.5:1 over the
+     *  brightest part of Lens's field where words sit (test_themes) */
     static final float READ = 0.40f;
     /** The same where a slab cannot read the background (Frost in its place): the tint carries the words alone */
     static final float READ_FALLBACK = 0.88f;

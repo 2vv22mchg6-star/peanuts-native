@@ -69,7 +69,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
         if (!running()) return;
         if (lastNs == 0) lastNs = nowNs;
         long dt = nowNs - lastNs;
-        if (dt >= MIN_FRAME_NS) {
+        if (dt >= dev.peanuts.ui.Backdrop.frameNs(this, MIN_FRAME_NS)) {   // PEANUTS: a slow theme's background draws less often (dev.peanuts.ui.Backdrop)
             phase += Math.min(dt, 100_000_000L) / 1e9;   // a long stall does not jump
             lastNs = nowNs;
             invalidate();

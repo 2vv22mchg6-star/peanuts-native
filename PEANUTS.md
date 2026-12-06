@@ -130,9 +130,10 @@ LICENSE).
    - `android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java` — (2026-11-21, Peanuts cracked) one line at the start of `drawBanana`:
      `dev.peanuts.ui.Crack.draw(...)` draws the first 900 ms of a pop as the app's peanut cracking open (PeanutArt) in a Peanuts build while the system's
      animations are on; the burst stays upstream's otherwise, and so do the gone and grow-back phases.
-   - `android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java` — (2026-11-28, themes) three lines that hand the background to the
+   - `android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java` — (2026-11-28, themes) four lines that hand the background to the
      chosen theme (`dev.peanuts.ui.Backdrop`): the first line of `onDraw` (`Backdrop.draw`: the theme draws instead, Classic answers false), `running()`'s
-     `&& Backdrop.moves(this)` (a still theme draws no frames; reduced motion stops every moving one, Classic too) and the first line of `popAt`
+     `&& Backdrop.moves(this)` (a still theme draws no frames; reduced motion stops every moving one, Classic too), `doFrame`'s least time between
+     frames (`Backdrop.frameNs`: Lens, which drifts slowly, draws 30 frames a second) and the first line of `popAt`
      (`Backdrop.taps(this, x, y)`: only Classic's peanuts crack; Winter's tap shakes a puff of snow loose). `AndroidManifest.xml`: one marked block of three providers (`dev.peanuts.ui.ThemeStart`, per process:
      the launcher's, `:game`, `:readiness`) that put the theme on each activity before its views, and the `dev.peanuts.ui.ThemePage` activity line. The
      colours need no Java hook: `src/peanuts/res/color` and `color-night` turn Banana's 15 `bn_*` colours into theme colour lists, and the overlay's copy

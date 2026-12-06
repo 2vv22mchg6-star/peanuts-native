@@ -23,9 +23,9 @@ public final class Themes {
     private Themes() {}
 
     public static final String CLASSIC = "classic", BLACK = "black", AURORA = "aurora", CONTOURS = "contours", HORIZON = "horizon", PAPER = "paper",
-            MONO = "mono", FROST = "frost", IRIDESCENT = "iridescent", GAMEART = "gameart", CUSTOM = "custom", WINTER = "winter";
+            MONO = "mono", FROST = "frost", IRIDESCENT = "iridescent", GLASS = "glass", GAMEART = "gameart", CUSTOM = "custom", WINTER = "winter";
     /** In the order the Theme page shows them */
-    public static final String[] ALL = {CLASSIC, BLACK, AURORA, CONTOURS, HORIZON, PAPER, MONO, FROST, IRIDESCENT, GAMEART, CUSTOM};
+    public static final String[] ALL = {CLASSIC, BLACK, AURORA, CONTOURS, HORIZON, PAPER, MONO, FROST, IRIDESCENT, GLASS, GAMEART, CUSTOM};
     /** Limited themes: on the Theme page (first) only once a file unlocked them (ThemeUnlock, Winter) */
     static final String[] LIMITED = {WINTER};
 
@@ -62,6 +62,7 @@ public final class Themes {
     /** Chooses a theme for this process and the next ones. The caller recreates what shows (ThemePage) */
     public static void choose(Context c, String k) {
         k = known(k);
+        if (GLASS.equals(k) && !PeanutsPrefs.glassPanelsSet(c)) PeanutsPrefs.glassPanels(c, true);   // Lens is made for glass: on, until the player sets it
         ThemeParts.changed();
         PeanutsPrefs.theme(c, k);
         key = k;
@@ -85,6 +86,7 @@ public final class Themes {
             case MONO: return "Monochrome";
             case FROST: return "Liquid frost";
             case IRIDESCENT: return "Iridescent";
+            case GLASS: return "Lens";
             case GAMEART: return "Game art";
             case CUSTOM: return "Custom";
             case WINTER: return "Winter";
@@ -103,6 +105,7 @@ public final class Themes {
             case MONO: return "Only greys, from white to black. Nothing moves.";
             case FROST: return "Frosted glass, with light shapes flowing slowly behind it.";
             case IRIDESCENT: return "Colours that shift like a soap bubble, slowly.";
+            case GLASS: return "Clear glass panels that bend the light flowing behind them.";
             case GAMEART: return "The game you are on fills both screens, softly blurred.";
             case CUSTOM: return "Your own picture or colour, with your accent.";
             case WINTER: return "Limited edition, winter 2026. Snow falls softly over both screens.";
@@ -124,11 +127,12 @@ public final class Themes {
     /** Whether the theme's ground is light whatever Android's dark mode says: Paper, Liquid frost, and Custom on its Light ground */
     public static boolean light(Context c, String k) { return PAPER.equals(k) || FROST.equals(k) || CUSTOM.equals(k) && CustomTheme.light(c); }
 
-    /** The theme's PeanutsColors style name (its name on screen, but for the two whose name has a space) */
+    /** The theme's PeanutsColors style name (its name on screen, but for the two whose name has a space and the one named for its look) */
     static String style(String k) {
         switch (known(k)) {
             case GAMEART: return "GameArt";
             case FROST: return "Frost";
+            case GLASS: return "Glass";
             default: return name(k);
         }
     }

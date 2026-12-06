@@ -1,6 +1,7 @@
 """Themes (Settings › App › Look › Theme, dev.peanuts.ui.Themes): every one of Banana's bn_* colours is a theme colour list in the Peanuts overlay,
 every theme sets every colour, Classic stays equal to upstream's two sets, text stays readable on every theme, and BananaBackgroundView keeps its
 three Backdrop lines."""
+import math
 import re
 import shutil
 import subprocess
@@ -65,7 +66,7 @@ class ThemeColours(unittest.TestCase):
         declared = set(re.findall(r'<attr name="(pn[A-Za-z0-9]+)" format="color" />', THEMES_XML.read_text(encoding='utf-8')))
         self.assertEqual(declared, attrs)
         s = styles()
-        self.assertEqual(sorted(s), sorted(['Classic', 'Black', 'Aurora', 'Contours', 'Horizon', 'Paper', 'Monochrome', 'Frost', 'Iridescent', 'GameArt', 'Winter']))
+        self.assertEqual(sorted(s), sorted(['Classic', 'Black', 'Aurora', 'Contours', 'Horizon', 'Paper', 'Monochrome', 'Frost', 'Iridescent', 'Glass', 'GameArt', 'Winter']))
         for name, items in s.items():
             self.assertEqual(set(items), attrs, name)
 
@@ -93,7 +94,7 @@ class ThemeColours(unittest.TestCase):
         java = THEMES_JAVA.read_text(encoding='utf-8')
         keys = re.findall(r'(\w+) = "([a-z]+)"', java.split('ALL')[0])
         names = {'classic': 'Classic', 'black': 'Black', 'aurora': 'Aurora', 'contours': 'Contours', 'horizon': 'Horizon', 'paper': 'Paper',
-                 'mono': 'Monochrome', 'frost': 'Liquid frost', 'iridescent': 'Iridescent', 'gameart': 'Game art', 'custom': 'Custom',
+                 'mono': 'Monochrome', 'frost': 'Liquid frost', 'iridescent': 'Iridescent', 'glass': 'Lens', 'gameart': 'Game art', 'custom': 'Custom',
                  'winter': 'Winter'}
         self.assertEqual(sorted(v for _, v in keys), sorted(names))
         for k, n in names.items():
@@ -124,13 +125,13 @@ class Readable(unittest.TestCase):
 
 
 class BackgroundHooks(unittest.TestCase):
-    def test_three_marked_lines(self):
+    def test_four_marked_lines(self):
         lines = [l for l in BACKGROUND.read_text(encoding='utf-8').splitlines() if 'dev.peanuts.ui.Backdrop.' in l]
-        self.assertEqual(len(lines), 3, lines)
+        self.assertEqual(len(lines), 4, lines)
         for l in lines:
             self.assertIn('// PEANUTS', l)
         joined = '\n'.join(lines)
-        for call in ('Backdrop.draw(this, canvas)', 'Backdrop.moves(this)', 'Backdrop.taps(this, x, y)'):
+        for call in ('Backdrop.draw(this, canvas)', 'Backdrop.moves(this)', 'Backdrop.frameNs(this, MIN_FRAME_NS)', 'Backdrop.taps(this, x, y)'):
             self.assertIn(call, joined)
 
 
@@ -317,7 +318,7 @@ class Winter(unittest.TestCase):
 
 class Parts(unittest.TestCase):
     """Theme parts (dev.peanuts.ui.ThemeParts): every theme before them keeps its look to the pixel, the shared builders ask for every surface they
-    make, the Glass switch and Custom bring parts of their own, and every short note goes through Toasts"""
+    make, Lens and Custom bring parts of their own, glass keeps quiet text readable over Lens's moving light, and every short note goes through Toasts"""
     UI = APP / 'main/java/dev/peanuts/ui'
     UPSTREAM = APP / 'main/java/dev/nxnative/android'
 
@@ -326,7 +327,7 @@ class Parts(unittest.TestCase):
 
     def test_parts_only_with_the_glass_switch_or_custom(self):
         """Every theme is as built unless the Theme page's Glass switch is on (and the theme has a background to bend) or it is Custom with parts; the switch
-        is off until the player sets it"""
+        is off until the player sets it or picks Lens"""
         body = re.search(r'static Look lookOf\(Context c, String k\) \{(.*?)\n    \}', self.src('ThemeParts.java'), re.S).group(1)
         lines = [l.strip() for l in body.strip().splitlines() if not l.strip().startswith(('/**', '*'))]
         self.assertEqual(lines, ['boolean glass = Themes.bends(k) && PeanutsPrefs.glassPanels(c);', 'if (Themes.CUSTOM.equals(k)) return CustomTheme.look(c, glass);',
@@ -335,6 +336,7 @@ class Parts(unittest.TestCase):
         self.assertIn('public static boolean glassPanels(Context c) { return of(c).getBoolean("glass_panels", false); }', prefs)
         themes = THEMES_JAVA.read_text(encoding='utf-8')
         self.assertIn('public static boolean bends(String k) { return !CLASSIC.equals(k) && !BLACK.equals(k); }', themes)
+        self.assertIn('if (GLASS.equals(k) && !PeanutsPrefs.glassPanelsSet(c)) PeanutsPrefs.glassPanels(c, true);', themes)
         java = self.src('CustomTheme.java')
         self.assertIn('static final String[] PANELS = {"solid", "frost", "glass"}, CORNERS = {"standard", "round", "square"}, FOCUSES = {"frame", "glide"};', java)
         self.assertIn('static final float[] CORNER_SCALES = {1f, 1.45f, 0.4f};', java)
@@ -413,7 +415,67 @@ class Parts(unittest.TestCase):
         self.assertIn('<item name="android:track">@drawable/pn_parts_switch_track</item>', xml)
         self.assertIn('<item name="android:thumb">@drawable/pn_parts_switch_thumb</item>', xml)
 
-    def test_glass_draws_only_when_something_moved(self):
+    def test_quiet_text_is_readable_on_lens_glass(self):
+        """Lens's field (Backdrop.lens: its ground and five pools of light moving over two minutes) under a glass panel's tint (Glass.READ of the card's
+        colour): text and quiet text 4.5 : 1 and the focus 3 : 1 at every point, on a Thor's two screens, a phone held upright and a tablet"""
+        back = self.src('Backdrop.java')
+        pools = [[float(x.rstrip('f')) for x in row.split(',')] for row in
+                 re.findall(r'\{(0\.\d+f(?:, *-?[\d.]+f){6})\}', back.split('POOLS = {')[1].split('};')[0])]
+        cols = [int(x, 16) for x in re.findall(r'0x([0-9A-F]{8})', back.split('POOL_COLOURS = {')[1].split('};')[0])]
+        ground = [int(x, 16) for x in re.findall(r'0x([0-9A-F]{8})', back.split('"lens-ground"')[1].split(';')[0])]
+        self.assertEqual((len(pools), len(cols), len(ground)), (5, 5, 3))
+        read = float(re.search(r'static final float READ = ([\d.]+)f;', self.src('Glass.java')).group(1))
+        lens = styles()['Glass']
+        rgb = lambda c: [(c >> 16) & 255, (c >> 8) & 255, c & 255]
+        hexa = lambda v: '#FF%02X%02X%02X' % tuple(round(x) for x in v)
+        card = rgb(int(lens['pnCard'][3:], 16))
+
+        def field(x, y, fw, fh, t):
+            dx, dy = fw * 0.35, fh
+            k = max(0.0, min(1.0, (x * dx + y * dy) / (dx * dx + dy * dy)))
+            i = 0 if k <= 0.55 else 1
+            u = k / 0.55 if i == 0 else (k - 0.55) / 0.45
+            a, b = rgb(ground[i]), rgb(ground[i + 1])
+            out = [a[j] + (b[j] - a[j]) * u for j in range(3)]
+            for n, p in enumerate(pools):
+                ang = t * p[5] + p[6]
+                px, py, r = fw * (p[0] + p[3] * math.sin(ang)), fh * (p[1] + p[4] * math.cos(ang * 1.31 + n)), max(fw, fh) * p[2]
+                d = math.hypot(x - px, y - py) / r
+                if d >= 1:
+                    continue
+                al = (cols[n] >> 24) / 255
+                al = al * (1 - 0.6 * d / 0.45) if d < 0.45 else al * 0.4 * (1 - (d - 0.45) / 0.55)
+                c = rgb(cols[n])
+                out = [out[j] * (1 - al) + c[j] * al for j in range(3)]
+            return out
+
+        # the thin lines of light: the brightest one counted at every point, as if a line ran under every word (the glass blurs them by about their
+        # width, so at 60 % of their own alpha)
+        lines = [int(x, 16) for x in re.findall(r'0x([0-9A-F]{8})', back.split('LENS_LINES = {')[1].split('};')[0])]
+        self.assertEqual(len(lines), 3)
+        line = max(lines, key=lambda c: (c >> 24) * sum(rgb(c)))
+
+        def lit(b):
+            al = (line >> 24) / 255 * 0.6
+            return [b[j] * (1 - al) + rgb(line)[j] * al for j in range(3)]
+
+        for screen, fw, fh in (('Thor', 731, 822), ('phone', 412, 915), ('tablet', 1280, 800)):
+            worst = None
+            for t in range(0, 120, 10):
+                for yi in range(0, 25):
+                    for xi in range(0, 25):
+                        b = lit(field(fw * xi / 24, fh * yi / 24, fw, fh, t))
+                        panel = hexa([b[j] * (1 - read) + card[j] * read for j in range(3)])
+                        if worst is None or contrast(lens['pnText2'], panel) < contrast(lens['pnText2'], worst):
+                            worst = panel
+            self.assertGreaterEqual(contrast(lens['pnText2'], worst), 4.5, '%s: quiet text on %s' % (screen, worst))
+            self.assertGreaterEqual(contrast(lens['pnText'], worst), 4.5, '%s: text on %s' % (screen, worst))
+            self.assertGreaterEqual(contrast(lens['pnAccent'], worst), 3, '%s: the focus on %s' % (screen, worst))
+
+    def test_lens_moves_and_stops(self):
+        back = self.src('Backdrop.java')
+        self.assertIn('case Themes.GLASS: lens(c, ox, oy, fw, fh, vw, vh, t); break;', back)
+        self.assertIn('Themes.GLASS.equals(k) || Themes.WINTER.equals(k))) return false;\n        return !reduced(c);', back)
         glass = self.src('Glass.java')
         self.assertIn('boolean live = now - liveAt >= LIVE_MS && Backdrop.live(r);', glass)
         self.assertIn('if (live || was == null || was != at) { e.setValue(at); v.invalidate(); }', glass)

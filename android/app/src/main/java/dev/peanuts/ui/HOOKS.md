@@ -70,7 +70,7 @@ call `Haptics` themselves, and both would play.
   `PeanutsColors.*` style (src/peanuts/res/values/peanuts_themes.xml) on a theme; `ThemeStart` (a provider per process) does it for every activity
   before its views, the Peanuts presentations call `Themes.apply` themselves. Banana's `bn_*` colours are theme colour lists in the overlay, so the colours
   need no code in `Ui` and `PUi`; their surfaces ask `ThemeParts` (below) with the same calls in both files, so the drift check above still holds
-  (its only new line is `Ui`'s import of `ThemeParts`, which `PUi` shares a package with). `Backdrop` draws the theme's background in `BananaBackgroundView` (three PEANUTS lines) as one field over both screens
+  (its only new line is `Ui`'s import of `ThemeParts`, which `PUi` shares a package with). `Backdrop` draws the theme's background in `BananaBackgroundView` (four PEANUTS lines) as one field over both screens
   (`BackgroundFlow.place`); `ThemePage` is the page of cards (the bottom screen stays with it, `AppScreens`, and is made again in a chosen theme,
   `BottomScreen.restyle`); `ThemeRing` the round ring of a starting game (StartView). `peanuts/tests/test_themes.py`.
 - `ThemeParts`, `Glass`, `FocusGlide`, `Slide`, `GlassSwitch`, `Toasts`, `Spring` — a theme's components ([THEMES.md](../../../../../../../../peanuts/docs/THEMES.md), the

@@ -72,7 +72,7 @@ A screen built from these takes a theme's parts without a line of its own, and s
   frosted check boxes and radio buttons that fill with the accent, a frosted capsule field whose rim takes the accent with the focus, and dialogs of
   glass (the device's background blur behind them where it has one).
 
-With the Glass switch off, every theme (Classic, Black, Aurora, Contours, Horizon, Paper, Monochrome, Liquid frost, Iridescent, Game art,
+With the Glass switch off, every theme (Classic, Black, Aurora, Contours, Horizon, Paper, Monochrome, Liquid frost, Iridescent, Lens, Game art,
 Winter) has the built look: every call returns the drawable its builder made before, so these themes look exactly as they did. Custom with solid
 panels, standard corners and the frame is the built look too.
 
@@ -92,10 +92,19 @@ pages and dialogs only fade, and nothing dips or grows.
 The **Glass** switch at the top of the Theme page gives every theme with a background the glass look: glass cards and a glass strip under the status
 bar, frosted controls, capsule buttons, a gliding ring of glass as the controller's focus, covers with a rim of light, the spring, glass notes and
 glass dialogs. Classic (its peanuts are drawn apart from the field) and Black have no background for glass to bend, so the switch is off there. It is
-off until the player sets it. Custom keeps its own corners and focus under it.
+off until the player sets it; choosing Lens turns it on until then. Custom keeps its own corners and focus under it.
 
 A glass card is clear at its rim, where the picture bends the most and splits into its colours, and has the card's colour laid over its middle,
 where words sit (a third of it at the rim).
+
+## Lens
+
+Lens is the theme made for glass: a deep ink ground with five pools of coloured light (electric blue, violet, sea teal, magenta, sky) that wander
+slowly over both screens (a turn in about 70 to 110 s), thin lines of light flowing sideways and small soft points drifting up, so the glass has
+something to bend; pearl primary buttons and a sky-blue focus. It drifts a few dp a second, so it draws 30 frames a second, and its pools are
+painted once a frame at a quarter of a pixel per dp (soft enough to look the same) for both screens and every glass card together. The tint in the middle of its glass (`Glass.READ`) is chosen so text and quiet text
+keep 4.5 : 1 over the brightest point the moving field reaches under a card, with the brightest line under every word, on a Thor's two screens, a
+phone held upright and a tablet (`peanuts/tests/test_themes.py`).
 
 ## Custom
 
