@@ -1963,7 +1963,10 @@ static int prep_depth_list(void) {
     free(d); fclose(f);
     return zero + gl ? zero > gl : -1;
 }
-// PEANUTS: the pixel-input cover pairs are left out of the preparing step (vka_ppcover.h); DM_VK_PSO_PREP_COVER=1 keeps them
+// PEANUTS: the pixel-input cover pairs (vka_ppcover.h) are prepared by default: their vertex shaders' parts are reused by the real programs' background builds. Hyrule
+// Warriors: Age of Calamity unseeded on the AYN Thor (2026-12-06): with them 22 misses, 681 draws skipped, longest wait 91 ms, ~7 ms a background build; without
+// them 115 misses, 42,240 draws skipped, longest wait 6.0 s, ~150 ms a build. Yoshi's Crafted World (seeded) lost nothing without them but gained 29 s of start.
+// DM_VK_PSO_PREP_COVER=0 leaves them out
 static void pcl_open(void) {
     if (!V.gpl) return;
     if (g_pc_path[0]) snprintf(g_pcl_path, sizeof g_pcl_path, "%s.parts", g_pc_path);
@@ -1985,10 +1988,10 @@ static void pcl_open(void) {
     size_t mn = 0; uint8_t *md = prep_full() ? pl_slurp(getenv("DM_PROFILE_MANIFEST"), &mn) : NULL; size_t nm = mn / sizeof(prec);
     if (nm) { uint8_t *both = realloc(qd, (nq + nm) * sizeof(prec)); if (both) { memcpy(both + nq * sizeof(prec), md, nm * sizeof(prec)); qd = both; nq += nm; } else nm = 0; }
     free(md);
-    size_t ncps = 0, all_pairs = pn / 16; g_npairs = pd ? (VKA_ENV("DM_VK_PSO_PREP_COVER", 0) ? all_pairs : vkpc_drop_cover(pd, all_pairs, &ncps)) : 0;   // PEANUTS: the pixel-input cover pairs left out
+    size_t ncps = 0, all_pairs = pn / 16; g_npairs = pd ? (VKA_ENV("DM_VK_PSO_PREP_COVER", 1) ? all_pairs : vkpc_drop_cover(pd, all_pairs, &ncps)) : 0;   // PEANUTS: the pixel-input cover pairs left out
     if (nm) VLOG("shader parts: %zu programs of the profile's real-play manifest (DM_PROFILE_MANIFEST) added to the preparing step", nm);   // PEANUTS
     if (g_npairs < all_pairs) VLOG("shader parts: %zu of the profile's %zu pairs left out of the preparing step: vertex shaders paired only with %zu pixel-input cover shader(s) "
-                                   "(vertex output padding, not programs the game draws; DM_VK_PSO_PREP_COVER=1 prepares them)", all_pairs - g_npairs, all_pairs, ncps);
+                                   "(vertex output padding, not programs the game draws; DM_VK_PSO_PREP_COVER=0)", all_pairs - g_npairs, all_pairs, ncps);
     g_pairs = g_npairs + nq ? calloc(g_npairs + nq, sizeof *g_pairs) : NULL; if (!g_pairs) g_npairs = nq = 0;
     for (size_t i = 0; i < g_npairs; i++) { memcpy(g_pairs[i].md[0], pd + 16 * i, 8); memcpy(g_pairs[i].md[1], pd + 16 * i + 8, 8); g_pairs[i].n = 2; g_pairs[i].samples = 1; }
     g_pairs_id = g_npairs ? fnv(pd, g_npairs * 16, 1469598103934665603ull) : 0;

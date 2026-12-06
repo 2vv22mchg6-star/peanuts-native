@@ -2,11 +2,13 @@
 // The preparing step's pairs (vka_pso.c pcl_open, DM_PROFILE_PAIRS) without the pixel-input cover pairs, free of Vulkan so the unit tests (dm/host/tests/t_android_ppcover.c)
 // can check it. shader_split.py's separable_pairs and unity_pass_pairs pair every single-stage vertex shader with the few pixel shaders whose inputs cover all the others',
 // for vertex output padding (vs_pad). Those rows are no program the game draws, and their shader parts are never linked on the frame path: the cover's fragment part
-// matches no real pixel shader, and a vertex part is keyed by the pair's layout too. Yoshi's Crafted World prepared 5,029 of them in 27 s for 10 links against 123 misses
+// matches no real pixel shader. Yoshi's Crafted World prepared 5,029 of them in 27 s for 10 links against 123 misses
 // (2026-12-06); 49 release games had only those.
 // A cover pixel shader: paired with at least max(64, rows / 8) vertex shaders. A row is left out when its pixel shader is a cover one and its vertex shader has no other
 // partner, so a real pair list that shares a pixel shader widely keeps every vertex shader that has a pair of its own. Over all profiles (2026-12-06): 441,157 of
 // 1,695,519 rows, every one from pso_pairs.tsv or an all-vertex x all-pixel table.
+// Used only with DM_VK_PSO_PREP_COVER=0 (default 1, vka_pso.c pcl_open): the cover pairs' vertex parts make the real programs' background builds ~20x cheaper
+// (Age of Calamity unseeded, 2026-12-06), so they are prepared by default.
 #ifndef VKA_PPCOVER_H
 #define VKA_PPCOVER_H
 #include <stddef.h>
