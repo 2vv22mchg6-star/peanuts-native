@@ -390,10 +390,13 @@ class CtlTest(unittest.TestCase):
             self.assertIn(call, up)
         self.assertIn('prefsBool("steps", titleId)', up)
         disp = gs[gs.index('private static void display('):]; disp = disp[:disp.index('\n    }')]
-        self.assertIn('setDisplay(a, g.titleId, w)', disp)
+        self.assertIn('setDisplay(a, g, w)', disp)   # PEANUTS: the opened card's Fill (#701 review)
         self.assertNotIn('Prefs.stretch(a, g.titleId, w == 1)', disp, 'the dialog stores through setDisplay')
-        helper = gs[gs.index('static void setDisplay('):]; helper = helper[:helper.index('\n    }')]
-        for part in ('Prefs.stretch(a, id, w == 1)', 'Prefs.aspect(a, id, ScreenShape.CHOICE)', 'filling(a, id)', 'Prefs.aspect(a, id, null)'):
+        # PEANUTS: both setDisplay forms (the control's by title, the dialog's by the opened card) store through one helper
+        self.assertIn('static void setDisplay(android.content.Context a, String id, int w) { storeDisplay(a, id, w, filling(a, id)); }', gs)
+        self.assertIn('static void setDisplay(android.content.Context a, Game g, int w) { storeDisplay(a, g.titleId, w, filling(a, g)); }', gs)
+        helper = gs[gs.index('private static void storeDisplay('):]; helper = helper[:helper.index('\n    }')]
+        for part in ('Prefs.stretch(a, id, w == 1)', 'Prefs.aspect(a, id, ScreenShape.CHOICE)', 'wasFilling', 'Prefs.aspect(a, id, null)'):
             self.assertIn(part, helper)
 
     # ---- game, the running game's live controls (GameLive) ----

@@ -241,6 +241,15 @@ public final class ProfileOptionsJvmTest {
         fill.aspectPlan = "";
         check(fill.fillable(v190), "and with no aspect_plan rows at all");
 
+        // PEANUTS: two cards of one title on two builds (#701 review): a 1.6.0 folder and a 1.9.0 .nup, Fill stored for the title. Each card's dialog, checked item and
+        // row value follow its own pack's build, not the card played last
+        Profile two = Profile.parse(oldLine).get(0);
+        two.aspectPlan = v160 + ",ratio_fmov,m0xe0ad68,0018211e";
+        check(two.filling(v160, true), "the 1.6.0 card: Fill offered and stored, so it is the checked item");
+        check(!two.filling(v190, true), "the 1.9.0 card: Fill not offered there, so Fit or Stretch is checked although Fill is stored");
+        check(!two.filling(v160, false), "the 1.6.0 card without Fill stored (none, or a fixed shape such as 4:3): not filling");
+        check(two.filling(null, true), "a card whose pack cannot be read: as the profile has it");
+
         System.out.println("ok");
     }
 }

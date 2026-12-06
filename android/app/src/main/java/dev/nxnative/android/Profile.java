@@ -94,6 +94,10 @@ final class Profile {
     // PEANUTS: Display › Fill for a pack whose main build is mainBuild (null: not known): the host's camera patch (aspect rows) holds for every build, aspect_plan
     // rows only for the builds they name, as the game's start passes them (GameActivity). Rows for another build offered Fill that then kept 16:9 (issue #362)
     boolean fillable(String mainBuild) { return !cameraAspects.isEmpty() || (!aspectPlan.isEmpty() && aspectPlanMatches(mainBuild)); }
+    // PEANUTS: Fill as a card's choice: offered for that card's main build and stored for the title (fillStored: GameSettings reads the stored ScreenShape.CHOICE,
+    // so Profile, which many tests compile on its own, does not need ScreenShape). The Display dialog, its checked item, the row's value and a stored Fill's
+    // clearing take the build of the card they are about (GameSettings: the opened card), not the title's card played last (#701 review)
+    boolean filling(String mainBuild, boolean fillStored) { return fillable(mainBuild) && fillStored; }
     boolean aspectPlanMatches(String mainBuild) {
         if (aspectPlan.isEmpty() || mainBuild == null) return true;
         for (String row : aspectPlan.split(";"))
