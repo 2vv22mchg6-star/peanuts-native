@@ -175,7 +175,7 @@ static _Atomic uint64_t g_save_ns_total, g_hy_draws, g_pw_wait_ns;
 // PEANUTS: startup pipeline prewarm and its progress counters.
 static void pw_load(void); static void pw_start(int wait); static int pw_save(void);
 static void cw_start(void);   // PEANUTS: the compute warm-up (cw_main)
-static void pcl_open(void); static void pcl_save(int force); static void pp_prepare(void); static _Atomic int g_pcl_due;   // PEANUTS: the shader parts' cache and the preparing step (below)
+static void pcl_open(void); static void pcl_save(int force); static void pcl_fold(void); static void pp_prepare(void); static _Atomic int g_pcl_due;   // PEANUTS: the shader parts' cache and the preparing step (below)
 static int g_pw_startup;
 static _Atomic int g_pw_start_total = -1;   // -1 before the startup phase is decided
 static _Atomic uint32_t g_pw_processed;
@@ -384,6 +384,7 @@ void vka_pso_prepare_launch(void) {
         }
     }
     pp_prepare();   // PEANUTS: the shader parts of the profile's programs, before the game starts (below)
+    pcl_fold();   // PEANUTS: then the in-game parts cache (below)
     atomic_store(&g_pw_start_total, 0);
 }
 
@@ -742,6 +743,19 @@ enum { LM_MAKE, LM_FETCH, LM_DISCARD };
 static VkPipelineCache g_pcl; static _Atomic uint64_t g_pcl_made, g_ft_n, g_ft_miss, g_ft_ns, g_ft_max_ns;
 static _Atomic uint64_t g_ft_pre_miss, g_ft_fs_miss;   // PEANUTS: the fetches that missed by part: pre-rasterization (or both in one library), fragment shader (its pre-rasterization part found)
 #define GPL_YES ((VkPipeline)(uintptr_t)1)
+// PEANUTS: the in-game parts cache. Once the game runs (pcl_ingame, after the preparing step) the main parts cache is only read: a part it holds is made from it
+// (FAIL_ON_PIPELINE_COMPILE_REQUIRED, no compile, nothing added), any other part compiles into g_pcl_dt, a small cache saved alone (<parts>.delta). A save copied
+// and wrote the whole main cache while the game ran: Tears of the Kingdom's 418 MB seven times in seven minutes, and a frame-path fetch waited 78-129 ms behind
+// the copy (vkGetPipelineCacheData holds the driver's cache). The next start merges the delta into the main cache before the game (pcl_open, pcl_fold)
+static VkPipelineCache g_pcl_dt; static _Atomic int g_pcl_ig;
+static VkResult parts_create(VkPipelineCache pc, const VkGraphicsPipelineCreateInfo *ci, VkPipeline *p) {
+    if (!pc || pc != g_pcl || !atomic_load_explicit(&g_pcl_ig, memory_order_acquire)) return vk.vkCreateGraphicsPipelines(V.dev, pc, 1, ci, NULL, p);
+    VkGraphicsPipelineCreateInfo c = *ci; c.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
+    VkResult r = vk.vkCreateGraphicsPipelines(V.dev, g_pcl, 1, &c, NULL, p);
+    if (r != VK_PIPELINE_COMPILE_REQUIRED) return r;   // (made from the main cache, or refused)
+    *p = VK_NULL_HANDLE;
+    return vk.vkCreateGraphicsPipelines(V.dev, g_pcl_dt, 1, ci, NULL, p);   // (a fetch keeps its FAIL flag: from the delta or not at all)
+}
 // PEANUTS end
 static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT part, int *refused, uint64_t vs, uint64_t fs, int how) {   // PEANUTS: how
     uint64_t h = fnv(key, klen, 1469598103934665603ull);
@@ -751,7 +765,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     if (how == LM_DISCARD) {
         VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, .pNext = shp && (g_pre_adapt & A_NORI) ? NULL : ci->pNext, .flags = part};
         ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | (g_pre_adapt & A_RETAIN ? VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0);
-        VkPipeline p = VK_NULL_HANDLE; VkResult r = vk.vkCreateGraphicsPipelines(V.dev, pc, 1, ci, NULL, &p);
+        VkPipeline p = VK_NULL_HANDLE; VkResult r = parts_create(pc, ci, &p);   // PEANUTS: parts_create (the in-game cache)
         ci->pNext = li.pNext;
         if (!r && p) { vk.vkDestroyPipeline(V.dev, p, NULL); atomic_fetch_add(&g_pcl_made, 1); return GPL_YES; }
         return VK_NULL_HANDLE;
@@ -773,7 +787,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
                                   | (how == LM_FETCH ? VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT : 0);   // PEANUTS: LM_FETCH
     uint64_t t0 = now_ns();
     int bs = how == LM_FETCH ? -1 : build_begin(g_lib_name[kind], vs, fs);   // PEANUTS: (a fetch compiles nothing)
-    VkPipeline p = VK_NULL_HANDLE; VkResult r = vk.vkCreateGraphicsPipelines(V.dev, shp && (g_pre_adapt & A_NOCACHE) ? VK_NULL_HANDLE : pc, 1, ci, NULL, &p);   // PEANUTS: pc
+    VkPipeline p = VK_NULL_HANDLE; VkResult r = parts_create(shp && (g_pre_adapt & A_NOCACHE) ? VK_NULL_HANDLE : pc, ci, &p);   // PEANUTS: pc, parts_create (the in-game cache)
     if (bs >= 0) build_end(bs);   // PEANUTS
     ci->pNext = li.pNext;
     double ms_ = (now_ns() - t0) / 1e6;
@@ -1855,13 +1869,14 @@ void vka_pso_async_line(char *out, size_t n) {
 // (all zero, samples 1: what a program set by the game or listed by the profile is prepared with). 64 bytes in the learned programs' file
 typedef struct { uint8_t md[6][8]; uint8_t n, fs_variant, alpha_func, a2c, samples, depth_clamp, poly_mode, pad; uint32_t vin_u, vin_s; } prec;
 _Static_assert(sizeof(prec) == 64, "prec is a file record");
-typedef struct { uint64_t magic, lib, pairs_id; uint32_t pairs_done, learn_done, depth_zero, pad; } pstamp;
+typedef struct { uint64_t magic, lib, pairs_id; uint32_t pairs_done, learn_done, depth_zero, learn_main; } pstamp;   // PEANUTS: learn_main (was pad, 0): of learn_done, those in the main file (the rest in <parts>.delta)
 #define PSTAMP_MAGIC 0x3250524750544e50ull   // "PNTPGRP2"
 static prec *g_pairs, *g_learn; static size_t g_npairs, g_nlearn, g_learn_cap, g_learn_saved; static uint64_t g_pairs_id;
 static uint64_t *g_pl_set; static size_t g_pl_cap, g_pl_n;   // the programs known (pairs and learned), by a hash free of the stages' order; under g_pl_mu
 static pthread_mutex_t g_pl_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint32_t g_pairs_done, g_learn_done; static _Atomic int g_prep_depth_zero = -1;   // -1: no run has said yet
 static char g_pcl_path[1100], g_pl_path[1200]; static uint64_t g_pcl_saved, g_pcl_save_ns;
+static char g_pcd_path[1200]; static uint32_t g_learn_main; static int g_pcl_fold;   // PEANUTS: the in-game parts cache's file, the learned programs the main file holds, a delta merged at the start (pcl_fold saves the main file)
 static _Atomic uint64_t g_pp_made, g_pp_none, g_pp_ns, g_pp_quick;   // PEANUTS: g_pp_quick
 static _Atomic uint64_t g_pf_set, g_pf_new, g_pf_made, g_pf_ns;
 static _Atomic uint64_t g_ln_n, g_ln_ns, g_ln_max_ns, g_ln_unready;   // the frame path's links (gfx_obtain) and the misses whose shader parts the cache lacked
@@ -1984,7 +1999,7 @@ static void pcl_open(void) {
     size_t keep_max = (size_t)VKA_ENV("DM_VK_PSO_PARTS_KEEP_MB", 640) << 20; int kept = 0;
     if (st && sn == sizeof *st && st->magic == PSTAMP_MAGIC) {
         atomic_store(&g_prep_depth_zero, st->depth_zero ? 1 : 0);   // (the last run's depth mode holds whatever the cache)
-        if (n && st->lib == vka_shader_lib_id() && st->pairs_id == g_pairs_id) { pdone = st->pairs_done; ldone = st->learn_done; }
+        if (n && st->lib == vka_shader_lib_id() && st->pairs_id == g_pairs_id) { pdone = st->pairs_done; ldone = st->learn_done; g_learn_main = st->learn_main <= ldone ? st->learn_main : ldone; }
         else if (n && n <= keep_max) kept = 1;   // PEANUTS: another library's or another list's parts: kept, walked again (above)
         else n = 0;   // started empty
     } else if (n && n <= keep_max) kept = 1; else n = 0;   // PEANUTS: kept (above)
@@ -2007,6 +2022,24 @@ static void pcl_open(void) {
     if (r) g_pcl = VK_NULL_HANDLE;
     if (!n) { atomic_store(&g_pairs_done, 0); atomic_store(&g_learn_done, 0); }
     free(data);
+    // PEANUTS: the parts the last runs compiled while the game ran (<parts>.delta, pcl_save): merged into the main cache, which pcl_fold saves before the game. A delta that
+    // does not read or merge: the learned programs it held count as not prepared (the stamp's learn_main), so this start prepares them again
+    if (g_pcl_path[0]) snprintf(g_pcd_path, sizeof g_pcd_path, "%s.delta", g_pcl_path);
+    size_t dn = 0; void *dd = g_pcl ? pl_slurp(g_pcd_path, &dn) : NULL; int dok = 0;
+    if (dd && dn > 32 && vk.vkMergePipelineCaches && vk.vkDestroyPipelineCache) {
+        uint32_t hl, ver, vendor, devid; uint8_t uuid[VK_UUID_SIZE];
+        memcpy(&hl, dd, 4); memcpy(&ver, (uint8_t *)dd + 4, 4); memcpy(&vendor, (uint8_t *)dd + 8, 4); memcpy(&devid, (uint8_t *)dd + 12, 4); memcpy(uuid, (uint8_t *)dd + 16, VK_UUID_SIZE);
+        VkPipelineCache tmp = VK_NULL_HANDLE; VkPipelineCacheCreateInfo di = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = dn, .pInitialData = dd};
+        if (hl >= 32 && ver == VK_PIPELINE_CACHE_HEADER_VERSION_ONE && vendor == V.props.vendorID && devid == V.props.deviceID && !memcmp(uuid, V.props.pipelineCacheUUID, VK_UUID_SIZE)
+            && !vk.vkCreatePipelineCache(V.dev, &di, NULL, &tmp)) {
+            dok = !vk.vkMergePipelineCaches(V.dev, g_pcl, 1, &tmp);
+            vk.vkDestroyPipelineCache(V.dev, tmp, NULL);
+        }
+    }
+    free(dd);
+    if (dok) { g_pcl_fold = 1; atomic_fetch_add(&g_pcl_made, 1); g_learn_main = atomic_load(&g_learn_done); VLOG("shader parts cache: %zu bytes compiled in earlier runs' play (%s) merged", dn, g_pcd_path); }
+    else if (atomic_load(&g_learn_done) > g_learn_main) { VLOG("shader parts cache: %s %s: %u learned programs prepared again", g_pcd_path, dn ? "did not merge" : "is gone", atomic_load(&g_learn_done) - g_learn_main);
+                                                          atomic_store(&g_learn_done, g_learn_main); }
     VLOG("shader parts cache %s: %zu bytes read; programs: %zu of the profile (%u prepared), %zu set by the game in earlier runs (%u prepared)%s%s", g_pcl_path[0] ? g_pcl_path : "(not kept)", n,
          g_npairs, (unsigned)atomic_load(&g_pairs_done), g_nlearn, (unsigned)atomic_load(&g_learn_done), g_pcl ? "" : "; no cache made: the parts go into the pipelines' cache",
          prep_full() ? "" : "; under DM_VK_PSO_PREP_MEM_MB of memory: only the programs whose draws missed are prepared, not the profile's lists");
@@ -2026,24 +2059,39 @@ static void pcl_save(int force) {
     if (made == g_pcl_saved) return;
     // (the copy holds the driver's cache for its 250 MB: a fetch on the frame path waited 78 ms for one. Not every minute: when the background thread has caught
     // up with the game's programs (pf_main), at a forced save, else every ten minutes)
-    if (!force && t - g_pcl_save_ns < 600000000000ull) return;
+    // PEANUTS: once the game runs, only the in-game cache is copied and written (<parts>.delta, small): no ten-minute floor then, a minute
+    int ig = atomic_load(&g_pcl_ig) && g_pcl_dt && g_pcd_path[0];
+    if (!force && t - g_pcl_save_ns < (ig ? 60000000000ull : 600000000000ull)) return;
     g_pcl_save_ns = t;
-    pstamp st = {PSTAMP_MAGIC, vka_shader_lib_id(), g_pairs_id, atomic_load(&g_pairs_done), atomic_load(&g_learn_done), (uint32_t)(atomic_load(&g_prep_depth_zero) > 0), 0};   // (read before the copy: no more than it holds)
+    uint32_t ld = atomic_load(&g_learn_done);
+    pstamp st = {PSTAMP_MAGIC, vka_shader_lib_id(), g_pairs_id, atomic_load(&g_pairs_done), ld, (uint32_t)(atomic_load(&g_prep_depth_zero) > 0), ig ? g_learn_main : ld};   // (read before the copy: no more than it holds)   // PEANUTS: learn_main
+    VkPipelineCache c = ig ? g_pcl_dt : g_pcl; const char *path = ig ? g_pcd_path : g_pcl_path;   // PEANUTS
     size_t n = 0; void *d = NULL; VkResult gr = VK_INCOMPLETE;
     for (int tr = 0; tr < 3 && gr == VK_INCOMPLETE; tr++) {
-        size_t q = 0; if (vk.vkGetPipelineCacheData(V.dev, g_pcl, &q, NULL) || !q) { gr = VK_ERROR_UNKNOWN; break; }
+        size_t q = 0; if (vk.vkGetPipelineCacheData(V.dev, c, &q, NULL) || !q) { gr = VK_ERROR_UNKNOWN; break; }
         n = q + q / 4; free(d); d = malloc(n); if (!d) { gr = VK_ERROR_OUT_OF_HOST_MEMORY; break; }
-        gr = vk.vkGetPipelineCacheData(V.dev, g_pcl, &n, d);
+        gr = vk.vkGetPipelineCacheData(V.dev, c, &n, d);
     }
     if (gr == VK_SUCCESS) {
-        char tmp[1200], sp[1200], stt[1300]; snprintf(tmp, sizeof tmp, "%s.tmp", g_pcl_path); snprintf(sp, sizeof sp, "%s.done", g_pcl_path); snprintf(stt, sizeof stt, "%s.done.tmp", g_pcl_path);
-        unlink(sp);   // (a cache file without its stamp is started empty: never a stamp ahead of its file)
-        if (pc_write_atomic(g_pcl_path, tmp, d, n) && pc_write_atomic(sp, stt, &st, sizeof st)) {
+        char tmp[1300], sp[1200], stt[1300]; snprintf(tmp, sizeof tmp, "%s.tmp", path); snprintf(sp, sizeof sp, "%s.done", g_pcl_path); snprintf(stt, sizeof stt, "%s.done.tmp", g_pcl_path);
+        if (!ig) unlink(sp);   // (a cache file without its stamp is walked again: never a stamp ahead of its file)   // PEANUTS: a delta is written before its stamp instead (an older stamp holds less)
+        if (pc_write_atomic(path, tmp, d, n) && pc_write_atomic(sp, stt, &st, sizeof st)) {
             g_pcl_saved = made;
-            VLOG("shader parts cache: %zu bytes written to %s (%u of the profile's programs and %u of the game's own prepared), %.0f ms", n, g_pcl_path, st.pairs_done, st.learn_done, (now_ns() - t) / 1e6);
-        } else VRED_ONCE("shader parts cache not written to %s", g_pcl_path);
+            if (!ig) { g_learn_main = ld; if (g_pcd_path[0]) unlink(g_pcd_path); g_pcl_fold = 0; }   // PEANUTS: the main file holds the merged delta now
+            VLOG("shader parts cache: %zu bytes written to %s (%u of the profile's programs and %u of the game's own prepared), %.0f ms", n, path, st.pairs_done, st.learn_done, (now_ns() - t) / 1e6);
+        } else VRED_ONCE("shader parts cache not written to %s", path);
     }
     free(d);
+}
+// PEANUTS: before the game (vka_pso_prepare_launch): a delta merged at the start is saved into the main file (when the preparing step did not save it already), then the
+// in-game cache is made: from here on parts compile into it (parts_create) and saves write it alone
+static void pcl_fold(void) {
+    if (!g_pcl || !g_pcl_path[0]) return;
+    if (g_pcl_fold) { pthread_mutex_lock(&g_save_mu); pcl_save(1); pthread_mutex_unlock(&g_save_mu); }
+    if (atomic_load(&g_pcl_ig) || !VKA_ENV("DM_VK_PSO_PARTS_DELTA", 1)) return;
+    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    if (!vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pcl_dt)) atomic_store_explicit(&g_pcl_ig, 1, memory_order_release);
+    else g_pcl_dt = VK_NULL_HANDLE;
 }
 // The shader parts of one program, compiled into the driver's cache (or found there). 1 = made; 0 = not a program of this kind (a missing shader, mesh, compute) or refused
 static int prog_parts(const prec *r) {
