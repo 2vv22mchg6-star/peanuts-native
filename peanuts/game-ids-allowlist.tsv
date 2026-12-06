@@ -1,11 +1,5 @@
 # Game IDs that shared code names today (peanuts/scripts/check_game_ids.py). This list only shrinks: each row is a game
 # that a profile key or a profile row should describe instead (peanuts/docs/ARCHITECTURE.md). path	id	kind
-android/app/src/main/java/dev/nxnative/android/ScreenMode.java	010055D009F78000	title
-android/app/src/main/java/dev/nxnative/android/ScreenMode.java	01006BB00C6F0000	title
-android/app/src/main/java/dev/nxnative/android/ScreenMode.java	0100F7E00C70E000	title
-android/app/src/main/java/dev/peanuts/build/GameEnv.java	01006BB00C6F0000	title
-android/app/src/main/java/dev/peanuts/ui/FontGate.java	01006B601380E000	title
-android/app/src/main/java/dev/peanuts/ui/FontGate.java	01008CF01BAAC000	title
 dm/gfx/vk_android/vka_present.c	01007A2027548000	title
 dm/host/hle_fpslock.c	38f59cbda2eb9c44b72f94c4d25935a2	build of 010018E011D92000
 dm/host/hle_fpslock.c	3c10ec35c5ef4c3686b4053afb0e58e7	build of 010056B015FE8000
@@ -20,9 +14,6 @@ dm/host/hle_fpslock.c	9f221e1afa65ba5443e955158ab97da8	build of 01008CF01BAAC000
 dm/host/hle_fpslock.c	a16802625e7826bf83b6f9708e475b91	build of 01008DB008C2C000
 dm/host/hle_fpslock.c	a3b75bcd3311385aeed67fbeeb79cbb7	build of 0100ABF008968000
 dm/host/hle_fpslock.c	c9a3dd7702075ecd90101f4555389582	build of 0100B04011742000
-dm/host/hle_uemalloc.c	feae83dc9e9fb34c77d0a62f1fa9ae9f	build of 0100ACD0163D0000
-dm/host/loader.c	277178b7dba1b6d4949a84778d4abc58	build of 0100F2C0115B6000
-dm/host/loader.c	4b159f0f7a360669738390ee8657b4f0	build of 01007300020FA000
 dm/tools/android_replay.py	040074A01BF12000	title
 dm/tools/check_thread_cuts.py	010038B015560000	title
 dm/tools/check_thread_cuts.py	01006BB00C6F0000	title

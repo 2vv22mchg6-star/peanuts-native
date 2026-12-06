@@ -79,6 +79,7 @@ static void host_preload(int argc, char **argv) {
       if (!pp || !*pp) die("[RED] DM_RUNTIME_PROFILE build with no DM_PROFILE_PATH: the generic host has no game profile to load");
       const char *err = profile_rt_load(pp);
       if (err) die("[RED] profile: %s (%s)", err, pp);
+      { char ov[256]; profile_rt_env_overrides(ov, sizeof ov); if (*ov) LOG("profile: environment overrides %s", ov); }
       const char *sw = profile_rt_load_seed(getenv("DM_PROFILE_SEED"));
       if (sw) LOG("[RED] %s", sw);
     }

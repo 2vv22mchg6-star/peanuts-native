@@ -148,37 +148,73 @@ public final class Kits {
     /**
      * The game index the launcher reads (Profile.all, BuildConfig.NX_PROFILES's rows), with the rows of the releases' kits-index-&lt;version&gt;.tsv of this app
      * version in place of the APK's: a fix release can add a game version (a new build row in game.tsv) or change what Home and the sheet show of a game,
-     * with no app update. Only rows of games the APK has are taken (a game is never added this way), in the APK's order; read once a process (Profile caches
-     * it), so a newer index counts from the next start. A bundled APK, or no fetched index: the APK's table as it is.
+     * with no app update. A row of a game the APK lacks adds that game after the APK's own (C4: a build kit adds a game), but only a data-only one (addProblem):
+     * a game whose profile has code (patches.py) comes only with an APK. Read once a process (Profile caches it), so a newer index counts from the next start.
+     * A bundled APK, or no fetched index: the APK's table as it is. The index file is kept only when the releases' key signed it (refresh)
      */
     public static String index(String apkTable) {
         if (!remote() || app == null) return apkTable;
         File f = new File(dir(app), INDEX);
         if (!f.isFile()) return apkTable;
-        try { return overlay(apkTable, new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8), BuildConfig.VERSION_NAME); }
+        try { return overlay(apkTable, new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8), BuildConfig.VERSION_NAME, NOT_ADDED::put); }
         catch (IOException e) { return apkTable; }
     }
 
-    /** index(): the APK's table with the fetched rows of its games in place; the APK's table when fetched is not an index of this app version */
-    static String overlay(String apkTable, String fetched, String appVersion) {
+    /** Games the index in hand names and does not add (addProblem), with why: Profile.missing says it to the player */
+    private static final Map<String, String> NOT_ADDED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Why the index does not add this game (its profile has code, or its row is not of this app build), null when it names none such */
+    public static String notAdded(String titleId) { return titleId == null ? null : NOT_ADDED.get(titleId); }
+
+    /** The index column (Profile.parse, build.gradle codeOf) that says the game's profile has code: "1" with a patches.py */
+    static final int CODE_COLUMN = 48;
+
+    /** index(): the APK's table with the fetched rows of its games in place, then the data-only games it adds; the APK's table when fetched is not an index of this app version */
+    static String overlay(String apkTable, String fetched, String appVersion) { return overlay(apkTable, fetched, appVersion, null); }
+
+    /** overlay; notAdded, when not null, gets each game the index would add and does not, with why (addProblem) */
+    static String overlay(String apkTable, String fetched, String appVersion, java.util.function.BiConsumer<String, String> notAdded) {
         String[] lines = fetched.split("\n");
         List<String> head = Arrays.asList(lines[0].split("\t"));
         if (!head.contains("# build kit index") || !head.contains("format 1") || !head.contains("app " + appVersion)) return apkTable;
-        Map<String, String> rows = new HashMap<>();
+        Map<String, String> rows = new java.util.LinkedHashMap<>();   // the index's order: the games it adds come in it
         for (String l : lines) {
             if (l.startsWith("#")) continue;
             String[] c = l.split("\t", -1);
             if (c.length >= 5 && c[0].matches("[0-9A-F]{16}")) rows.put(c[0], l);
         }
         StringBuilder out = new StringBuilder();
+        java.util.Set<String> own = new java.util.HashSet<>();
+        int width = 0;   // the APK's rows' columns: a row the index adds must have as many
         for (String l : apkTable.split("\n")) {
             int t = l.indexOf('\t');
             String id = t > 0 ? l.substring(0, t) : "";
             String r = rows.get(id);
             boolean same = r != null && r.split("\t", -1).length == l.split("\t", -1).length;
             out.append(out.length() > 0 ? "\n" : "").append(same ? r : l);
+            own.add(id);
+            width = Math.max(width, l.split("\t", -1).length);
+        }
+        for (Map.Entry<String, String> e : rows.entrySet()) {
+            if (own.contains(e.getKey())) continue;
+            String why = addProblem(e.getValue(), width);
+            if (why != null) { if (notAdded != null) notAdded.accept(e.getKey(), why); continue; }
+            out.append(out.length() > 0 ? "\n" : "").append(e.getValue());
         }
         return out.toString();
+    }
+
+    /**
+     * Why an index row of a game the APK lacks does not add that game, or null when it does: it must have the shape of the APK's rows (as many columns, so it
+     * says everything the APK's rows say, its code column too), and its profile must have no code. A kit is data only: patches.py ships with an APK (D1)
+     */
+    static String addProblem(String row, int width) {
+        String[] c = row.split("\t", -1);
+        if (c.length <= CODE_COLUMN || c.length != width)
+            return "its build kit index row is of another app build (" + c.length + " columns, this app's rows have " + width + ")";
+        if (!c[CODE_COLUMN].isEmpty())
+            return "its profile has code (patches.py), which comes only with an app update, never with a build kit";
+        return null;
     }
 
     private static volatile Context app;   // the application, for index(): Profile has no Context
@@ -471,7 +507,10 @@ public final class Kits {
             String text = new String(b, StandardCharsets.UTF_8);
             if (!text.startsWith("# build kit index") || !Arrays.asList(text.split("\n")[0].split("\t")).contains("app " + BuildConfig.VERSION_NAME))
                 log.line("build kits: the releases' index is not one for " + BuildConfig.VERSION_NAME + ": kept the one in hand");
-            else replace(new File(dir(c), INDEX), b);
+            else {
+                replace(new File(dir(c), INDEX), b);
+                overlay(BuildConfig.NX_PROFILES, text, BuildConfig.VERSION_NAME, (id, why) -> log.line("build kits: the index does not add " + id + ": " + why));   // and why (it counts from the next start)
+            }
         } catch (IOException e) {
             log.line("build kits: index not fetched (" + e.getMessage() + ")");
         }
@@ -708,6 +747,20 @@ public final class Kits {
     }
 
     /**
+     * The game's game.tsv as its kit on the phone has it (the one a build placed: kit()), null in a bundled APK, without the kit or when the kit holds none. For a
+     * game a build kit added (Kits.overlay), whose game.tsv the APK's tools.zip lacks (PackCheck: the pack's rewrite key)
+     */
+    public static byte[] gameTsv(Context c, String titleId) {
+        File f = remote() ? kit(c, titleId) : null;
+        if (f == null) return null;
+        String name = "dm/games/" + titleId + "/game.tsv";
+        try (ZipInputStream z = new ZipInputStream(new FileInputStream(f))) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) if (e.getName().equals(name)) return readAll(z, MAX_HELD);
+        } catch (IOException | IllegalArgumentException e) { return null; }
+        return null;
+    }
+
+    /**
      * Places the game's kit for the packer (PackService, before the job's first tool): its dm/games/&lt;title ID&gt;/ over the unpacked tools' folder of the game,
      * which in a remote APK holds only its game.tsv (and patches.py), so every tool finds the profile where it looks today, and no build ID is claimed twice.
      * Code comes only with the APK: a kit that holds any .py is refused, and the folder's own patches.py (the APK's tools.zip) stays.
@@ -756,18 +809,24 @@ public final class Kits {
         File d = new File(pack, PACK_KIT);
         if (!d.isDirectory() && !d.mkdirs()) throw new IOException("cannot make " + d);
         try (FileInputStream in = new FileInputStream(kit)) { write(new File(d, PAIRS), ProfilePairs.fromZip(in.getChannel(), 0, kit.length(), titleId)); }
+        Map<String, byte[]> got = playFiles(kit, titleId);
+        for (String name : new String[] {PROFILE, SEED, PROGRAMS}) {
+            File f = new File(d, name);
+            if (got.containsKey(name)) write(f, got.get(name)); else f.delete();
+        }
+        write(new File(d, RECORD), ("title_id\t" + titleId + "\nversion\t" + (own ? "" : k.version) + "\nsha256\t" + (own ? "unchecked" : k.sha256)
+                + "\nbuild\t" + (own ? "" : k.build) + "\nplay\t" + (own ? "" : k.play) + "\n" + (own ? "unchecked\t1\n" : "")).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** A kit's play files by the names a pack keeps them (PROFILE, SEED, PROGRAMS): those it holds (keep; GenericProfile for a game a kit added) */
+    static Map<String, byte[]> playFiles(File kit, String titleId) throws IOException {
         String[][] play = {{"profiles/" + titleId + ".profile.bin", PROFILE}, {"profiles/" + titleId + ".seed", SEED}, {"profiles/" + titleId + ".programs", PROGRAMS}};
         Map<String, byte[]> got = new HashMap<>();
         try (ZipInputStream z = new ZipInputStream(new FileInputStream(kit))) {
             for (ZipEntry e; (e = z.getNextEntry()) != null; )
                 for (String[] p : play) if (e.getName().equals(p[0])) got.put(p[1], readAll(z));
         }
-        for (String[] p : play) {
-            File f = new File(d, p[1]);
-            if (got.containsKey(p[1])) write(f, got.get(p[1])); else f.delete();
-        }
-        write(new File(d, RECORD), ("title_id\t" + titleId + "\nversion\t" + (own ? "" : k.version) + "\nsha256\t" + (own ? "unchecked" : k.sha256)
-                + "\nbuild\t" + (own ? "" : k.build) + "\nplay\t" + (own ? "" : k.play) + "\n" + (own ? "unchecked\t1\n" : "")).getBytes(StandardCharsets.UTF_8));
+        return got;
     }
 
     /** A file the pack keeps, or null: the kit's own when this build kept it */

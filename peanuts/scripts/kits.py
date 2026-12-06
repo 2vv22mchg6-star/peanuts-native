@@ -2,8 +2,9 @@
 """Build kits and mod kits for developers (peanuts/docs/BUILD-KITS.md, "Making and checking kits"): make each game's kit, prove it right, compare two releases and try kits
 on a phone. Python 3 and its standard library only; every command exits non-zero on any problem.
 
-  kits.py build [--only <title ID>...] [--version V]
+  kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]
       ./gradlew nxKits for the release's games (android/app/gradle.properties' nxGames, as the release APK) or these, with the fake pack engine (no stage).
+      --add: and these games, which the APK does not list: the signed index adds them (Kits.overlay). Only a data-only profile, without patches.py.
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
       each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules; --twice runs
       nxKits twice first and wants the same bytes both times.
@@ -11,8 +12,9 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
   kits.py diff <old manifest> <new manifest> [--kits <dir>...]
       each game unchanged, play only, build, new or gone; with the kits at hand, the files that changed.
-  kits.py install --serial <serial> [--only <title ID>...] [<dir>]
-      the kits and the manifest into the test app's cache over adb (dev.nxnative.android.test.peanuts only), for a test without GitHub.
+  kits.py install --serial <serial> [--only <title ID>...] [--app <package>] [<dir>]
+      the kits, the manifest and the game index into a test app's cache over adb (dev.nxnative.android.test.peanuts, or another test app with --app, never
+      the Peanuts Native app), for a test without GitHub.
   kits.py next [--only <title ID>...] [<dir>] [--date YYYY-MM-DD]
       a new version on top of the notes (peanuts/kits/games/<title ID>.tsv) of each release game, or these, that changed since its newest one: a draft with the
       authors and pull requests from the commits. Put its sentence in better words before you commit it.
@@ -67,6 +69,8 @@ MANIFEST_COLUMNS = '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay'
 SIGNING_KEY = 'peanuts/kits/signing-key.pub'   # the releases' public key a remote APK carries (build.gradle NX_KITS_KEY, Kits.signed)
 MAX_KIT = 64 << 20   # Kits.MAX_KIT: the app takes no manifest with a larger kit, so one would stop every game's kits
 TEST_APP = 'dev.nxnative.android.test.peanuts'   # never the Peanuts Native release (dev.nxnative.android.peanuts): players' data
+RELEASE_APP = 'dev.nxnative.android.peanuts'   # install --app refuses it
+INDEX_CODE = 48   # the index column that says the game's profile has code (build.gradle codeOf, Profile.parse, Kits.CODE_COLUMN): "1" with a patches.py
 KIT_TIME = (1980, 2, 1, 0, 0, 0)   # nxKits' fixed entry time, new GregorianCalendar(1980, 1, 1) (months count from 0)
 KIT_COMMENT = b'Developed by @davdxpx'   # every kit's zip comment, as nxKits writes it
 PLAY = ('profile.bin', 'seed', 'programs')
@@ -168,6 +172,22 @@ def release_games(repo):
         if line.startswith('nxGames='):
             return [g.strip() for g in line[len('nxGames='):].split(',') if g.strip()]
     raise Problem('android/app/gradle.properties has no nxGames row')
+
+
+def has_code(repo, g):
+    """Whether the game's profile has code (dm/games/<g>/patches.py): it comes only with an APK, so a kit cannot add the game (D1)"""
+    return (Path(repo) / 'dm/games' / g / 'patches.py').is_file()
+
+
+def added_problems(repo, games):
+    """Why these games, which the release APK does not list, cannot be added by a build kit: no profile, or a profile with code. [] when each can"""
+    out = []
+    for g in games:
+        if not (Path(repo) / 'dm/games' / g / 'game.tsv').is_file():
+            out.append(f'{g}: no profile (dm/games/{g}/game.tsv)')
+        elif has_code(repo, g):
+            out.append(f'{g}: its profile has code (patches.py), which only an app release brings: a build kit cannot add the game')
+    return out
 
 
 def prewarm(repo):
@@ -364,7 +384,7 @@ def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
     if complete:
         release = release_games(repo)
         out += [f'{g}: a release game without a kit' for g in release if g not in rows]
-        out += [f'{g}: a kit of a game the release does not have' for g in rows if g not in release]
+        out += [f'{g}: a kit of a game the release does not have, and {x.split(": ", 1)[1]}' for g in rows if g not in release for x in added_problems(repo, [g])]
     out += [f'{g}: no kit' for g in only if g not in rows]
     index = d / f'kits-index-{head["app"]}.tsv'
     if not index.is_file():
@@ -375,6 +395,17 @@ def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
             out += [f'{index.name} is of {app}'] if app != head['app'] else []
             out += [f'{g}: no row in {index.name}' for g in rows if g not in games]
             out += [f'{g}: a row in {index.name}, no kit' for g in games if g not in rows]
+            # a game the APK does not list: the app adds it (Kits.overlay) only from a row of the APK rows' shape whose code column is empty, and kits.py makes
+            # none for a profile with code
+            release, widths = set(release_games(repo)), {len(line.split('\t')) for line in games.values()}
+            out += [f'{index.name}: rows of {len(widths)} shapes ({", ".join(map(str, sorted(widths)))} columns): the app adds no game from a row of another shape'] if len(widths) > 1 else []
+            for g, line in games.items():
+                if g in release:
+                    continue
+                c = line.split('\t')
+                out += [f'{g}: in {index.name}: {x.split(": ", 1)[1]}' for x in added_problems(repo, [g])]
+                if len(c) <= INDEX_CODE or c[INDEX_CODE]:
+                    out.append(f'{g}: its row in {index.name} does not say its profile is data only (column {INDEX_CODE}): the app would not add it')
         except Problem as e:
             out.append(str(e))
     for baked, made in ((repo / BAKED, m), (repo / BAKED_INDEX, index)):
@@ -384,7 +415,11 @@ def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
 
 
 def build(repo, games, version, rerun=False):
-    """./gradlew nxKits for these games with the fake pack engine (no stage needed): build/nxkits"""
+    """./gradlew nxKits for these games with the fake pack engine (no stage needed): build/nxkits. A game the release APK does not list gets a kit and an index
+    row only when its profile is data only (added_problems)"""
+    bad = added_problems(repo, [g for g in games if g not in release_games(repo)])
+    if bad:
+        raise Problem('; '.join(bad))
     app = repo / 'android/app'
     gradlew = app / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
     cmd = [str(gradlew), 'nxKits', '-PnxApp=peanuts', '-PnxPackEngine=fake', f'-PnxVersion={version}', '-PnxGames=' + ','.join(games)]
@@ -781,36 +816,42 @@ def adb(serial, *args):
     return r.stdout
 
 
-def install(repo, d, serial, only=()):
-    """The kits (only these games' with only) and the whole manifest into the test app's cache, files/peanuts/kits/<sha256>.zip and manifest.tsv, as
-    Kits.fetch leaves them: the app builds with them and fetches nothing it has. The test app's version must be the manifest's (Kits.manifest)"""
+def install(repo, d, serial, only=(), app=TEST_APP):
+    """The kits (only these games' with only), the whole manifest and the game index into a test app's cache, files/peanuts/kits/<sha256>.zip, manifest.tsv
+    and index.tsv, as Kits.fetch and Kits.refresh leave them: the app builds with them and fetches nothing it has, and from its next start lists the games
+    the index adds (Kits.overlay). The test app's version must be the manifest's (Kits.manifest). Never the Peanuts Native app"""
+    if app == RELEASE_APP or not re.fullmatch(r'dev\.nxnative\.android\.[a-z][a-z0-9.]*', app):
+        raise Problem(f'{app}: kits.py installs into a test app only (dev.nxnative.android.<suffix>), never the Peanuts Native app')
     m = one_manifest(d)
     head, rows = read_manifest(m)
     for g in only:
         if g not in rows:
             raise Problem(f'{g}: no kit in {d}')
-    v = re.search(r'versionName=(\S+)', adb(serial, 'shell', 'dumpsys', 'package', TEST_APP))
+    v = re.search(r'versionName=(\S+)', adb(serial, 'shell', 'dumpsys', 'package', app))
     if not v:
-        raise Problem(f'{TEST_APP} is not installed on {serial}')
+        raise Problem(f'{app} is not installed on {serial}')
     if v[1] != head['app']:
         raise Problem(f'the test app is {v[1]}, the kits are for {head["app"]}: the app takes a manifest of its own version only (kits.py build --version {v[1]})')
-    adb(serial, 'shell', 'run-as', TEST_APP, 'mkdir', '-p', 'files/peanuts/kits')
+    adb(serial, 'shell', 'run-as', app, 'mkdir', '-p', 'files/peanuts/kits')
 
     def put(src, name, want):
         tmp = f'/data/local/tmp/pn-{name}'
         adb(serial, 'push', str(src), tmp)
         try:
-            adb(serial, 'shell', 'run-as', TEST_APP, 'cp', tmp, f'files/peanuts/kits/{name}')
+            adb(serial, 'shell', 'run-as', app, 'cp', tmp, f'files/peanuts/kits/{name}')
         finally:
             adb(serial, 'shell', 'rm', '-f', tmp)
-        got = adb(serial, 'shell', 'run-as', TEST_APP, 'sha256sum', f'files/peanuts/kits/{name}').split()[:1]
+        got = adb(serial, 'shell', 'run-as', app, 'sha256sum', f'files/peanuts/kits/{name}').split()[:1]
         if got != [want]:
             raise Problem(f'files/peanuts/kits/{name} on {serial} is not the file sent')
     games = list(only) or list(rows)
     for g in games:
         put(Path(d) / rows[g]['file'], rows[g]['sha256'] + '.zip', rows[g]['sha256'])
     put(m, 'manifest.tsv', sha(m.read_bytes()))
-    return f'{len(games)} kits and {m.name} in {TEST_APP} on {serial}'
+    index = Path(d) / f'kits-index-{head["app"]}.tsv'
+    if index.is_file():
+        put(index, 'index.tsv', sha(index.read_bytes()))
+    return f'{len(games)} kits, {m.name}{" and " + index.name if index.is_file() else ""} in {app} on {serial} (force-stop the app: it reads the index at its start)'
 
 
 # ----- mod kits (BUILD-KITS.md, "Mod kits"): the tree
@@ -1046,12 +1087,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='kits.py', description=__doc__.split('\n\n')[0], epilog='Developed by @davdxpx.')
     sub = ap.add_subparsers(dest='cmd', required=True)
     only = dict(action='append', default=[], metavar='TITLE_ID')
-    p = sub.add_parser('build'); p.add_argument('--only', **only); p.add_argument('--version')
+    p = sub.add_parser('build'); p.add_argument('--only', **only); p.add_argument('--add', **only); p.add_argument('--version')
     p = sub.add_parser('verify'); p.add_argument('dir', nargs='?'); p.add_argument('--complete', action='store_true'); p.add_argument('--only', **only)
     p.add_argument('--twice', action='store_true'); p.add_argument('--version'); p.add_argument('--allow-dev-seeds', action='store_true')
     p = sub.add_parser('equivalence'); p.add_argument('--only', **only)
     p = sub.add_parser('diff'); p.add_argument('old'); p.add_argument('new'); p.add_argument('--kits', action='append', default=[])
     p = sub.add_parser('install'); p.add_argument('dir', nargs='?'); p.add_argument('--serial', required=True); p.add_argument('--only', **only)
+    p.add_argument('--app', default=TEST_APP)
     p = sub.add_parser('next'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--date')
     p = sub.add_parser('stamp'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--again', action='store_true')
     p = sub.add_parser('history'); p.add_argument('file', nargs='?')
@@ -1067,15 +1109,15 @@ def main(argv=None):
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(newline='\n', encoding='utf-8')   # release-kits.sh reads the output (a manifest, kit names): no CR LF on Windows
     repo = REPO
-    for g in getattr(a, 'only', None) or []:
+    for g in (getattr(a, 'only', None) or []) + (getattr(a, 'add', None) or []):
         if not ID.fullmatch(g):
             ap.error(f'not a title ID: {g}')
     d = Path(getattr(a, 'dir', None) or repo / DIR)
     try:
-        if a.cmd in ('build', 'verify') and a.only and (bad := [g for g in a.only if g not in release_games(repo)]):
-            raise Problem(f'not a release game (android/app/gradle.properties nxGames): {" ".join(bad)}')
+        if a.cmd in ('build', 'verify') and a.only and (bad := added_problems(repo, [g for g in a.only if g not in release_games(repo)])):
+            raise Problem('not a release game (android/app/gradle.properties nxGames), and a build kit cannot add it: ' + '; '.join(bad))
         if a.cmd == 'build':
-            build(repo, a.only or release_games(repo), a.version or version_of(repo))
+            build(repo, list(dict.fromkeys((a.only or release_games(repo)) + a.add)), a.version or version_of(repo))
         elif a.cmd == 'verify':
             problems = twice(repo, a.only or release_games(repo), a.version or version_of(repo)) if a.twice else []
             problems += verify(repo, d, a.complete, a.only, a.allow_dev_seeds)
@@ -1097,7 +1139,7 @@ def main(argv=None):
         elif a.cmd == 'diff':
             print('\n'.join(diff(repo, a.old, a.new, a.kits)))
         elif a.cmd == 'install':
-            print(install(repo, d, a.serial, a.only))
+            print(install(repo, d, a.serial, a.only, a.app))
         elif a.cmd == 'next':
             print('\n'.join(next_versions(repo, d, a.only or release_games(repo), a.date)) or 'no game changed since its newest version')
         elif a.cmd == 'stamp':

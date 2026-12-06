@@ -155,6 +155,15 @@ def header(g):
             sys.exit(f'{g.id}: invalid reviewed fps_plan_120')
     if g.values('fps_plan_120') and '120' not in modes.split(','):
         sys.exit(f'{g.id}: fps_plan_120 requires fps_modes including 120')
+    # PEANUTS: ue_malloc <main build> <layout> <obj> <vtable> <cut> <cut_insn>: Unreal's allocator at fixed addresses of one registered main build (hle_uemalloc.c, ue_malloc_row.h; build.gradle ueMallocOf)
+    mains, seen_ue = {b.get('main') for b in g.builds().values()}, set()
+    for row in g.values('ue_malloc'):
+        hx = lambda v, digits=16: re.fullmatch(r'0x[0-9a-f]{1,%d}' % digits, v) is not None
+        if len(row) != 6 or row[0] not in mains or row[0] in seen_ue or row[1] not in ('UE5', 'UE4_27', 'UE5_6', 'UE3', 'UE4_20') \
+                or not all(hx(v) for v in row[2:5]) or not hx(row[5], 8) or int(row[5], 16) == 0 \
+                or int(row[2], 16) % 8 or int(row[3], 16) % 8 or int(row[4], 16) % 4:
+            sys.exit(f'{g.id}: ue_malloc takes <registered main build, once> <UE5 | UE4_27 | UE5_6 | UE3 | UE4_20> <object 0x…, 8-aligned> <vtable 0x…, 8-aligned> <cut 0x…, 4-aligned> <cut instruction 0x…, 32-bit, not 0>: {row}')
+        seen_ue.add(row[0])
     fh = g.get('fps_hold', 'on')   # whether the frame step may hold a frame longer than the cap's vsyncs when frames come late (hle_nvn.c fstep_tick): on / off
     if fh not in ('on', 'off'): sys.exit(f'{g.id}: fps_hold must be on or off: {fh}')
     try: g.cheats()   # the cheat files' names (their build gate): the host does not compile them in, but a wrong name would never load
@@ -185,6 +194,15 @@ def header(g):
     except ValueError as e: sys.exit(f'{g.id}: {e}')
     aw = g.get('android_window', '')   # the Android launcher's default Game resolution for this game when the player chose none (Prefs.gameWindow): one of Prefs.WINDOWS
     if aw and aw not in ('1920x1080', 'original', '1280x720'): sys.exit(f'{g.id}: android_window must be 1920x1080, original or 1280x720: {aw}')
+    # PEANUTS: the Android launcher's Console mode row and firmware-font check (build.gradle, Profile columns 50-53; ScreenMode, FontGate): facts of the game, not title IDs in the app
+    smf = g.get('screen_mode_free', '0')   # 1: op_mode handheld for speed only, the player may choose the mode
+    if smf not in ('0', '1') or (smf == '1' and g.get('op_mode', 'console') != 'handheld'): sys.exit(f'{g.id}: screen_mode_free must be 1 (or 0), and only with op_mode handheld: {smf}')
+    smh = g.get('screen_mode_handheld', 'off')   # handheld by default although op_mode is console: always, or low_ram (a phone of 12 GB or less without a built-in gamepad)
+    if smh not in ('off', 'always', 'low_ram') or (smh != 'off' and g.get('op_mode', 'console') != 'console'): sys.exit(f'{g.id}: screen_mode_handheld must be always or low_ram, and only with op_mode console: {smh}')
+    smn = g.values('screen_mode_note')   # one sentence under the Console mode row: what a mode costs in this game
+    if len(smn) > 1 or any(not ' '.join(r).strip() or any(c in ' '.join(r) for c in '"\\') for r in smn): sys.exit(f'{g.id}: screen_mode_note takes one row of text (no " or \\): {smn}')
+    nff = g.get('needs_firmware_fonts', '0')   # 1: the game stops at boot with Android's fallback font; Play asks for the firmware first
+    if nff not in ('0', '1'): sys.exit(f'{g.id}: needs_firmware_fonts must be 1 (or 0): {nff}')
     pl = g.get('pad_layout', 'simple')   # the virtual gamepad's first layout (DmGamepad.m; afterwards whatever the player switched to in game is kept): simple = 2D, full = 3D (D-pad, right stick, L3 / R3),
     if pl not in ('simple', 'full', 'touch'): sys.exit(f'{g.id}: pad_layout must be simple, full or touch: {pl}')   # touch = Tap (no control: every touch goes to the game's touch screen)
     sks = g.get('shader_key_skip', '')   # control-section bytes the shader keys hash as zeros, <offset>+<length> (hle_nvn.c keys_hash, shader_split.py key_ctl; Batman: Arkham Knight: GLSLC's compile information, 0x770+0x78)
@@ -192,7 +210,7 @@ def header(g):
     if sks and (not m or not 0x30 <= int(m[1], 0) or not 0 < int(m[2], 0) or int(m[1], 0) + int(m[2], 0) > 0x880 or (int(m[1], 0) < 0x760 and int(m[1], 0) + int(m[2], 0) > 0x700)):   # not over +0x700..+0x75f, the code area and compute fields the tools read
         sys.exit(f'{g.id}: shader_key_skip takes <offset>+<length> within the first 0x880 bytes of the control section, past its header (+0x30) and clear of +0x700..+0x75f: {sks}')
     sko, skl = (int(m[1], 0), int(m[2], 0)) if m else (0, 0)
-    rcd = g.get('render_cond', 'off')   # NVN conditional rendering evaluated at replay, timestamp reports with counter 0 (nvn_mtl.m OP_RENDER_COND): on / off
+    rcd = g.get('render_cond', 'on')   # NVN conditional rendering evaluated at replay, timestamp reports with counter 0 (nvn_mtl.m OP_RENDER_COND; DM_RENDER_COND overrides on the generic host): on (every game) / off
     if rcd not in ('on', 'off'): sys.exit(f'{g.id}: render_cond must be on or off: {rcd}')
     tfu = g.get('tex_flush_upload', 'off')   # textures written by the CPU into a pool and published with nvnMemoryPoolFlushMappedRange are uploaded like packaged ones (hle_nvn.c): on / off
     if tfu not in ('on', 'off'): sys.exit(f'{g.id}: tex_flush_upload must be on or off: {tfu}')
@@ -204,7 +222,7 @@ def header(g):
     if tsf not in ('on', 'off'): sys.exit(f'{g.id}: tex_soft must be on or off: {tsf}')
     tpr = g.get('tex_pool_range', '0')   # PEANUTS: IDs of the host texture table each texture pool takes at most (hle_nvn.c texpool_range; DM_NVN_TEXPOOL_RANGE overrides): 0 = the pool's size
     if not tpr.isdigit() or int(tpr) and (not 256 <= int(tpr) <= 1048576 or int(tpr) % 256): sys.exit(f'{g.id}: tex_pool_range must be 0 (not set) or a multiple of 256 from 256 to 1048576: {tpr}')
-    avl = g.get('avc_low_latency', 'off')   # PEANUTS: Android: H.264 movies whose output order is their decode order on MediaCodec's low latency (movie_avc_android.c open_codec)
+    avl = g.get('avc_low_latency', 'on')   # PEANUTS: Android: H.264 movies whose output order is their decode order on MediaCodec's low latency (movie_avc_android.c open_codec; DM_AVC_LOW_LATENCY overrides): on for every game
     if avl not in ('on', 'off'): sys.exit(f'{g.id}: avc_low_latency must be on or off: {avl}')   # PEANUTS
     avr = g.get('avc_reorder', '0')   # PEANUTS: Android: max_num_reorder_frames given to MediaCodec for an H.264 SPS without bitstream_restriction (movie_avc_android.c open_codec); 0 = the stream's own
     if not avr.isdigit() or int(avr) > 16: sys.exit(f'{g.id}: avc_reorder must be 0 (not set) to 16: {avr}')   # PEANUTS

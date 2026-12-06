@@ -87,7 +87,7 @@ Later chapters and the sewers, stock Qualcomm at 60 fps, and the complete on-dev
 - **Resolved: `nvnCommandBufferClearColori` / `ClearColorui`**: an integer target is cleared once Mario stands on Rogueport's docks, about frame 12,300 of a new file.
 - **Resolved: a format-converting copy into a packaged texture** (a 128x128 RGBA8 render target into an RG8 texture, mirrored in Y, as the boat arrives in Rogueport, about frame 10,950): `copy_t2t_draw` declined a destination made without render-target use.
 - **Resolved: an unbound uniform slot** (`stage 0 cb5 has no uniform buffer bound`, at the title): the argument buffer kept a null pointer there.
-- Conditional rendering: the engine calls `SetRenderEnableConditional`; drawn unconditionally (the profile has no `render_cond`), no screen played looked wrong.
+- Conditional rendering: the engine calls `SetRenderEnableConditional`; drawn unconditionally (before `render_cond` became the default), no screen played looked wrong. Since `render_cond` became the default for every game the conditions are evaluated here too; not yet rechecked on this game.
 - The 4 domain shaders of `shaders/tessellation.bfsha` have no Metal stage; nothing seen so far draws with them.
 
 ## Movies

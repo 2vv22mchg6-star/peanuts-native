@@ -127,7 +127,12 @@ final class PackCheck {
         Map<String, byte[]> t = tools(c);
         if (t == null) return null;
         String gd = "dm/games/" + p.titleId + "/";
-        if (!t.containsKey(gd + "game.tsv")) return null;   // the APK carries the profiles of its own games only: another game's pack is not this APK's to judge
+        if (!t.containsKey(gd + "game.tsv")) {   // the APK carries the profiles of its own games only: another game's pack is not this APK's to judge
+            byte[] kitGt = dev.peanuts.build.Kits.gameTsv(c, p.titleId);   // PEANUTS: but a game a build kit added (Kits.overlay) has its game.tsv in its kit, the one its build placed
+            if (kitGt == null) return null;
+            t = new HashMap<>(t);
+            t.put(gd + "game.tsv", kitGt);
+        }
         byte[] packGt = null;   // the game.tsv the pack was made with (pack_android.py copies it after the rewrite): an earlier formula's key counts with it (RewriteKey)
         File gf = new File(p.dir, "game.tsv");
         try { if (gf.isFile()) packGt = Files.readAllBytes(gf.toPath()); } catch (IOException e) { packGt = null; }

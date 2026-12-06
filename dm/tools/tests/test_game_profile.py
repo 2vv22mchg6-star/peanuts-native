@@ -364,5 +364,31 @@ class OptionGroups(unittest.TestCase):   # PEANUTS: option_group rows and group=
                 self.assertIn(msg, out)
 
 
+class UeMalloc(unittest.TestCase):   # PEANUTS: ue_malloc <main build> <layout> <object> <vtable> <cut> <cut instruction> (hle_uemalloc.c, ue_malloc_row.h)
+    MAIN = '0123456789abcdef0123456789abcdef'
+    BUILD = f'build\tv0\t1.0.0\tmain={MAIN}\n'
+    OK = f'ue_malloc\t{MAIN}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x140004a4\n'
+
+    def test_valid_row(self):
+        self.assertEqual(header(self.BUILD), (0, ''))   # without the key: as before
+        self.assertEqual(header(self.BUILD + self.OK), (0, ''))
+
+    def test_rejected_rows(self):
+        m = self.MAIN
+        for rows in (f'ue_malloc\t{"f" * 32}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x140004a4\n',   # a build no build row registers
+                     self.OK + self.OK,                                                                   # two rows for one build
+                     f'ue_malloc\t{m}\tUE9\t0x51818c0\t0x329a408\t0x192ec14\t0x140004a4\n',          # an unknown layout
+                     f'ue_malloc\t{m}\tUE3\t0x51818c4\t0x329a408\t0x192ec14\t0x140004a4\n',          # object not 8-aligned
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a404\t0x192ec14\t0x140004a4\n',          # vtable not 8-aligned
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a408\t0x192ec12\t0x140004a4\n',          # cut not 4-aligned
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x0\n',                 # no instruction
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x1140004a4\n',         # wider than 32 bits
+                     f'ue_malloc\t{m}\tUE3\t51818c0\t0x329a408\t0x192ec14\t0x140004a4\n',            # not 0x…
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\n'):                      # a field short
+            rc, out = header(self.BUILD + rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn(': ue_malloc takes <registered main build, once>', out, rows)
+
+
 if __name__ == '__main__':
     unittest.main()
