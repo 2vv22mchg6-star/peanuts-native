@@ -222,6 +222,21 @@ class IssueForms(unittest.TestCase):
             self.assertEqual(element(self.forms[name], 'game')['attributes']['options'], want, name)
             self.assertFalse(required(element(self.forms[name], 'game_other')), name)
 
+    def test_the_free_text_example_is_a_catalog_game(self):   # the script names no game: the example is the catalog's first game with a display version
+        from unittest import mock
+        games = {'games': [
+            {'name': 'Fixture Quest', 'title_id': '0100000000AAA000', 'builds': [{'display': '', 'number': 65536}]},
+            {'name': 'Other Game', 'title_id': '0100000000BBB000', 'builds': [{'display': '1.2.2', 'number': 393216}]},
+        ]}
+        with mock.patch.object(forms_mod.catalog, 'build', lambda root, warn=None: games):
+            self.assertEqual(forms_mod.example_game(), ('Other Game', '0100000000BBB000', '1.2.2', 393216))
+            attrs = forms_mod.game_fields('x')[1]['attributes']
+        self.assertEqual(attrs['placeholder'], 'Other Game, 0100000000BBB000, 1.2.2')
+        self.assertIn('(1.2.2 or v393216)', attrs['description'])
+        name, title, shown, _ = forms_mod.example_game()
+        for form in ('1_game_problem.yml', '2_build_problem.yml'):
+            self.assertEqual(element(self.forms[form], 'game_other')['attributes']['placeholder'], f'{name}, {title}, {shown}', form)
+
     def test_builds_that_show_one_version_are_one_option(self):   # #1380: two byte-identical builds of a game share a display version
         from unittest import mock
         games = {'games': [

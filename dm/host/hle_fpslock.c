@@ -32,12 +32,15 @@
 // And a frame controller's range of extra vsyncs as two bytes, the least then the most it may wait (Link's Awakening's Grezzo controller: its 30 fps mode is one extra vsync with two
 // world steps a frame; a late frame takes it there, a quick one back, no hysteresis). Target 60 writes 0, 0 (never 30: a late frame shows one vsync late instead), 30 writes 1, 1.
 // The game rewrites both itself (boost on and off, a level's own least), so the row is re-asserted at every present; the game keeps setting its present interval (follows_game)
-enum { FPS_F32, VSYNCS_I32, MS_F32, FPS_I32, TICKS_U32, SECS_F32, MODE_U32, FPS_F64, MIN_VSYNCS_I32, STEPS_I32, EXTRA_VSYNCS_U8 };
+// And a game's own present interval (1 = 60 fps, 2 = 30 fps) and its interval mode (vsyncs - 1), which the game sets itself (NieR:Automata's display object, its fps_lock
+// rows): written 60 / rate (and that - 1) only while the game holds one of its own two values, never put back at the game's own (the game sets them again), and
+// the interval's change logged as "<name> <was> → <now> (<rate> fps; <source>)" (the mode's not at all)
+enum { FPS_F32, VSYNCS_I32, MS_F32, FPS_I32, TICKS_U32, SECS_F32, MODE_U32, FPS_F64, MIN_VSYNCS_I32, STEPS_I32, EXTRA_VSYNCS_U8, INTERVAL_I32, INTERVAL_MODE_U32 };
 #define MS_MARGIN 0.5f
 static float ms_want(int fps) { return 1000.0f / (float)fps - (fps == 60 ? MS_MARGIN : 0); }
 // deref: after [main + ptr_off], nderef more pointers, each at the object reached so far + deref[i] (an object behind a global, then members)
 typedef struct { const char *build, *what; uint64_t ptr_off; uint32_t field; uint8_t kind, copies; uint32_t scale; uint8_t nderef; uint16_t deref[3]; } lock_t;
-static int vsync_kind(int kind) { return kind == VSYNCS_I32 || kind == MIN_VSYNCS_I32 || kind == STEPS_I32 || kind == EXTRA_VSYNCS_U8; }   // PEANUTS: EXTRA_VSYNCS_U8 (see enum above)
+static int vsync_kind(int kind) { return kind == VSYNCS_I32 || kind == MIN_VSYNCS_I32 || kind == STEPS_I32 || kind == EXTRA_VSYNCS_U8 || kind == INTERVAL_I32 || kind == INTERVAL_MODE_U32; }   // PEANUTS: EXTRA_VSYNCS_U8 (see enum above)
 static int follows_game(int kind) { return kind == MIN_VSYNCS_I32 || kind == STEPS_I32 || kind == EXTRA_VSYNCS_U8; }   // the game still sets its present interval itself (dm_fps_lock_engine leaves these out) — PEANUTS: EXTRA_VSYNCS_U8
 // PEANUTS: TICKS_U32 too: the frame time it writes is any rate's, but the game presents in whole vsyncs (Pokemon Sword at a 45 or 40 cap: 33.4 ms frames, the same
 // as at 30; AYN Thor, 2026-11-24), so 45 and 40 were applied and shown as caps the game did not run at
@@ -121,49 +124,43 @@ static int fpslocker_tick(void) {
     return 1;
 }
 
-// NieR 1.0.3 exposes its preset minimum but ships fixed mode-specific fallbacks.
-// Keep the native current-scale and UV controller intact; only select its
-// verified lower bound. This is independent of the FPS choice.
-// The 1.0.3 builds the rewrite cuts (patches.py): the scale clamp and the publish branch that are checked, the two fallback floors the cuts
-// replace, and the preset minimum. The Asian release (0100B8E016F76000) shifts the function by 0x13c0; its preset minimum is the target of the
-// relocation of the slot the function loads it through (main+0x12c8500).
-// display is the game's display object: its first word points to the NVN device (the present interval at +0x9c160), and +0x504 is the frame-interval
-// mode (0: 60 fps, 1: 30 fps) the setter main+0x9c0590 (Asian release; the global's 0x13c0 before) writes; in the Asian release it is the target of the
-// relocation of the slot that setter reads (main+0x12c2d18).
-static const struct { const char *build; uint32_t clamp, publish, floor0, floor1, minimum, display; } k_nier_dr[] = {
-    {"3c10ec35c5ef4c3686b4053afb0e58e7", 0x9bf568, 0x9bf578, 0x9bf528, 0x9bf534, 0x128e068, 0x192be00},
-    {"98397a10419894652f372d4dc1b6fc2c", 0x9c0928, 0x9c0938, 0x9c08e8, 0x9c08f4, 0x128f130, 0x192d600},
-};
+// A game's native dynamic resolution, kept to a verified floor (the profile's drs_floor row, DM_DRS_FLOOR_ROWS; fpslocker_rows.h dfl_parse): its controller's scale
+// range is two floats at main + place, the minimum then the maximum. DM_DYNAMIC_RESOLUTION=1 (the launcher's Dynamic resolution, offered for a pack whose rewrite
+// carries the DYNAMIC_RESOLUTION capability) with every check holding (the words of the rewritten controller) keeps the minimum at the row's floor and the native
+// current-scale and UV controller intact; otherwise both bounds stay at 1.0, full resolution. Written whenever they differ. Independent of the frame rate cap.
+// NieR:Automata 1.0.3 has the rows (its README.md, "Frame interval and dynamic resolution")
 static void dynamic_resolution_tick(void) {
-    static int state = -1, dynamic, row;
+    static int state = -1, dynamic;
     static uint8_t *base;
+    static struct dfl_row row;
     if (state < 0) {
         state = 0;
-        for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main"))
-            for (int k = 0; k < (int)(sizeof k_nier_dr / sizeof *k_nier_dr); k++) if (!strcmp(g_mod[i].build_id, k_nier_dr[k].build)) { base = g_mod[i].base; row = k; }
+        for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
+            int n = dfl_parse(getenv("DM_DRS_FLOOR_ROWS"), g_mod[i].build_id, &row);
+            if (n < 0) LOG("[RED] main: DM_DRS_FLOOR_ROWS: a malformed dynamic-resolution floor row (drs_floor); none applied");
+            if (n > 0) base = g_mod[i].base;
+        }
         if (!base) return;
         const char *e=getenv("DM_DYNAMIC_RESOLUTION");
         if (e && strcmp(e,"0") && strcmp(e,"1")) LOG("[RED] DM_DYNAMIC_RESOLUTION=%s: must be 0 or 1; keeping full resolution",e);
         dynamic=e && !strcmp(e,"1");
         if (dynamic) {
-            uint32_t clamp = 0, publish = 0;
-            uint64_t floors[2] = {0};
-            if (!rd((uint64_t)(base + k_nier_dr[row].clamp), &clamp, 4) || !rd((uint64_t)(base + k_nier_dr[row].publish), &publish, 4) ||
-                !rd((uint64_t)(base + k_nier_dr[row].floor0), &floors[0], 8) || !rd((uint64_t)(base + k_nier_dr[row].floor1), &floors[1], 8) ||
-                clamp != 0x1e254c80u || publish != 0x54000489u ||
-                floors[0] != 0x72a7f00c5280000cull || floors[1] != 0x72a7f00c5280000cull) {
-                LOG("[RED] dynamic resolution needs a verified native scale/UV rewrite; keeping full resolution");
-                dynamic = 0;
+            for (unsigned k = 0; k < row.nchecks && dynamic; k++) {
+                uint64_t have = 0;
+                if (!rd((uint64_t)(base + row.check[k].off), &have, row.check[k].width) || have != row.check[k].want) dynamic = 0;
             }
+            if (!dynamic) LOG("[RED] dynamic resolution needs a verified native scale/UV rewrite; keeping full resolution");
         }
         state=1;
-        LOG("main: NieR dynamic resolution %s (DM_DYNAMIC_RESOLUTION)",dynamic?"on; native controller, 70–100% scale":"off; full resolution");
+        float fl; memcpy(&fl, &row.floor_bits, sizeof fl);
+        if (dynamic) LOG("main: %s on; native controller, %d-100%% scale (DM_DYNAMIC_RESOLUTION)", row.what, (int)(fl * 100.0f + 0.5f));
+        else LOG("main: %s off; full resolution (DM_DYNAMIC_RESOLUTION)", row.what);
     }
     if (!state) return;
     uint32_t cur[2];
-    uint64_t a = (uint64_t)(base + k_nier_dr[row].minimum);
+    uint64_t a = (uint64_t)(base + row.place);
     if (!rd(a, cur, sizeof cur)) return;
-    uint32_t minimum = dynamic ? 0x3f333333u : 0x3f800000u;
+    uint32_t minimum = dynamic ? row.floor_bits : 0x3f800000u;
     if (cur[0] != minimum) {
         uint32_t *p = (uint32_t *)(uintptr_t)a;
         dm_guest_write_prepare(p, 4);
@@ -272,15 +269,15 @@ static int ue_rows(const module_t *m, lock_t *out, int *missing) {
 
 // The running main's engine limiters, found once: by the first present (dm_fps_lock_tick) or by the graphics layer's present cap, which may ask first (dm_fps_lock_engine, from the acquire)
 #define NROWS (NLOCKS + 4 + NSTEPS)
-static lock_t ue[3], target_lock, steps[NSTEPS > 0 ? NSTEPS : 1]; static const lock_t *rows[NROWS]; static int nrow, nier, ue_missing; static uint8_t *base; static uint32_t display;
+static lock_t ue[3], target_lock, steps[NSTEPS > 0 ? NSTEPS : 1]; static const lock_t *rows[NROWS]; static int nrow, ue_missing; static uint8_t *base;
 static pthread_once_t g_found = PTHREAD_ONCE_INIT;
 static struct fpl_rows g_fpl; static lock_t prof_lock[FPL_MAX_ROWS];   // the profile's rows (lock_find): their names stay in g_fpl
 _Static_assert(FPL_FPS_F32 == FPS_F32 && FPL_VSYNCS_I32 == VSYNCS_I32 && FPL_MS_F32 == MS_F32 && FPL_FPS_I32 == FPS_I32 && FPL_TICKS_U32 == TICKS_U32 && FPL_SECS_F32 == SECS_F32 &&
-               FPL_MODE_U32 == MODE_U32 && FPL_FPS_F64 == FPS_F64 && FPL_MIN_VSYNCS_I32 == MIN_VSYNCS_I32 && FPL_STEPS_I32 == STEPS_I32 && FPL_EXTRA_VSYNCS_U8 == EXTRA_VSYNCS_U8,
+               FPL_MODE_U32 == MODE_U32 && FPL_FPS_F64 == FPS_F64 && FPL_MIN_VSYNCS_I32 == MIN_VSYNCS_I32 && FPL_STEPS_I32 == STEPS_I32 && FPL_EXTRA_VSYNCS_U8 == EXTRA_VSYNCS_U8 &&
+               FPL_INTERVAL_I32 == INTERVAL_I32 && FPL_INTERVAL_MODE_U32 == INTERVAL_MODE_U32,
                "fpslocker_rows.h fpl_parse numbers the kinds as lock_t does");
 static void lock_find(void) {
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
-        for (int k = 0; k < (int)(sizeof k_nier_dr / sizeof *k_nier_dr); k++) if (!strcmp(g_mod[i].build_id, k_nier_dr[k].build)) { base = g_mod[i].base; nier = 1; display = k_nier_dr[k].display; }
         int nl = fpl_parse(getenv("DM_FPS_LOCK_ROWS"), g_mod[i].build_id, &g_fpl);   // the profile's rows of this build, in the profile's order
         if (nl < 0) LOG("[RED] main: DM_FPS_LOCK_ROWS: a malformed engine frame-limit row (fps_lock); none applied");
         for (int k = 0; k < nl; k++) {
@@ -300,12 +297,12 @@ static void lock_find(void) {
     }
     fb_find();
 }
-// Whether the host writes fps_target into an engine limiter of this main (a row for its build, NieR's frame interval, Unreal's variables or Frostbite's simulation rate, found by name).
+// Whether the host writes fps_target into an engine limiter of this main (a row for its build, Unreal's variables or Frostbite's simulation rate, found by name).
 // Without one, and without a frame step state page, nothing makes the game follow the cap, so the graphics layer keeps the game's own present interval (hle_nvn.c fps_present_cap):
 // presenting at a cap the game does not step by runs a fixed-step game fast or slow (Tears of the Kingdom 1.4.2 at 2x with DM_FPS_TARGET=60)
 // A floor or a step count does not fix the rate on its own terms: the game still sets its present interval (at or above the floor; the step count, which at a cap below 60 is the cap's)
-static int floor_only(void) { for (int r = 0; r < nrow; r++) if (!follows_game(rows[r]->kind)) return 0; return nrow > 0 && !nier && !fb.n; }
-int dm_fps_lock_engine(void) { pthread_once(&g_found, lock_find); return (nrow || nier || fb.n) && !floor_only(); }
+static int floor_only(void) { for (int r = 0; r < nrow; r++) if (!follows_game(rows[r]->kind)) return 0; return nrow > 0 && !fb.n; }
+int dm_fps_lock_engine(void) { pthread_once(&g_found, lock_find); return (nrow || fb.n) && !floor_only(); }
 int dm_fps_lock_floor(void) { pthread_once(&g_found, lock_find); for (int r = 0; r < nrow; r++) if (follows_game(rows[r]->kind)) return 1; return 0; }   // the game picks its interval at or above a floor the host writes, or by the step count it writes
 static int steps_row(void) { pthread_once(&g_found, lock_find); for (int r = 0; r < nrow; r++) if (rows[r]->kind == STEPS_I32) return 1; return 0; }
 // The cap: DM_FPS_TARGET or the profile's fps_target at start, then whatever the front end sets while the game runs (dm_fps_target_set: the Android launcher's in-game panel,
@@ -355,7 +352,7 @@ static int row_holds(const lock_t *L, int t) {
     return !mx || 60 / t <= mx;
 }
 static int holds(int t) {
-    int ok = (nier && 60 % t == 0) || fb.n;
+    int ok = fb.n;
     for (int r = 0; r < nrow && !ok; r++) ok = row_holds(rows[r], t);
     return ok;
 }
@@ -698,19 +695,19 @@ void dm_fps_lock_tick(void) {
     if (state == -1) return;
     if (state == -2) {
         pthread_once(&g_found, lock_find);
-        if (!nrow && !nier && !fb.n && !ue_missing) { state = -1; return; }
+        if (!nrow && !fb.n && !ue_missing) { state = -1; return; }
         int t = dm_fps_target();
         if (t && ue_missing) LOG("[RED] main: Unreal %s not found by the rewriter (ue_cvar.py NAMES; game profile ue_fps_cvar): the game's own frame limit stays", DM_GAME_UE_FPS_CVAR);
-        if (!nrow && !nier && !fb.n) { state = -1; return; }
+        if (!nrow && !fb.n) { state = -1; return; }
         state = 0;
     }
     int g = dm_fps_target_gen();
     if (g != gen) {   // the start, or a cap set while the game runs
         int first = gen < 0, t = dm_fps_target(); gen = g; src = g_target_src;
         if (!t) {
-            if (first) { for (int r = 0; r < nrow; r++) LOG("main: %s left as the game sets it (%s)", rows[r]->what, src); if (nier) LOG("main: NieR frame interval left as the game sets it (%s)", src);
+            if (first) { for (int r = 0; r < nrow; r++) LOG("main: %s left as the game sets it (%s)", rows[r]->what, src);
                          if (fb.n) LOG("main: Frostbite simulation rate left as the game sets it (%s)", src); }
-            else for (int r = 0; r < nrow; r++) {   // back to the game's own: the values the game had before the host wrote them (NieR and Frostbite keep the last cap until the game sets them again)
+            else for (int r = 0; r < nrow; r++) {   // back to the game's own: the values the game had before the host wrote them (the interval kinds and Frostbite keep the last cap until the game sets them again)
                 uint64_t obj = row_obj(rows[r]); if (!obj) continue;
                 // PEANUTS: EXTRA_VSYNCS_U8 restore path
                 if (rows[r]->kind == EXTRA_VSYNCS_U8) {   // the two bytes the game had (least 0, most 1 in play)
@@ -747,28 +744,6 @@ void dm_fps_lock_tick(void) {
             if (!holds(target)) {
                 LOG("main: frame rate cap %d fps (%s) is not one this game can hold: the game's own frame rate instead", target, src);
                 dm_fps_target_set(0, "a start cap this game cannot hold"); return;
-            }
-        }
-    }
-    if (nier && 60 % target == 0) {
-        // NieR:Automata US/EU 1.0.3 (3c10ec35c5ef4c3686b4053afb0e58e7):
-        // - [base + 0x192be00] points to the NVN graphics device object whose +0x9c160 holds the present interval (1 = 60 FPS, 2 = 30 FPS),
-        //   and base + 0x192c304 (+0x504) holds the requested interval mode (0 = 60 FPS, 1 = 30 FPS).
-        // Resolution policy is applied independently above, so 30/60 FPS does
-        // not implicitly enable or disable the native resolution controller.
-        uint64_t p = 0; static int nlog_nier;
-        uint32_t want = (uint32_t)(60 / target), want_mode = want - 1, cur_mode = 0;
-        if (rd((uint64_t)(uintptr_t)(base + display + 0x504), &cur_mode, sizeof cur_mode) && cur_mode != want_mode && (cur_mode == 0 || cur_mode == 1)) {
-            uint32_t *dst = (uint32_t *)(uintptr_t)(base + display + 0x504);
-            dm_guest_write_prepare(dst, sizeof *dst);
-            __atomic_store_n(dst, want_mode, __ATOMIC_RELAXED);
-        }
-        if (rd((uint64_t)(uintptr_t)(base + display), &p, sizeof p) && p) {
-            uint64_t a = p + 0x9c160; uint32_t cur = 0;
-            if (rd(a, &cur, sizeof cur) && cur != want && (cur == 1 || cur == 2)) {
-                uint32_t *dst = (uint32_t *)(uintptr_t)a;
-                dm_guest_write_prepare(dst, sizeof *dst); __atomic_store_n(dst, want, __ATOMIC_RELAXED);
-                if (nlog_nier++ < 8) LOG("main: NieR frame interval %u → %u (%d fps; %s)", cur, want, target, src);
             }
         }
     }
@@ -812,6 +787,14 @@ void dm_fps_lock_tick(void) {
                 want = L->scale / (uint32_t)target;
                 if (cur == want || cur < L->scale / 120 || cur > L->scale / 10) continue;
                 snprintf(was, sizeof was, "%u", cur);
+            } else if (L->kind == INTERVAL_I32 || L->kind == INTERVAL_MODE_U32) {   // the game's own 1 or 2 (mode 0 or 1) only; never put back (no orig)
+                int mode = L->kind == INTERVAL_MODE_U32;
+                want = 60 / (uint32_t)target - (uint32_t)mode;
+                if (cur == want || cur < 1u - (uint32_t)mode || cur > 2u - (uint32_t)mode) continue;
+                uint32_t *p = (uint32_t *)(uintptr_t)a;
+                dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
+                if (!mode && nlog[r] < 8) { nlog[r]++; LOG("main: %s %u → %u (%d fps; %s)", L->what, cur, want, target, src); }
+                continue;
             } else if (L->kind == MODE_U32) {
                 want = 1;
                 if (cur) continue;   // already 1, or not this switch: 0 is the engine's default

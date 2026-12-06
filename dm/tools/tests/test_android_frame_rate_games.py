@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[3]
 JAVA = REPO / 'android/app/src/main/java/dev/nxnative/android'
 GRADLE = REPO / 'android/app/build.gradle'
 GAMES = REPO / 'dm/games'
-VSYNC_KINDS = {'vsyncs_i32', 'min_vsyncs_i32', 'extra_vsyncs_u8', 'mode_u32', 'ticks_u32'}   # build.gradle vsyncKinds (ticks_u32 presents in whole vsyncs)
+VSYNC_KINDS = {'vsyncs_i32', 'min_vsyncs_i32', 'extra_vsyncs_u8', 'mode_u32', 'ticks_u32', 'interval_i32', 'interval_mode_u32'}   # build.gradle vsyncKinds (ticks_u32 presents in whole vsyncs)
 STUB = 'package dev.nxnative.android;\npublic final class BuildConfig { public static final String NX_PROFILES = ""; }\n'
 HARNESS = r'''package dev.nxnative.android;
 import java.nio.file.*;
@@ -83,7 +83,7 @@ def columns(t, kinds):
             31: one('fps_limit_max'), 32: ';'.join(','.join(c[1:6]) for c in rows(t, 'fpslocker') + rows(t, 'fps_memory')),
             33: ';'.join(','.join(c[1:5]) for c in rows(t, 'fpslocker_plan') + rows(t, 'fps_plan')), 34: one('fps_limit_min'), 35: one('fps_modes'),
             36: ';'.join(','.join(c[1:5]) for c in rows(t, 'fps_plan_120')), 37: '1' if rows(t, 'fps_step_elapsed') else '', 38: '1' if rows(t, 'fps_owned_default') else '',
-            41: target if re.fullmatch(r'[1-9][0-9]*', target) else '', 42: rates, 54: ';'.join(','.join(c[1:7]) for c in rows(t, 'fps_lock'))}
+            41: target if re.fullmatch(r'[1-9][0-9]*', target) else '', 42: rates, 54: ';'.join(','.join(c[1:7]) for c in rows(t, 'fps_lock')), 55: ';'.join(','.join(c[1:6]) for c in rows(t, 'drs_floor'))}
 
 
 def release():
@@ -94,7 +94,7 @@ def table(titles):
     kinds = lock_kinds()
     out = []
     for t in titles:
-        c = ['' for _ in range(55)]
+        c = ['' for _ in range(56)]
         c[0], c[1], c[2] = t, t, '0'
         for k, v in columns(t, kinds).items(): c[k] = v
         out.append('\t'.join(c))
@@ -167,7 +167,7 @@ class ReleaseGameCaps(unittest.TestCase):
         """The emulation above against build.gradle's own closures, run by Groovy, for every release game"""
         src = GRADLE.read_text(encoding='utf-8').splitlines()
         names = ['tsvRows', 'androidBuildsOf', 'decoupleOf', 'fpsLimitOf', 'fpsLimitMaxOf', 'fpsLockerOf', 'fpsLimitMinOf', 'fpsModesOf', 'fpsPlan120Of', 'fpsLockerPlanOf',
-                 'presentOnlyOf', 'stepsOf', 'fpsTargetOf', 'lockKinds', 'vsyncKinds', 'fpsRatesOf', 'fpsLockOf']
+                 'presentOnlyOf', 'stepsOf', 'fpsTargetOf', 'lockKinds', 'vsyncKinds', 'fpsRatesOf', 'fpsLockOf', 'drsFloorOf']
         picked = []
         for n in names:
             i = next(k for k, l in enumerate(src) if l.startswith('def ' + n + ' '))
@@ -177,7 +177,7 @@ class ReleaseGameCaps(unittest.TestCase):
             else:
                 picked.append(src[i])
         cols = {13: 'decoupleOf', 15: 'fpsLimitOf', 17: 'presentOnlyOf', 18: 'stepsOf', 31: 'fpsLimitMaxOf', 32: 'fpsLockerOf', 33: 'fpsLockerPlanOf', 34: 'fpsLimitMinOf',
-                35: 'fpsModesOf', 36: 'fpsPlan120Of', 41: 'fpsTargetOf', 42: 'fpsRatesOf', 54: 'fpsLockOf'}
+                35: 'fpsModesOf', 36: 'fpsPlan120Of', 41: 'fpsTargetOf', 42: 'fpsRatesOf', 54: 'fpsLockOf', 55: 'drsFloorOf'}
         script = ['class GradleException extends RuntimeException { GradleException(String m) { super(m) } }', f'def repo = new File({str(REPO)!r})'] + picked
         script.append('args.each { g -> println(([g] + [' + ', '.join(f'{f}(g)' for f in cols.values()) + "]).join('|')) }")
         with tempfile.TemporaryDirectory() as d:

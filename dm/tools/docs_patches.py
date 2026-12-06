@@ -17,7 +17,7 @@ SDK = REPO / 'dm/tools/sdk_patches.py'
 HOST = ['dm/host', 'dm/gfx', 'dm/ios']   # tracked files only: dm/host/gen and other build output are git-ignored
 HOST_EXT = ('.c', '.m', '.mm', '.h', '.swift')
 # What a build-keyed host table does (the table's name in the source; a row of another table is listed under its own name)
-TABLES = {'fps_lock': 'engine frame limit set to fps_target (profile fps_lock row)', 'k_nier_dr': 'frame interval and dynamic-resolution floor'}
+TABLES = {'fps_lock': 'engine frame limit set to fps_target (profile fps_lock row)', 'drs_floor': 'dynamic-resolution floor kept by the host (profile drs_floor row)'}
 # Profile keys that are not behaviour switches: per-game data or controls, not something the host does differently
 NOT_SWITCHES = {'pad_layout', 'depth_mode', 'mem_used', 'sys_resource', 'fastboot_env', 'devtools', 'romfs_substitute', 'screen_mode_note'}   # fastboot_env: a test-run preset (DM_FASTBOOT), not a change to how the game runs
 
@@ -119,10 +119,12 @@ HOST_BINDING = [
      'why': "the game's own table of frame times by present interval (16666667, 33333334, 50000000 ... ns as 64-bit words), which a search for those values could find in any build",
      'blocked': 'one version of each game on hand'}),
     # PEANUTS end
-    ('k_nier_dr', '', '', {'what': "NieR's frame interval and dynamic-resolution floor at fixed addresses", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
-     'checked': "both releases' mains, where these rows were found",
-     'why': "the game's own display object; the Asian release's function is the global one's 0x13c0 further on, so the rewriter's function match could give the host both releases' addresses"}),
 ]
+# NieR:Automata 1.0.3's frame interval (fps_lock interval rows) and dynamic-resolution floor (drs_floor rows), formerly hle_fpslock.c k_nier_dr: one entry, as before
+NIER = {'what': "NieR's frame interval and dynamic-resolution floor at fixed addresses", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
+        'checked': "both releases' mains, where these rows were found",
+        'why': "the game's own display object; the Asian release's function is the global one's 0x13c0 further on, so the rewriter's function match could give the host both releases' addresses"}
+HOST_BINDING[0:0] = [('fps_lock', 'NieR frame', '', NIER), ('drs_floor', 'NieR dynamic resolution', '', NIER)]
 # Translator rules keyed by one shader's code hash: (the start of the rule's comment, entry)
 SHADER_BINDING = [
     ('Tears of the Kingdom 1.4.3 visibility counter', {'what': 'one vertex shader\'s visibility counter (VertexCounterLowering)', 'now': 'game', 'goal': 'host', 'purpose': 'shaders',
@@ -310,13 +312,15 @@ def host_rows(builds):   # {build ID: [(file, line, what)]}: rows and checks of 
                 e = classify(HOST_BINDING, table or '', label, m.group(1))
                 if e is None: raise SystemExit(f'{rel(p)}:{n}: a build-keyed host row docs_patches.py HOST_BINDING does not classify')
                 out.setdefault(m.group(1), []).append((p, n, what if m.group(1) in builds else f'{what} (a build no profile registers)', e))
-    for p in sorted((REPO / 'dm/games').glob('*/game.tsv')):   # the profiles' engine frame-limit rows: build-keyed data the host applies (hle_fpslock.c lock_find)
+    for p in sorted((REPO / 'dm/games').glob('*/game.tsv')):   # the profiles' engine frame-limit and dynamic-resolution floor rows: build-keyed data the host applies (hle_fpslock.c)
         for n, line in enumerate(p.read_text(errors='replace').split('\n'), 1):
             c = line.split('\t')
-            if c[0] != 'fps_lock' or len(c) < 7: continue
-            what = f"{TABLES['fps_lock']}: {c[6].strip()}"
-            e = classify(HOST_BINDING, 'fps_lock', c[6].strip(), c[1])
-            if e is None: raise SystemExit(f'{rel(p)}:{n}: an fps_lock row docs_patches.py HOST_BINDING does not classify')
+            key = c[0]
+            if not ((key == 'fps_lock' and len(c) >= 7) or (key == 'drs_floor' and len(c) >= 6)): continue
+            label = c[6 if key == 'fps_lock' else 5].strip()
+            what = f"{TABLES[key]}: {label}"
+            e = classify(HOST_BINDING, key, label, c[1])
+            if e is None: raise SystemExit(f'{rel(p)}:{n}: an {key} row docs_patches.py HOST_BINDING does not classify')
             out.setdefault(c[1], []).append((p, n, what if c[1] in builds else f'{what} (a build no profile registers)', e))
     return out
 

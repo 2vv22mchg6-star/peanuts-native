@@ -13,7 +13,7 @@ Update 1.0.3 (v131072) over the base cartridge dump. PlatinumGames' engine, SDK 
 | `tex_flush_upload on` | `game.tsv` | CPU-filled texture storage is published through mapped-range flushes; without uploads the title background is magenta |
 | `tex_dirty_upload on` | `game.tsv` | tracks later CPU texture writes that the game does not publish with an NVN flush |
 | `present_interval display` | `game.tsv` | replaces the game's interval-two presentation target with 60 Hz; the native clock already measures elapsed time |
-| `fps_target 60` | `game.tsv`, `hle_fpslock.c` | initializes the verified build's engine interval at 60 fps; the launcher can select 30 fps independently of resolution policy |
+| `fps_target 60` | `game.tsv` (`fps_target`, and the `fps_lock` interval rows the host writes; `drs_floor` for Dynamic resolution), `hle_fpslock.c` | initializes the verified build's engine interval at 60 fps; the launcher can select 30 fps independently of resolution policy |
 | `gpu_timestamps segment` | `game.tsv` | the renderer subtracts two raw timestamp reports; one timestamp for the whole submission makes its measured GPU cost zero |
 | `place_join_mb 512` | `game.tsv`, `vka_mem.c` `join_cap` (Android) | buffers in the game's 1.3 GiB pool (`0x405e200000+0x53840000`) lie across two of its placed parts that join to 288 to 368 MiB, past the 256 MiB default: they were not joined and their draws were skipped (missing textures, a black box; GitHub issues #394, #651). With 512 a player's 6 GB phone joined every range (24 joins, the largest 192 MiB in 123 ms). A `DM_VK_PLACE_JOIN_MB` line in Extra environment still overrides it <!-- PEANUTS --> |
 | Four dynamic-resolution threshold cuts | [`patches.tsv`](patches.tsv) | the verified 1.0.3 main build uses 22.5 / 16.005 / 15 ms thresholds for a 60 fps budget |
@@ -154,3 +154,7 @@ The author of [PR #336](https://github.com/seedds/nxnative/pull/336) reports a c
 The author of PR #336 reports improved performance after retesting that revision on iPhone 17 Pro Max. It reaches 60 FPS in some areas, but it is not a constant 60 FPS through the whole game. The 2B/9S Bunker capture below shows 59.99 FPS, 11.23 ms GPU time and a 16.67 ms frame interval on iOS 27.0. This is a scene-specific example, not a full-game 60 FPS claim.
 
 ![NieR on iPhone 17 Pro Max: 2B and 9S in the Bunker, HUD at 59.99 FPS](../../../docs/images/nier-iphone17-pro-max-bunker-gameplay.png)
+
+## Frame interval and dynamic resolution
+
+Formerly `hle_fpslock.c` `k_nier_dr`, now this profile's `game.tsv` rows: `fps_lock` `interval_mode_u32` at `main+0x192c304` (the display object `main+0x192be00` + `0x504`: 0 = 60 fps, 1 = 30 fps) and `interval_i32` behind `main+0x192be00` at the NVN device's `+0x9c160` (1 or 2 vsyncs), written only while the game holds one of its own values and never put back; `drs_floor` at `main+0x128e068` (the preset minimum, then the maximum) with floor 0.7, after checking the scale clamp (`main+0x9bf568`), the publish branch (`main+0x9bf578`) and the two fallback floors the rewrite replaces (`main+0x9bf528`, `main+0x9bf534`). Same behaviour as the table (dm/tools/tests/test_nier_profile_rows.py, and a differential over scripted sessions); Android only (the launcher passes the rows).

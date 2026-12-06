@@ -41,6 +41,7 @@ final class Profile {
     String fpsModes = "";   // explicit supported numeric rates; Game owned is always available
     String fpsPlan120 = "";   // static timing plan, selected at launch only
     String fpsLocker = "";   // reviewed build-gated FPSLocker memory writes, serialized by build.gradle
+    String drsFloors = "";   // game.tsv drs_floor rows (build.gradle drsFloorOf): a native dynamic resolution's verified floor, passed as DM_DRS_FLOOR_ROWS at every start (hle_fpslock.c)
     String fpsLocks = "";   // PEANUTS: game.tsv fps_lock rows (build.gradle fpsLockOf): the engine frame-limit rows the host sets to the frame rate cap, passed as DM_FPS_LOCK_ROWS at every start (hle_fpslock.c)
     int fpsLimitMin = 20;   // checked lower bound for timing correction plans
     int fpsLimitMax = 60;   // launcher-only opt-in to higher caps; does not change the runtime profile ABI
@@ -711,6 +712,7 @@ final class Profile {
             p.screenModeNote = c.length > 52 ? c[52] : "";   // screen_mode_note
             p.firmwareFonts = c.length > 53 && c[53].equals("1");   // needs_firmware_fonts
             p.fpsLocks = c.length > 54 ? c[54] : "";   // PEANUTS: fps_lock
+            p.drsFloors = c.length > 55 ? c[55] : "";   // drs_floor
             out.add(p);
         }
         return Collections.unmodifiableList(out);

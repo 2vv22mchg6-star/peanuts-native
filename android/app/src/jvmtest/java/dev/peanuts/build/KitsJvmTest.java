@@ -61,9 +61,9 @@ public final class KitsJvmTest {
         return id + "\t1." + minor + ".0\tkit-" + id + "-" + h.substring(0, 12) + ".zip\t" + kit.length + "\t" + h;
     }
 
-    /** A game's NX_PROFILES row of this app's shape (55 columns: build.gradle nxProfiles), its op_mode (column 47) and code (column 48) as given */
+    /** A game's NX_PROFILES row of this app's shape (56 columns: build.gradle nxProfiles), its op_mode (column 47) and code (column 48) as given */
     static String wide(String id, String name, String code, String handheld) {
-        String[] c = new String[55];
+        String[] c = new String[56];
         Arrays.fill(c, "");
         c[0] = id; c[1] = name; c[2] = "1"; c[3] = "unknown"; c[4] = "1 @1.0.0 main=00"; c[47] = handheld; c[Kits.CODE_COLUMN] = code;
         return String.join("\t", c);
@@ -334,8 +334,8 @@ public final class KitsJvmTest {
                 "a game with code and a row of another shape are not added, each with its reason: " + said);
         check(Kits.overlay(full, ihead.replace("app 0.1.10", "app 0.1.11") + data, "0.1.10").equals(full) && Kits.overlay(full, "# build kits\tformat 1\tapp 0.1.10\n" + data, "0.1.10").equals(full),
                 "another app version's index, or a file that is not an index, adds nothing");
-        check(Kits.addProblem(data, 55) == null && Kits.addProblem(withCode, 55).contains("patches.py") && Kits.addProblem(data + "\textra", 55).contains("columns")
-                && Kits.addProblem(data, 56).contains("columns"), "the rule: the APK rows' shape, and no code");
+        check(Kits.addProblem(data, 56) == null && Kits.addProblem(withCode, 56).contains("patches.py") && Kits.addProblem(data + "\textra", 56).contains("columns")
+                && Kits.addProblem(data, 57).contains("columns"), "the rule: the APK rows' shape, and no code");
         // index(): the index in the cache (Kits.refresh keeps a signed one), read once a process; the games it does not add say why (Profile.missing)
         Kits.attach(c);
         File indexFile = new File(Kits.dir(c), Kits.INDEX);

@@ -15,7 +15,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 GRADLE = REPO / 'android/app/build.gradle'
-KINDS = ['FPS_F32', 'VSYNCS_I32', 'MS_F32', 'FPS_I32', 'TICKS_U32', 'SECS_F32', 'MODE_U32', 'FPS_F64', 'MIN_VSYNCS_I32', 'STEPS_I32', 'EXTRA_VSYNCS_U8']
+KINDS = ['FPS_F32', 'VSYNCS_I32', 'MS_F32', 'FPS_I32', 'TICKS_U32', 'SECS_F32', 'MODE_U32', 'FPS_F64', 'MIN_VSYNCS_I32', 'STEPS_I32', 'EXTRA_VSYNCS_U8', 'INTERVAL_I32', 'INTERVAL_MODE_U32']
 
 # The k_locks rows as hle_fpslock.c had them before the move (l2-p5r-lock-dedupe, after Persona 5 Royal's row left): (build, what, ptr_off, field, kind, copies, scale,
 # nderef, deref), with the game whose profile now holds each. Donkey Kong Bananza's floor row (e25c90c1c136638885659fd55bf8a03b) has no profile here (a Switch 2 game:

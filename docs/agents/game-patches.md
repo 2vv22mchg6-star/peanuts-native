@@ -108,8 +108,8 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
-| [NieR:Automata The End of YoRHa Edition (010056B015FE8000)](#nierautomata-the-end-of-yorha-edition-010056b015fe8000) | 8 | 0 | 0 | 0 | 1 | `build` → `game` ×2 |
-| [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](#nierautomata-the-end-of-yorha-edition-0100b8e016f76000) | 8 | 0 | 0 | 0 | 1 | `build` → `game` ×2 |
+| [NieR:Automata The End of YoRHa Edition (010056B015FE8000)](#nierautomata-the-end-of-yorha-edition-010056b015fe8000) | 8 | 0 | 0 | 0 | 3 | `build` → `game` ×2 |
+| [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](#nierautomata-the-end-of-yorha-edition-0100b8e016f76000) | 8 | 0 | 0 | 0 | 3 | `build` → `game` ×2 |
 | [Paper Mario: The Thousand-Year Door](#paper-mario-the-thousand-year-door) | 1 | 0 | 1 | 0 | 0 | `build` → `game` |
 | [Pokémon Brilliant Diamond](#pokémon-brilliant-diamond) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Pokémon Mystery Dungeon: Rescue Team DX](#pokémon-mystery-dungeon-rescue-team-dx) | 131 | 0 | 0 | 0 | 0 | `build` → `engine` |
@@ -1063,7 +1063,9 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x9bf4d4`: dynamic resolution: optimal frame cost 32.01 -> 16.005 ms at 60 fps (second load)
   - cut `+0x9bf4f8`: dynamic resolution: good frame cost 30 -> 15 ms at 60 fps
   - launcher capabilities: DYNAMIC_RESOLUTION
-  - host [hle_fpslock.c:134](../../dm/host/hle_fpslock.c#L134): frame interval and dynamic-resolution floor
+  - profile [game.tsv:58](../../dm/games/010056B015FE8000/game.tsv#L58): engine frame limit set to fps_target (profile fps_lock row): NieR frame-interval mode
+  - profile [game.tsv:59](../../dm/games/010056B015FE8000/game.tsv#L59): engine frame limit set to fps_target (profile fps_lock row): NieR frame interval
+  - profile [game.tsv:61](../../dm/games/010056B015FE8000/game.tsv#L61): dynamic-resolution floor kept by the host (profile drs_floor row): NieR dynamic resolution
 
 ### NieR:Automata The End of YoRHa Edition (0100B8E016F76000)
 
@@ -1082,7 +1084,9 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x9c08e8`: dynamic resolution lower bound follows the selected preset
   - cut `+0x9c08f4`: dynamic resolution lower bound follows the selected preset
   - launcher capabilities: DYNAMIC_RESOLUTION
-  - host [hle_fpslock.c:135](../../dm/host/hle_fpslock.c#L135): frame interval and dynamic-resolution floor
+  - profile [game.tsv:63](../../dm/games/0100B8E016F76000/game.tsv#L63): engine frame limit set to fps_target (profile fps_lock row): NieR frame-interval mode
+  - profile [game.tsv:64](../../dm/games/0100B8E016F76000/game.tsv#L64): engine frame limit set to fps_target (profile fps_lock row): NieR frame interval
+  - profile [game.tsv:66](../../dm/games/0100B8E016F76000/game.tsv#L66): dynamic-resolution floor kept by the host (profile drs_floor row): NieR dynamic resolution
 
 ### Paper Mario: The Thousand-Year Door
 
