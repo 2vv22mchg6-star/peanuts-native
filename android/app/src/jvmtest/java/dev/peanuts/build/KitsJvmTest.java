@@ -305,6 +305,14 @@ public final class KitsJvmTest {
         check(h.get(0).notes.size() == 2 && h.get(0).notes.get(0).authors.equals(java.util.Arrays.asList("davdxpx", "igawa6")) && h.get(0).notes.get(1).kind.equals("colour"),
                 "authors, a later column left out, a later kind kept, a cut row left out");
         check(Kits.history(c, OTHER).size() == 1 && Kits.history(c, OTHER).get(0).notes.get(0).authors.isEmpty(), "each game its own versions");
+        // known issues: rows with no version, which an app before them leaves out of the versions
+        check(Kits.known(c, ID).isEmpty(), "no known issue");
+        Files.write(new File(Kits.dir(c), Kits.HISTORY).toPath(), ("# build kit history\tformat 1\nknown\t" + ID + "\t-\t-\tThe sky flickers at dusk.\tigawa6\t12\nknown\t" + OTHER + "\t-\t-\tOther.\n"
+                + "known\t" + ID + "\t-\t1.0.0\tWith a version.\nknown\t" + ID + "\t-\t-\t\n" + hist.substring(hist.indexOf('\n') + 1)).getBytes(StandardCharsets.UTF_8));
+        java.util.List<KitNotes.Note> k = Kits.known(c, ID);
+        check(k.size() == 1 && k.get(0).text.equals("The sky flickers at dusk.") && k.get(0).authors.equals(java.util.Arrays.asList("igawa6")) && k.get(0).kind.equals(KitNotes.KNOWN),
+                "a game's known issue, its authors; one with a version or without a text left out");
+        check(Kits.history(c, ID).size() == 3, "the versions as before: known rows are no version's notes");
         check(KitNotes.by(java.util.Arrays.asList("a", "b", "c")).equals("By a, b and c") && KitNotes.by(java.util.Arrays.asList("a")).equals("By a") && KitNotes.by(new java.util.ArrayList<>()).isEmpty(), "who made it");
         check(KitNotes.compare("1.10.0", "1.9.9") > 0 && KitNotes.compare("1.0.0", "1.0.0") == 0 && KitNotes.compare("", "0.0.1") < 0 && KitNotes.compare(null, "1.0.0") < 0, "versions are numbers");
         Kits.keep(c, ID, pack);

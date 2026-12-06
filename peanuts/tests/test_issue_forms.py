@@ -143,6 +143,23 @@ class Catalog(unittest.TestCase):
             catalog_mod.refresh(root, said.append, fetch=offline)   # a new row offline gets no companion value, not a 'no'
             self.assertTrue((root / 'peanuts/games.tsv').read_text(encoding='utf-8').endswith('0100000000000003\tThird Game\n'))
 
+    def test_also_known_as(self):
+        # games.tsv's last column: the other names the app's game search finds a game by; refresh keeps it
+        three = next(g for g in self.catalog['games'] if g['title_id'] == '010055D009F78000')
+        self.assertEqual(three['aka'], ['FE3H'])
+        self.assertTrue(all(isinstance(g['aka'], list) for g in self.catalog['games']))
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'peanuts').mkdir()
+            (root / 'peanuts/release-titles.txt').write_text('0100000000000001\n', encoding='utf-8')
+            (root / 'peanuts/games.tsv').write_text('0100000000000001\tFirst Game\t\tno\t\t\tFG1, The First\n', encoding='utf-8')
+            (root / 'dm/games/0100000000000001').mkdir(parents=True)
+            (root / 'dm/games/0100000000000001/game.tsv').write_text('name\tFIRST GAME\nbuild\tv65536\t1.0.1\n', encoding='utf-8')
+            catalog_mod.refresh(root, lambda m: None, fetch=lambda token: {'0100000000000001'})
+            self.assertEqual((root / 'peanuts/games.tsv').read_text(encoding='utf-8'), '0100000000000001\tFirst Game\t\tyes\t\t\tFG1, The First\n')
+            self.assertEqual(catalog_mod.game_rows(root)['0100000000000001']['aka'], ['FG1', 'The First'])
+
 
 class IssueForms(unittest.TestCase):
     def setUp(self):

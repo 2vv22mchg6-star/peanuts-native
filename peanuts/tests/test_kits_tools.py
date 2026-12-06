@@ -593,7 +593,8 @@ class ReleaseProfiles(unittest.TestCase):
         text = kits.history_text(REPO)
         self.assertTrue(text.startswith(kits.HISTORY_HEAD + '\n'))
         for line in text.split('\n')[1:-1]:
-            self.assertRegex(line, r'^(version\t[0-9A-F]{16}\t-\t[0-9.]+\t\d{4}-\d{2}-\d{2}\t[0-9.]+|note\t[0-9A-F]{16}\t-\t[0-9.]+\t[a-z]+\t[^\t]+\.(\t[A-Za-z0-9,-]*(\t[0-9,]+)?)?)$')
+            self.assertRegex(line, r'^(version\t[0-9A-F]{16}\t-\t[0-9.]+\t\d{4}-\d{2}-\d{2}\t[0-9.]+|note\t[0-9A-F]{16}\t-\t[0-9.]+\t[a-z]+\t[^\t]+\.(\t[A-Za-z0-9,-]*(\t[0-9,]+)?)?'
+                                   r'|known\t[0-9A-F]{16}\t-\t-\t[^\t]+\.(\t[A-Za-z0-9,-]*(\t[0-9,]+)?)?)$')
 
 
 class Notes(unittest.TestCase):
@@ -618,6 +619,17 @@ class Notes(unittest.TestCase):
                     head + 'new\tA.\tigawa6\t12\tmore\n', head + 'new\tA.\n' + head + 'new\tB.\n', head.replace('0.1.9', '0.1.9\tabc') + 'new\tA.\n', head.replace('1.0.0', '1.0') + 'new\tA.\n'):
             with self.assertRaises(kits.Problem, msg=bad):
                 self.read(bad)
+
+    def test_known_issues(self):
+        text = 'known\tThe sound stays off after the background.\t\t\nknown\tA pile draws purple.\tigawa6\t12\nversion\t1.0.0\t2026-11-29\t0.1.9\nnew\tA.\n'
+        self.assertEqual(self.read(text)[0]['notes'], [('new', 'A.', '', '')], 'known rows are no version\'s notes')
+        self.assertEqual(kits.known_notes(self.p), [('The sound stays off after the background.', '', ''), ('A pile draws purple.', 'igawa6', '12')])
+        head = 'version\t1.0.0\t2026-11-29\t0.1.9\nnew\tA.\n'
+        for bad in (head + 'known\tBelow a version.\n', 'known\tNo full stop\n' + head, 'known\tA \u2013 B.\n' + head):
+            with self.assertRaises(kits.Problem, msg=bad):
+                self.read(bad)
+        with self.assertRaises(kits.Problem):
+            self.read('known\tA mod kit has none.\nversion\t1.0.0\t2026-11-29\t2\nnew\tA.\n', mod=True)
 
     def test_the_version_rule(self):
         def steps(*versions):
@@ -714,6 +726,13 @@ class Versions(unittest.TestCase):
         (self.t.root / kits.GAME_NOTES / f'{B}.tsv').unlink()
         self.commit('without notes')
         self.assertEqual(self.next(), [f'{B} 1.0.0: Builds version 1.0.0. (igawa6)'])
+
+    def test_known_in_the_history(self):
+        p = self.t.root / kits.GAME_NOTES / f'{A}.tsv'
+        p.write_text(p.read_text(encoding='utf-8').replace(kits.NOTES_HEAD + '\n', kits.NOTES_HEAD + '\nknown\tThe sky flickers at dusk.\tigawa6\n'), encoding='utf-8', newline='\n')
+        h = kits.history_text(self.t.root, [A]).split('\n')
+        self.assertEqual(h[1], f'known\t{A}\t-\t-\tThe sky flickers at dusk.\tigawa6', 'first, with no version: an older app leaves it out')
+        self.assertTrue(h[2].startswith(f'version\t{A}\t-\t'))
 
     def test_history(self):
         self.t.notes(A, ('1.0.1', '2026-12-01', [('about', 'From nxnative.'), ('fixed', 'The sky is right.', 'igawa6', '12')]), FIRST)
