@@ -799,7 +799,7 @@ Each game's notes are in its profile folder, `dm/games/<id>/README.md`: what the
 | `nso.py` | The one loader of code modules (NSO and NRO), which every tool that reads a module's code uses: it checks a module as Horizon does (the loader's layout rules and segment hashes for an NSO, nn::ro's for an NRO), and against the file's size before allocating, so a damaged or truncated module stops the tool with a `[RED]` line. On its own, `nso.py <module> <out.bin>` writes the whole memory image (bss as a zero tail) |
 | `nso_fnmap.py` | Carries offsets from one build to another (function matching with addresses masked; globals via their references) |
 | `nso2elf.py` | Converts NSO to ELF for Ghidra / REA |
-| `env_switches.py` | Writes [docs/env_switches.tsv](env_switches.tsv): every `DM_*` environment switch the code reads, with its class and a one-line meaning. The classes: player (a launcher setting, `dm/games/settings.tsv`), path (names a file or folder), switch (changes what the host or a tool does), diagnostic (logs, dumps, probes, measurements), test (read only by tests). It keeps the class and meaning of each row and adds a row for a new switch, whose meaning its author writes; `test_env_switches.py` fails until they do, and when a row names a switch nothing reads. It also lists the names the docs quote that nothing reads |
+| `env_switches.py` | Writes [docs/env_switches.tsv](env_switches.tsv): every `DM_*` environment switch the code reads, with its class and a one-line meaning. The classes: player (a launcher setting, `dm/games/settings.tsv`), path (names a file or folder), switch (changes what the host or a tool does), diagnostic (logs, dumps, probes, measurements), test (read only by tests). It keeps the class and meaning of each row and adds a row for a new switch, whose meaning its author writes; `test_env_switches.py` fails until they do, and when a row names a switch nothing reads. It also lists the names the docs quote that nothing reads, writes the [default gates](#default-gates) into `dm/gfx/vk_android/vka_gates.h` and prints the newest epoch (`--epoch`) |
 | `gpuprof.py` | Sums the host's `[gpuprof]` lines (`DM_NVN_GPUPROF`) by pass shape or size class, lists one frame's encoders in GPU order, and gives the medians of the `[ab]` phases (`DM_AB`) |
 | `insn_census.py` | Counts the instruction sites the rewriter must handle |
 | `nso_code.py` | Function ranges from `.eh_frame` and the data blocks in a text segment, which the rewriter and the census leave out |
@@ -808,6 +808,28 @@ Each game's notes are in its profile folder, `dm/games/<id>/README.md`: what the
 | `nro_collect.py` | The NRO modules a game registers in its NRRs, found as loose files, among an indexed archive's current files (`data.arc`) or by a scan, written out for the rewriter with `nro.tsv`; online SDKs are listed as refused |
 | `nvn_slots_got.py` | Builds the NVN fetch table and call sites (GOT-indirect loaders) |
 | `loader_census.py` | Which of the functions a name loader fetches (glad's GL loader over `eglGetProcAddress`, NVN's C proc loader) the code really calls: the GOT slots or globals the loader stores, loaded by other code (followed through registers, relocated GOT entries and `csel`, for LÖVE's glad) |
+
+### Default gates
+
+A new default for a `DM_VK_*` switch that can change how a game looks or its timing ships as a default gate, so it reaches a game only when that game's profile
+takes it. A proven core fix of the replay does not: a fix that replaces the per-game rows (options, recommends, `env` values) that worked around the same fault, with
+A/B runs on a phone across games, becomes the default for every game at once, without a gate, and the rows it replaces go in the same change. The PR text names
+the games and the runs. Nothing checks which of the two a flip is: the review decides by this rule, and `env_switches.py --check` checks only the default gates
+that exist. A default gate's row in [env_switches.tsv](env_switches.tsv) has three more columns: `epoch`, the next whole number after the newest epoch (`env_switches.py --epoch`),
+`old_default`, the default before the change, and `retire_by`, the date 30 days after the change lands (YYYY-MM-DD). A game whose `baseline` in its
+`game.tsv` (0 without one) is below a default gate's epoch keeps the old default; at or above it, the new one.
+
+The replay's switch reader applies it (`VKA_ENV`, `vka_env_slow` in `dm/gfx/vk_android/vka_ctl.c`): a switch that is set (`env.txt`, the launcher's Advanced
+page, live control) wins, else the default gate's old default, with one `[gate]` line for the switch in the run's log, else the call site's default.
+`env_switches.py` writes the default gates into `dm/gfx/vk_android/vka_gates.h`, and `--check` refuses a default gate whose switch anything besides `VKA_ENV` reads, whose
+`VKA_ENV` reads do not share one number as their default (one that depends on the driver, `vka_auto.h`, the device or the profile has no one old default), or
+whose columns are not a whole number from 1, a number and a date.
+
+A retired default gate, whose old path is deleted, leaves its name and epoch in [env_gates_retired.tsv](env_gates_retired.tsv). So the newest epoch counts it and never
+falls, and the newest retired epoch is the floor: a baseline below it needs old defaults that are gone.
+
+`env_switches.py` (writing the table, and `--check`) also prints the gate lag: how many games have a `baseline` below the newest epoch, so they still run at
+least one old default. It is information, with a target of 0, and fails nothing.
 
 ### IL2CPP method lookup
 
