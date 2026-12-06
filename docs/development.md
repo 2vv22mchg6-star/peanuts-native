@@ -6,7 +6,7 @@ The README covers packing and playing. This page is for working on nxnative itse
 
 | Part | State |
 |---|---|
-| Rewriter (`dm/tools/patch_nso.py`) | Runs unchanged on every module of every supported game. Per-build cuts are keyed by the module's build ID, in the profile's `patches.py` (a game's own modules) or `dm/tools/sdk_patches.py` (Nintendo's `sdk` modules). Profiles can opt verified cuts into [function matching](reference/rewriter.md#function-matched-cuts-for-unregistered-builds) across updates |
+| Rewriter (`dm/tools/patch_nso.py`) | Runs unchanged on every module of every supported game. Per-build cuts are keyed by the module's build ID, in the profile's `patches.tsv` (a game's own modules) or `dm/tools/sdk_patches.py` (Nintendo's `sdk` modules). Profiles can opt verified cuts into [function matching](reference/rewriter.md#function-matched-cuts-for-unregistered-builds) across updates |
 | Host (`dm/host`) | Stands in for the Horizon kernel and the system services the games call: threads and synchronization, memory, file system with transactional saves, HID, audio, movies (VP9 through libvpx, Vorbis sound through stb_vorbis), software keyboard, focus and lifecycle |
 | Graphics (`dm/gfx`) | NVN on Metal. Shaders are extracted by `shader_split.py` from Nintendo's containers and from Unity's `Shader` objects, then translated offline. Mario: 16,266 of 16,268 shaders compile. Engage: 9,268 of 9,269. Games that render with Vulkan (Hades) or OpenGL (Digimon Story Cyber Sleuth) go through layers of their own on Metal (`dm/gfx/vk`, `dm/gfx/gl`) |
 | Audio | Games that carry the SDK's audio renderer (Mario) run it in-process; games that use AudioOut directly (Engage: Wwise) feed it straight. Output goes through Core Audio (default on iOS, `DM_AUDIO=1` on the Mac) |
@@ -586,14 +586,14 @@ The app never uses an image silently that its build was not made for. A `separat
 
 The unsigned IPA build still uses the repository's `dm/ios/DmIOS.xcodeproj`, skips the resource phase (`DM_COPY_GAME_RESOURCES=NO`) and packs the resources straight from the drive as before.
 
-The iPhone settings list can require a verified rewrite capability (`fixups:<NAME>` in `dm/games/settings.tsv`). A game's `patches.py` declares `CAPABILITIES = {build ID: (name, ...)}`; the rewriter writes those flags only for that main build. This keeps controls that require particular rewritten instructions out of older or unsupported builds. For example, NieR's resolution control requires its native scale/UV path and configurable preset bounds.
+The iPhone settings list can require a verified rewrite capability (`fixups:<NAME>` in `dm/games/settings.tsv`). A game's `patches.tsv` declares them (`capability <build ID> <NAME>` rows, `CAPABILITIES = {build ID: (name, ...)}`); the rewriter writes those flags only for that main build. This keeps controls that require particular rewritten instructions out of older or unsupported builds. For example, NieR's resolution control requires its native scale/UV path and configurable preset bounds.
 
 ## Port another game
 
 Each game has a profile in `dm/games/<id>/`:
 - `game.tsv` holds the title ID, known builds, code modules, RomFS marker, memory split, app name and bundle ID;
 - the shader tables: `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv` (pairs used by vertex output padding and the pipeline prebuild), `pso_manifest.tsv`, and `c1_full.tsv` / `cb_extent.tsv`, which each checkout's full shader build makes (not committed);
-- `patches.py` (when there are any): the rewriter's patches of the game's own builds;
+- `patches.tsv` and `patches.py` (when there are any): the rewriter's patches of the game's own builds (its tables as rows, its code);
 - `readiness.tsv` (Android games): what the game needs of a phone (memory, Vulkan features and limits, sparse textures), each row `required` or `degraded`, which the Android launcher's readiness check compares with what the phone's driver reports before the game starts ([the rows](../dm/games/README.md#readiness-rows), [the check](../android/README.md#readiness-check)). A table of its own, not `game.tsv` rows (a pack's rewrite key hashes only `game.tsv`'s `build` rows).
 
 The shader translation chain has one version for every game, in `dm/gfx/nvn/dmsh_chain.h`. What the shader libraries and the host must agree on, the NVN driver segment layout and the binding kinds of the reflection, is written once in `dm/gfx/nvn/dmsh_abi.h`: the host includes it, the build reads it through `dm/gfx/tools/dmsh_abi.py`, and `dm/tools/tests/test_dmsh_abi.py` guards it ([Shaders, Bindings and handles](reference/shaders.md#bindings-and-handles)).
@@ -799,7 +799,7 @@ Each game's notes are in its profile folder, `dm/games/<id>/README.md`: what the
 | `nso.py` | The one loader of code modules (NSO and NRO), which every tool that reads a module's code uses: it checks a module as Horizon does (the loader's layout rules and segment hashes for an NSO, nn::ro's for an NRO), and against the file's size before allocating, so a damaged or truncated module stops the tool with a `[RED]` line. On its own, `nso.py <module> <out.bin>` writes the whole memory image (bss as a zero tail) |
 | `nso_fnmap.py` | Carries offsets from one build to another (function matching with addresses masked; globals via their references) |
 | `nso2elf.py` | Converts NSO to ELF for Ghidra / REA |
-| `env_switches.py` | Writes [docs/env_switches.tsv](env_switches.tsv): every `DM_*` environment switch the code reads, with its class and a one-line meaning. The classes: player (a launcher setting, `dm/games/settings.tsv`), path (names a file or folder), switch (changes what the host or a tool does), diagnostic (logs, dumps, probes, measurements), test (read only by tests). It keeps the class and meaning of each row and adds a row for a new switch, whose meaning its author writes; `test_env_switches.py` fails until they do, and when a row names a switch nothing reads. It also lists the names the docs quote that nothing reads |
+| `env_switches.py` | Writes [docs/env_switches.tsv](env_switches.tsv): every `DM_*` environment switch the code reads, with its class and a one-line meaning. The classes: player (a launcher setting, `dm/games/settings.tsv`), path (names a file or folder), switch (changes what the host or a tool does), diagnostic (logs, dumps, probes, measurements), test (read only by tests). It keeps the class and meaning of each row and adds a row for a new switch, whose meaning its author writes; `test_env_switches.py` fails until they do, and when a row names a switch nothing reads. It also lists the names the docs quote that nothing reads, writes the [default gates](#default-gates) into `dm/gfx/vk_android/vka_gates.h` and prints the newest epoch (`--epoch`) |
 | `gpuprof.py` | Sums the host's `[gpuprof]` lines (`DM_NVN_GPUPROF`) by pass shape or size class, lists one frame's encoders in GPU order, and gives the medians of the `[ab]` phases (`DM_AB`) |
 | `insn_census.py` | Counts the instruction sites the rewriter must handle |
 | `nso_code.py` | Function ranges from `.eh_frame` and the data blocks in a text segment, which the rewriter and the census leave out |
@@ -808,6 +808,29 @@ Each game's notes are in its profile folder, `dm/games/<id>/README.md`: what the
 | `nro_collect.py` | The NRO modules a game registers in its NRRs, found as loose files, among an indexed archive's current files (`data.arc`) or by a scan, written out for the rewriter with `nro.tsv`; online SDKs are listed as refused |
 | `nvn_slots_got.py` | Builds the NVN fetch table and call sites (GOT-indirect loaders) |
 | `loader_census.py` | Which of the functions a name loader fetches (glad's GL loader over `eglGetProcAddress`, NVN's C proc loader) the code really calls: the GOT slots or globals the loader stores, loaded by other code (followed through registers, relocated GOT entries and `csel`, for LÖVE's glad) |
+
+### Default gates
+
+A new default for a `DM_VK_*` switch that can change how a game looks or its timing ships as a default gate, so it reaches a game only when that game's profile
+takes it. A proven core fix of the replay does not: a fix that replaces the per-game rows (options, recommends, `env` values) that worked around the same fault, with
+A/B runs on a phone across games, becomes the default for every game at once, without a gate, and the rows it replaces go in the same change. The PR text names
+the games and the runs. Nothing checks which of the two a flip is: the review decides by this rule, and `env_switches.py --check` checks only the default gates
+that exist. A default gate's row in [env_switches.tsv](env_switches.tsv) has three more columns: `epoch`, the next whole number after the newest epoch (`env_switches.py --epoch`),
+`old_default`, the default before the change, and `retire_by`, the date 30 days after the change lands (YYYY-MM-DD). A game whose `baseline` in its
+`game.tsv` (0 without one) is below a default gate's epoch keeps the old default; at or above it, the new one.
+
+The replay's switch reader applies it (`VKA_ENV`, `vka_env_slow` in `dm/gfx/vk_android/vka_ctl.c`): a switch that is set (`env.txt`, the launcher's Advanced
+page, live control) wins, else the default gate's old default, with one `[gate]` line for the switch in the run's log, else the call site's default.
+`env_switches.py` writes the default gates into `dm/gfx/vk_android/vka_gates.h`, and `--check` refuses a default gate whose switch anything besides `VKA_ENV` reads, whose
+`VKA_ENV` reads do not share one number as their default (one that depends on the driver, `vka_auto.h`, the device or the profile has no one old default), or
+whose columns are not a whole number from 1, a number and a date.
+
+A retired default gate, whose old path is deleted, leaves its name and epoch in [env_gates_retired.tsv](env_gates_retired.tsv). So the newest epoch counts it and never
+falls, and the newest retired epoch is the floor: a baseline below it needs old defaults that are gone. `game.py` refuses a `baseline` outside these
+epochs, and the runtime profile (`profile.bin`, `baseline`) carries it to the generic host.
+
+`env_switches.py` (writing the table, and `--check`) also prints the gate lag: how many games have a `baseline` below the newest epoch, so they still run at
+least one old default. It is information, with a target of 0, and fails nothing.
 
 ### IL2CPP method lookup
 

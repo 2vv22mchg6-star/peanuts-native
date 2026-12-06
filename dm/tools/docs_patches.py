@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Writes docs/agents/game-patches.md, the index of game-specific code: per game, the rewriter's patches of its builds (CUTS, OBS, FRAME_STEP sites, MATCH_CUTS and CAPABILITIES of its
-# dm/games/<id>/patches.py, with each patch's reason), the host's rows keyed by its build IDs (32-hex string literals in dm/host and dm/gfx), and each patch's binding (below); then the SDK
+# dm/games/<id>/patches.tsv and patches.py, with each patch's reason), the host's rows keyed by its build IDs (32-hex string literals in dm/host and dm/gfx), and each patch's binding (below); then the SDK
 # cuts of dm/tools/sdk_patches.py by sdk build and the games that ship it, the SDK-wide function-matched rules, translator rules keyed by a shader's code hash, and the profile keys that switch
 # host behaviour away from their default, with the games that set them. The gaps (patches bound tighter than they could be) are listed first: the work list. Frame-step sites are found by running each
 # FRAME_STEP function against a recording context (no game files). Run it after changing a patch file, a build-keyed host table or a profile key; --check only reports whether the page is
@@ -17,9 +17,9 @@ SDK = REPO / 'dm/tools/sdk_patches.py'
 HOST = ['dm/host', 'dm/gfx', 'dm/ios']   # tracked files only: dm/host/gen and other build output are git-ignored
 HOST_EXT = ('.c', '.m', '.mm', '.h', '.swift')
 # What a build-keyed host table does (the table's name in the source; a row of another table is listed under its own name)
-TABLES = {'k_locks': 'engine frame limit set to fps_target', 'k_ue': "Unreal's allocator on a host malloc zone", 'k_nier_dr': 'frame interval and dynamic-resolution floor'}
+TABLES = {'fps_lock': 'engine frame limit set to fps_target (profile fps_lock row)', 'drs_floor': 'dynamic-resolution floor kept by the host (profile drs_floor row)'}
 # Profile keys that are not behaviour switches: per-game data or controls, not something the host does differently
-NOT_SWITCHES = {'pad_layout', 'depth_mode', 'mem_used', 'sys_resource', 'fastboot_env', 'devtools', 'romfs_substitute'}   # fastboot_env: a test-run preset (DM_FASTBOOT), not a change to how the game runs
+NOT_SWITCHES = {'pad_layout', 'depth_mode', 'mem_used', 'sys_resource', 'fastboot_env', 'devtools', 'romfs_substitute', 'screen_mode_note'}   # fastboot_env: a test-run preset (DM_FASTBOOT), not a change to how the game runs
 
 # ---- Binding: what a patch's correctness is anchored to, from the loosest (GitHub issue #635). A patch is at its goal when its binding is the loosest it could have; the gap between the two
 # is the work list. A patch file's BINDING is a list of {'what', 'now', 'goal', 'purpose', 'why'} with an optional 'blocked' (why the gap cannot close yet) or 'kept' (why it stays
@@ -38,7 +38,7 @@ PURPOSES = ('address space', 'memory', 'race', 'frame rate', 'power', 'rendering
 UNREVIEWED = 'unreviewed'   # a goal nobody has judged yet
 
 
-def binding_error(e, own=False):   # what is wrong with a BINDING entry (own: in a game's own patches.py), or None
+def binding_error(e, own=False):   # what is wrong with a BINDING entry (own: in a game's own patches.tsv or patches.py), or None
     if not isinstance(e, dict) or set(e) - {'what', 'now', 'goal', 'purpose', 'why', 'blocked', 'kept', 'checked'} or \
             not all(isinstance(e.get(k), str) and e[k] for k in ('what', 'now', 'goal', 'purpose', 'why')) or not all(isinstance(e[k], str) and e[k] for k in ('blocked', 'kept', 'checked') if k in e):
         return f'not {{what, now, goal, purpose, why[, blocked or kept][, checked]}} strings: {e!r}'
@@ -91,42 +91,40 @@ HOST_BINDING = [
      'checked': 'main 76a489f3bd3642fa5e18bd83d32c98ba (Fold 7 observation, 2026-11-11)',
      'why': 'camera layout/offsets are specific to this exact game build',
      'blocked': 'future game builds require exact offset and original-word validation'}),
-    ('k_locks', 'Unity', '', {'what': "Unity's Application.targetFrameRate at a fixed address", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
+    ('fps_lock', 'Unity', '', {'what': "Unity's Application.targetFrameRate at a fixed address", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
      'why': 'an IL2CPP player registers the setter by its icall name, so the field can be found in any Unity game; whether to raise it stays the profile\'s'}),
-    ('k_locks', 'RE Engine', '', {'what': "RE Engine's frame limit at a fixed pointer", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
+    ('fps_lock', 'RE Engine', '', {'what': "RE Engine's frame limit at a fixed pointer", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
      'why': 'engine code other RE Engine games ship', 'blocked': 'one RE Engine game here'}),
-    ('k_locks', 'NLG', '', {'what': "Next Level Games' frame limiter target at a fixed address", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
+    ('fps_lock', 'NLG', '', {'what': "Next Level Games' frame limiter target at a fixed address", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
      'why': "the studio's engine, which its other games ship", 'blocked': 'one game on that engine here'}),
-    ('k_locks', 'Criterion', '', {'what': "Criterion's 60 fps mode, frame ticks and game step at fixed addresses", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
+    ('fps_lock', 'Criterion', '', {'what': "Criterion's 60 fps mode, frame ticks and game step at fixed addresses", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
      'why': "the studio's engine, which its other games ship", 'blocked': 'one game on that engine here'}),
-    ('k_locks', 'FIFA', '', {'what': "Frostbite's frame regulator at a fixed pointer", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
+    ('fps_lock', 'FIFA', '', {'what': "Frostbite's frame regulator at a fixed pointer", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
      'why': "engine code other Frostbite games ship (the simulation's own rate is already set by name)", 'blocked': 'one Frostbite game here'}),
-    ('k_locks', 'sead', '', {'what': "sead's dynamic interval controller floor behind a fixed global (the app object's framework)", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
-     'why': "sead's game framework code that other Nintendo EPD games ship: the rewriter now finds the controller by its code (nso_code.py sead_find) and its gate hands the host the controller's address, which the floor could take instead of the fixed chain"}),
-    # PEANUTS begin: the fork's k_locks rows (hle_fpslock.c)
-    ('k_locks', 'Grezzo frame controller', '', {'what': "Grezzo's frame controller least and most extra vsyncs behind a fixed global (Link's Awakening)", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
+    # PEANUTS begin: the fork's fps_lock rows (formerly hle_fpslock.c k_locks)
+    ('fps_lock', 'Grezzo frame controller', '', {'what': "Grezzo's frame controller least and most extra vsyncs behind a fixed global (Link's Awakening)", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'checked': "main 909e904af78ac1b8 (1.1.0), where the row was found; another project describes the same bytes for 1.0.1",
      'why': "the game's own frame controller: its clamp to the two bytes and the game manager's pointer are plain code a function fingerprint could find",
      'blocked': 'one build on hand'}),
-    ('k_locks', 'Grezzo frame governor', '', {'what': "Grezzo's frame governor enable and last-frame-slow bytes at a fixed address (Echoes of Wisdom)", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
+    ('fps_lock', 'Grezzo frame governor', '', {'what': "Grezzo's frame governor enable and last-frame-slow bytes at a fixed address (Echoes of Wisdom)", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'checked': 'main 9f221e1afa65ba54 (1.1.0), where the row was found',
      'why': "the game's own frame governor, rewritten since Link's Awakening (no least and most bytes): the game manager is a static object the frame task's code names, which a function fingerprint could find",
      'blocked': 'one build on hand'}),
-    ('k_locks', 'Persona 5 Royal', '', {'what': "Persona 5 Royal's present interval at the end of a fixed pointer chain", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
+    ('fps_lock', 'Persona 5 Royal', '', {'what': "Persona 5 Royal's present interval at the end of a fixed pointer chain", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'checked': 'main d4b150b29a931cd3 (1.0.2): the chain is that of a community cheat for this build, its first pointer lies in bss; the code that makes the chain was not found',
      'why': "the game's own display object behind a global of main, at offsets of this build",
      'blocked': 'one build on hand, and the function that builds the chain is not located yet'}),
-    ('k_locks', 'Game Freak', '', {'what': "Game Freak's frame time of present interval 2 at a fixed address (Pokémon Sword and Shield)", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
+    ('fps_lock', 'Game Freak', '', {'what': "Game Freak's frame time of present interval 2 at a fixed address (Pokémon Sword and Shield)", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'checked': 'Sword main a3b75bcd3311385a and Shield main a16802625e7826bf (1.3.2): the same offset in both',
      'why': "the game's own table of frame times by present interval (16666667, 33333334, 50000000 ... ns as 64-bit words), which a search for those values could find in any build",
      'blocked': 'one version of each game on hand'}),
     # PEANUTS end
-    ('k_ue', '', 'feae83dc9e9fb34c77d0a62f1fa9ae9f', {'what': "UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c)", 'now': 'build', 'goal': 'game', 'purpose': 'address space',
-     'why': "UE3 inlines the allocator's constructor into the GMalloc setup and has its own vtable layout (25 slots, 32-bit sizes), so the Unreal 4/5 discovery does not apply"}),
-    ('k_nier_dr', '', '', {'what': "NieR's frame interval and dynamic-resolution floor at fixed addresses", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
-     'checked': "both releases' mains, where these rows were found",
-     'why': "the game's own display object; the Asian release's function is the global one's 0x13c0 further on, so the rewriter's function match could give the host both releases' addresses"}),
 ]
+# NieR:Automata 1.0.3's frame interval (fps_lock interval rows) and dynamic-resolution floor (drs_floor rows), formerly hle_fpslock.c k_nier_dr: one entry, as before
+NIER = {'what': "NieR's frame interval and dynamic-resolution floor at fixed addresses", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
+        'checked': "both releases' mains, where these rows were found",
+        'why': "the game's own display object; the Asian release's function is the global one's 0x13c0 further on, so the rewriter's function match could give the host both releases' addresses"}
+HOST_BINDING[0:0] = [('fps_lock', 'NieR frame', '', NIER), ('drs_floor', 'NieR dynamic resolution', '', NIER)]
 # Translator rules keyed by one shader's code hash: (the start of the rule's comment, entry)
 SHADER_BINDING = [
     ('Tears of the Kingdom 1.4.3 visibility counter', {'what': 'one vertex shader\'s visibility counter (VertexCounterLowering)', 'now': 'game', 'goal': 'host', 'purpose': 'shaders',
@@ -138,8 +136,8 @@ SWITCH_BINDING = [
     ('tex_pool_range', '', {'what': "each texture pool limited to that many IDs of the host's 2^20-entry texture table", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
      'why': "the range a pool needs is known only from the IDs the game registers, not when the pool is made: a host that numbers pools by the IDs they use would make it unneeded"}),
     ('option_patch', '', {'what': 'opt-in expected-byte code words', 'now': 'build', 'goal': 'build', 'purpose': 'rendering', 'why': 'literal instructions of a registered main build; an explicit restart option selects them independently of FPS'}),
-    ('render_cond', '', {'what': 'NVN conditional rendering', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
-     'why': f'what the GPU does; off by default only because other games drew everything before: {DEFAULT_SOON}'}),
+    ('render_cond', 'off', {'what': 'NVN conditional rendering not evaluated: everything drawn', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
+     'why': "evaluation is the default for every game (what the GPU does; DM_RENDER_COND=0 / 1 for one run), but the replay decides a condition on the CPU at record time: a condition on report pairs no report of the submission writes read 0 / 0 and dropped Portal 2's furniture. Knowing who writes such pairs (or deciding conditions on the GPU, VK_EXT_conditional_rendering) would make it unneeded"}),
     ('gpu_timestamps', '', {'what': 'timestamp reports per segment', 'now': 'game', 'goal': 'host', 'purpose': 'rendering', 'why': f'what hardware records: {DEFAULT_SOON}'}),
     ('draw_barriers', '', {'what': 'draw passes ordered by the game\'s own barriers', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate', 'why': f'what NVN specifies: {DEFAULT_SOON}'}),
     ('android_window', '1920x1080', {'what': "the Android launcher's default Game resolution, the launcher's own default written out", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
@@ -154,8 +152,8 @@ SWITCH_BINDING = [
      'why': "Horizon's limit, on for every game; `off` only for a profile whose pool is too small (Switch 1 games, not supported)"}),
     ('alloc_big_align', '', {'what': "StandardAllocator blocks of 64 KB and more aligned to 64 KB", 'now': 'game', 'goal': 'host', 'purpose': 'memory',
      'why': "the cause is a memory pool's GPU address, big-page aligned on hardware and the CPU address here: pool GPU addresses aligned as hardware does, or this alignment for every game"}),
-    ('avc_low_latency', 'on', {'what': 'MediaCodec low latency for H.264 movies in decode order', 'now': 'game', 'goal': 'host', 'purpose': 'runtime',   # PEANUTS
-     'why': "c2.qti.avc.decoder keeps the last pictures of such a stream until end of stream, which this game never sends: low latency for every game once it is checked on the other games' movies"}),
+    ('avc_low_latency', '', {'what': 'MediaCodec low latency for H.264 movies in decode order', 'now': 'game', 'goal': 'host', 'purpose': 'runtime',   # PEANUTS
+     'why': "on for every game (c2.qti.avc.decoder keeps the last pictures of such a stream until end of stream, which Donkey Kong Country Returns HD's player never sends; DM_AVC_LOW_LATENCY=0 turns it off for one run): `off` only for a game whose movies a decoder plays worse in low latency, none known"}),
     ('avc_reorder', '', {'what': "MediaCodec's SPS for H.264 movies given a reorder bound (max_num_reorder_frames)", 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',   # PEANUTS
      'why': "an SPS without bitstream_restriction lets the decoder keep the level's whole DPB (6 pictures, 100 ms on c2.qti.avc.decoder) before its first picture, and the movie's player shows late pictures in bursts: the host could measure each stream's reordering from its packet times and give that bound for every game"}),
     ('movie_nv12_colorspace', '', {'what': 'per-game nv12-colorspace override for movie decoders (1..5)', 'now': 'game', 'goal': 'game', 'purpose': 'rendering',   # PEANUTS
@@ -184,10 +182,6 @@ SWITCH_BINDING = [
      'why': 'Hogwarts Legacy binds over 1,600 static UE4 skinning texel buffers a frame; copying them every submission burns 4-5 ms of replay CPU and bloats scratch memory, while other titles still need per-submission copies for CPU-refilled particle buffers'}),
     ('tex_soft', '', {'what': 'large block-compressed textures kept without their finest level', 'now': 'game', 'goal': 'game', 'purpose': 'memory',
      'why': 'a loss of detail chosen for a game that does not fit a device otherwise'}),
-    ('occlusion_split_pass', 'on', {'what': 'split Qualcomm depth passes after counted occlusion queries', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
-     'why': 'separate passes restore disappearing cave geometry on Qualcomm 891.14. The exact interaction between the queries and the depth attachment remains open'}),
-    ('event_wait', 'off', {'what': 'GPU event and sync waits across queues passed on the Vulkan replay', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
-     'why': 'parked waits cost this game a third of its frame rate and lose the device on Turnip V39; waits that cost no extra submissions would let every game keep them'}),
     ('image_raw32', '', {'what': 'integer-class shader images over 4-byte textures viewed as raw R32', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
      'why': f'what the translator declares for raw surface loads and what the Switch gives the shader; per game only until more games have run with it: {DEFAULT_SOON}'}),
     ('sparse_plain_all', '', {'what': 'uncompressed SPARSE textures in CPU-accessible plain pools tracked and 2D_ARRAY / SPARSE plain mip copies mirrored', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
@@ -204,20 +198,20 @@ SWITCH_BINDING = [
     ('stdalloc_cap', '', {'what': "StandardAllocator's address space", 'now': 'game', 'goal': 'game', 'purpose': 'address space',
      'why': "what the regions after it need, measured by the NSP script's region check; the host's cap is the default"}),
     ('shader_key_skip', '', {'what': 'control-section bytes left out of shader keys', 'now': 'game', 'goal': 'game', 'purpose': 'shaders',
-     'why': "the engine shares one control section among shaders; leaving GLSLC's compile information out of every game's keys would change every shader key"}),
+     'why': "the engine shares one control section among shaders; leaving GLSLC's compile information out of every game's keys would change every shader key", 'checked': 'key test 2026-12-05, FC 27 on an AYN Thor (Turnip): without the row 32 or more first-menu shaders were not in the shader library, with it none'}),
     ('ue_texture_pool', '', {'what': "Unreal's texture streaming pool", 'now': 'game', 'goal': 'game', 'purpose': 'memory', 'why': "the game's own budget, raised to its Windows value"}),
     ('present_interval', '', {'what': 'one frame per display tick', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'right only for games whose logic does not count frames'}),
-    ('fps_hold', '', {'what': 'no frame held past the cap', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's pacing"}),
+    ('fps_hold', '', {'what': 'no frame held past the cap', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's pacing", 'checked': 'key test 2026-12-06, Hyrule Warriors: Age of Calamity on an AYN Thor (Turnip), the same battle for 3 minutes: with the key 0 of 34 frame groups at 30 fps, without it 14 of 27'}),
     ('fps_target', '', {'what': 'frame rate target', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'a choice per game'}),
     ('fps_modes', '', {'what': 'reviewed supported frame rates', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'restrict the launcher to rates reviewed for this game'}),
     # PEANUTS: Document the opt-in profile switch for elapsed game time.
-    ('fps_step_elapsed', '', {'what': 'launch with elapsed-time frame-step hooks enabled', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'keep the game clock active while display pacing selects the frame rate'}),
+    ('fps_step_elapsed', '', {'what': 'launch with elapsed-time frame-step hooks enabled', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'keep the game clock active while display pacing selects the frame rate', 'checked': 'key test 2026-12-05, Tears of the Kingdom on an AYN Thor (Turnip), two runs: without the key the game clock ran 1.90 to 1.94 times real time'}),
     # PEANUTS: Document the Game owned default for a game whose elapsed-time plan is opt-in.
     ('fps_owned_default', '', {'what': 'start Game owned until the player picked a frame rate (Android, before 0.1.8; since then it starts at 60 fps, Game owned a choice)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's own pacing where its elapsed-time plan collapses on slower phones"}),
     # PEANUTS: Document the opt-in thermal cap (Hogwarts Legacy).
     ('thermal_cap', '', {'what': 'hold 30 fps while the phone is hot (Android)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "a choice per game: one whose frame limits heat a phone into its GPU throttle"}),
     ('fps_limit', '', {'what': "the host's frame limit by default (Android)", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'a choice per game: steady frames and less heat where its own rate wanders below 60'}),
-    ('ue_fps_cvar', '', {'what': "the game's own Unreal frame-limit variable", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's own variable, which its settings apply to t.MaxFPS; the rewriter finds it by name (ue_cvar.py)"}),
+    ('ue_fps_cvar', '', {'what': "the game's own Unreal frame-limit variable", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's own variable, which its settings apply to t.MaxFPS; the rewriter finds it by name (ue_cvar.py)", 'checked': 'key test 2026-12-06, SHIN MEGAMI TENSEI V: Vengeance on an AYN Thor (Turnip): without the row the host lifts t.MaxFPS and the game stayed at 60 fps, also after an Options change applied from the title screen; an Options change during play is not checked yet'}),
     ('perf_mode', '', {'what': 'Boost whatever the operation mode', 'now': 'game', 'goal': 'game', 'purpose': 'runtime', 'why': 'a combination a Switch 1 never reports: a choice per game'}),
     ('window_fn', '', {'what': "the window size's two getter functions, set at load (DM_WINDOW_SIZE, the Android launcher's Game resolution)", 'now': 'build', 'goal': 'game', 'purpose': 'rendering',
      'why': "the game's own constant window size, at fixed offsets per main build; a function fingerprint (two leaf functions returning the size, found from their callers) could carry it over the game's updates"}),
@@ -237,8 +231,157 @@ SWITCH_BINDING = [
      'why': "which render configuration family the game picks for each answer was read in the game's selector"}),
     ('rt_pool', '', {'what': "the render target pool sized at load for the starting render setting (at least the first larger size on a device of more than 12 GB), and render_cfg's max_render raised with it (DM_RT_POOL_MB; loader.c)", 'now': 'build', 'goal': 'engine', 'purpose': 'memory',
      'why': "the pool's size is one movz in the game's text, at a fixed offset per build (the build and the word checked before the write); a fingerprint of the pool's constructor call could find it in other builds"}),
+    ('screen_mode_free', '', {'what': "the Android launcher's Console mode row stays a choice for a game whose op_mode is handheld", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
+     'why': "handheld for speed, not for the game's controls: a measured choice per game"}),
+    ('screen_mode_handheld', '', {'what': "the Android launcher's Console mode is handheld by default (always, or on a phone of 12 GB or less without a built-in gamepad)", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
+     'why': "the docked frame was measured too slow, or too big for the phone's memory, in this game"}),
+    ('needs_firmware_fonts', '', {'what': "the Android launcher asks for the firmware's fonts before Play", 'now': 'game', 'goal': 'game', 'purpose': 'runtime',
+     'why': "a warning before the start, not what makes the game run: the game is known to stop at boot with Android's fallback font"}),
     ('op_mode', '', {'what': 'the operation mode at start', 'now': 'game', 'goal': 'game', 'purpose': 'runtime', 'why': "the game's controls (handheld: the touch screen instead of a gyro pointer)"}),
 ]
+
+
+# ---- P2 ledgers (peanuts/docs/ARCHITECTURE.md, "P2 A profile describes or improves"). Every profile row that sets a DM_ switch for its game (OPTION_LEDGER) and every entry of a profile code's
+# BINDING (PATCH_LEDGER) is either the player's own choice or an enhancement, or a repair: it works around a problem of the host, the graphics replay, the translator or the rewriter, and
+# 'retire' names the core work that makes it unneeded. Repairs are debt (P3): the count is to reach 0. Kept here, not in the rows: patches.py and patches.tsv are part of a pack's rewrite key
+# (scripts/pack_android.py rewrite_keys), so a note there would rewrite that game's packs. ledger_errors() fails on a row without an entry and on an entry without its row; game_levels.py
+# prints the counts and peanuts/tests/test_game_ids.py fails on either.
+OPTION_SETTINGS = {'pso_async': 'DM_VK_PSO_ASYNC'}   # `recommend` settings that are one DM_ switch of the host: their recommend rows are ledgered as option rows
+OPTION_CLASSES, PATCH_CLASSES = ('choice', 'repair'), ('enhance', 'repair')
+_IMG_FLOAT = {'class': 'repair', 'what': "integer storage images the translator declared for a raw surface access, bound to float textures, read and written as float images in the texture's own format (vka_draw.c img_retype; off: the class twin views)",
+              'why': 'the translucency lighting volume compute shader bdb8115dd17093e7 wrote NaN into its RGBA16F volumes through integer images, so fire flashed blue-white (#489); the Switch hands the bits over',
+              'retire': 'translator and replay: storage images typed from the bound texture for every game (the float direction of img_retype on by default after the multi-game check); then the option and its recommend row go'}
+_PSO_ASYNC = "Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm"
+OPTION_LEDGER = [   # (title ID, row, entry)
+    ('0100606026F12000', 'DM_VK_IMG_FLOAT', _IMG_FLOAT),
+    ('0100B8A026F14000', 'DM_VK_IMG_FLOAT', _IMG_FLOAT),
+    ('0100ACD0163D0000', 'DM_VK_ONE_LANE', {'class': 'repair', 'what': "the profile's subgroup_one_lane shaders run with one-invocation subgroups on any driver (vka_shader.c one_lane_env; by default only on Qualcomm's driver)",
+     'why': 'the tile pass (752e5bf8b7496d94) and its helper (da62b52f4641ad83) give wrong per-tile results on Turnip with their subgroup operations: grey 16-pixel squares on the roads',
+     'retire': "translator or replay: find whether the translated subgroup operations or Turnip's are wrong; a translator fix for every shader, or a driver-keyed default in the replay instead of a profile row"}),
+    ('0100ACD0163D0000', 'DM_VK_TU_FLUSHALL', {'class': 'repair', 'what': "TU_DEBUG=flushall for Turnip: its caches flushed after every draw (GameActivity.settingsEnv; vka_dev.c logs it)",
+     'why': "the road decals read depth that earlier draws of the G-buffer pass wrote, which Turnip holds only in some 16-pixel tiles at that point: dark blocks over the road markings",
+     'retire': 'replay: the barrier or pass split for a draw that reads what earlier draws of its pass wrote, found by the replay itself (as feedback_snap finds colour feedback), for every game'}),
+    ('0100ACD0163D0000', 'DM_VK_NO_OCCLUSION', {'class': 'repair', 'what': 'occlusion queries off: every samples-passed report writes 1 (vka_exec.c oq_on, DM_VK_OCCLUSION=0)',
+     'why': 'on Turnip most samples-passed reports read 0 and the game hides a decal whose report reads 0: road markings blink',
+     'retire': "replay: samples-passed counts that are right on Turnip (the queries' placement in its tiled render passes), for every game"}),
+    ('0100DCA0064A6000', 'DM_LM3_FIXED_RES', {'class': 'repair', 'what': "option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398)",
+     'why': "the option itself is a real trade-off (more GPU time, a steady size), but the profile turns it on for every player (recommend any) because without it the Vulkan replay's images grew to 8,094 MiB at the opening bus cutscene on Turnip and a lift or room change can show the doubled picture: the replay keeps a separate image for each live render size",
+     'retire': "replay: live resolution variants sharing one physical image, as the Metal host's image_texture does (docs/reference/rendering.md, 'Live resolution variants share physical image storage'); then the recommend row goes and the option stays a choice"}),
+    ('01007A2027548000', 'DM_VK_PRESENT_TL_NO_PREWAIT', {'class': 'choice', 'what': "the present thread hands each frame on without its CPU wait when the host signals the timelines (vka_present.c prewait)",
+     'why': 'a measured speed-up on one Turnip build for the Adreno 650 (PR #164, Retroid Pocket Flip 2), which the recommend row turns on for that driver; the submission still waits on the timeline, and the player may turn it off'}),
+    ('0100149019460000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': _PSO_ASYNC + ': the opening scene lit green; the player may still turn them on for fewer first-run stalls'}),
+    ('01007C600EB42000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': _PSO_ASYNC + ': a scene lit green; the player may still turn them on'}),
+    ('0100CC80140F8000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': _PSO_ASYNC + ': the opening map drawn white; the player may still turn them on'}),
+    ('0100C8E01DD16000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': _PSO_ASYNC + ': the whole first level lit green and white; off it stalls up to 3.4 s on the first run instead'}),
+]
+_AS = "host: guest regions of the Switch's sizes, reserved without commit where the device's address space holds them, so the allocator's reservation needs no cut; where it cannot (the iPhone's guest block), the rewriter's allocator rule for the engine instead of a build's offsets"
+_EOS = "host: an offline stand-in for the Epic Online Services SDK (hle_ro.c refuses it today) whose platform and interface getters fail cleanly, so the game's and its plugins' own offline paths run"
+_SCHED = "host: Horizon's thread timing, same-core threads taking turns (core_preempt lock as every game's default, its SWITCH_BINDING goal), checked against this race; if the game still loses it, a rewriter fingerprint rule of the game's function"
+_ORDER = "rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not"
+_UNITY_BUCKET = {'class': 'repair', 'why': "Unity 2019's BucketAllocator reserves 1 GB at once, more than the iPhone's alias region holds", 'retire': _AS + " (Unity 2019's BucketAllocator constructor)"}
+_MONOLITH = {'class': 'repair', 'why': "Monolith's allocator reserves a 60 GB malloc region the host cannot give", 'retire': _AS + " (Monolith's allocator, a multi-function rule)"}
+_SNOWDROP = {'class': 'repair', 'why': "Snowdrop's three-pool allocator reserves 12 GB of ranges the host cannot give", 'retire': _AS}
+_NIER = {'class': 'enhance', 'why': '60 fps and its dynamic-resolution floor: the console runs it at 30'}
+PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire']})
+    ('010014C011146000', 'Unity BucketAllocator ALLOC_BUCKET: 255 blocks of 4 MB → 63', _UNITY_BUCKET),
+    ('0100429011144000', 'Unity BucketAllocator ALLOC_BUCKET: 255 blocks of 4 MB → 63', _UNITY_BUCKET),
+    ('0100152000022000', 'extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records',
+     {'class': 'enhance', 'why': "a mod's content (extra cups and tracks), not a repair, although its purpose says runtime; it is to move to a mod library (P5)"}),
+    ('010029B0118E8000', 'frame limiter spin: its branch back cut', {'class': 'enhance', 'why': "the engine's 30 fps spin cut so the host's pacing and its 60 fps frame time hold"}),
+    ('01002B00111A2000', '60 fps frame step: the KIDS frame task and frame-rate block', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('0100317013770000', 'Snowdrop three-pool allocator: 12 GB of ranges → 3 GB', _SNOWDROP),
+    ('0100317013770000', 'unused 272-byte slot pool: 4,194,304 → 65,536 slots', {'class': 'repair', 'why': "an unused pool's reservation the host's address space cannot give", 'retire': _AS}),
+    ('0100346017304000', 'KTGL frame limiter threshold: 0 at one vsync a frame', {'class': 'enhance', 'why': 'the frame limiter let through at one vsync a frame: a higher frame rate than the console'}),
+    ('010035F022078000', '60 fps: bypass UEngine::bUseFixedFrameRate (bit 6 of [GEngine+0x9c4]) in engine tick and battle step', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
+    ('010038B015560000', 'job pool wake-up', {'class': 'repair', 'why': "a lost wake-up in the game's job pool hangs boot in 4 of 6 Mac runs; the console's timing hides it", 'retire': _SCHED}),
+    ('01003D200BAA2000', 'ThreadedStreamBuffer load-acquires', {'class': 'repair', 'why': "a memory-order race in Unity 2018's ThreadedStreamBuffer", 'retire': _ORDER + " (the binding's goal: engine)"}),
+    ('0100453019AA8000', 'malloc region 60 GB → 4 GB and its first arena', _MONOLITH),
+    ('01004AB00A260000', 'frame limiter 30 → 60 fps and the 1/60 update step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('010055D009F78000', 'render intervals, the forced-interval flag and the render-wait timeout', {'class': 'enhance', 'why': 'every update shown: 60 fps where the console presents 30'}),
+    ('010055D009F78000', 'frame limiter wait: yield → sleep', {'class': 'repair', 'why': "its purpose says power, but the cause is the host's yield back-off (thr_yield): 59.7 fps at several times the CPU power without it",
+     'retire': "host: a yield back-off that reaches a yield-and-tick loop's deadline sooner (thr_yield), for every game (the binding's goal: host)"}),
+    ('010056B015FE8000', '60 fps intervals and dynamic-resolution constants', _NIER),
+    ('010062E01FE0C000', 'animation job pool: the wait no longer tidies the job vectors it may empty under running workers (crash at main+0xb7f958 / +0xb7f980, the picture stopping)',
+     {'class': 'repair', 'why': "the game's pool tidies its job vectors holding neither mutex: a crash or a stopped picture where the console's timing hides it", 'retire': _SCHED}),
+    ('010067300059A000', 'Snowdrop three-pool allocator: 12 GB of ranges → 3 GB', _SNOWDROP),
+    ('01006A800016E000', 'engine region 62 GB → 4 GB (11 cuts in four functions)', {'class': 'repair', 'why': "the nu:: engine reserves a 62 GB region the host cannot give", 'retire': _AS}),
+    ('01006BB00C6F0000', 'PhysX completion task release', {'class': 'repair', 'why': "a lifetime race in the game's PhysX completion task: a crash under CPU load where the console's timing hides it", 'retire': _SCHED}),
+    ('01006F8002326000', "Animal Crossing: New Horizons' 60 fps variant (VARIANT_CUTS['60']: tmouh's ACNH 60 FPS + SpeedFix v1.4.5, speedfix60/main.tsv)",
+     {'class': 'enhance', 'why': "a 60 fps mod the player picks (a variant)"}),
+    ('01007300020FA000', '60 fps frame step (112 sites)', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('010074F013262000', 'malloc region 60 GB → 4 GB and its first arena', _MONOLITH),
+    ('010075101EF84000', 'rename bUseFixedFrameRate INI lookup key to xUseFixedFrameRate', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
+    ('0100755017EE0000', 'offline startup and avatar naming', {'class': 'repair', 'why': 'the game assumes an EOS platform and a nonzero name dictionary version, neither of which the offline host gives',
+     'retire': _EOS + ', and a nonzero name dictionary version from the host'}),
+    ('01007EF00011E000', 'interval controller: the lower bound and the GPU-time path', {'class': 'enhance', 'why': "sead's interval controller let to 60 fps: the console runs it at 30"}),
+    ('01007EF00011E000', '60 fps frame step and render scale (ksys::VFR)', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),
+    ('01008DB008C2C000', 'dress-up slots: an empty slot skips the call that reads its handle', {'class': 'repair', 'why': "a part not loaded yet is read through a null handle (2 of 12 cold boots on another handheld); on the console the parts are there by then",
+     'retire': "host: file reads that complete in the order and at the pace the game's loader expects, checked against this race; else a rewriter fingerprint rule of the game's function"}),
+    ('010093801237C000', 'cutscene frame time from the game clock at a 60 fps target', {'class': 'enhance', 'why': 'cutscenes at the 60 fps target'}),
+    ('0100A6301214E000', 'Unity QualitySettings.vSyncCount held at 1', {'class': 'enhance', 'why': '60 fps: the game asks for a vsync count of 2'}),
+    ('0100ACD0163D0000', 'task ring push and pop barriers', {'class': 'repair', 'why': "a memory-order race in the engine's task ring: a dropped task and a hang", 'retire': _ORDER + " (UE3's task ring)"}),
+    ('0100ACD0163D0000', "UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c)", {'class': 'repair', 'why': "UE3's allocator reserves 37 GB of pools the host cannot give",
+     'retire': "rewriter: UE3's allocator found by its GMalloc setup, as Unreal 4/5's is found by name, or " + _AS}),
+    ('0100B8E016F76000', '60 fps intervals and dynamic-resolution constants', _NIER),
+    ('0100CE4010AAC000', 'ThreadedStreamBuffer load-acquires', {'class': 'repair', 'why': "a memory-order race in Unity 2018.4's ThreadedStreamBuffer", 'retire': _ORDER + " (the binding's goal: engine)"}),
+    ('0100DE501433A000', 'RedpointEOS without an EOS platform: a null object\'s delegate registration skipped', {'class': 'repair', 'why': "Redpoint's EOS plugin registers a delegate on the null object it gets without an EOS platform: a crash 5 s in",
+     'retire': _EOS}),
+    ('0100ECD018EBE000', 'frame step floor 2 → 1 vsync, and its frame step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('0100F2C0115B6000', '60 fps frame step and render scale', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),
+]
+
+
+def profile_option_rows(d):   # the ledgered rows of a profile folder's game.tsv, in order: `option` rows of a DM_ switch, and `recommend` rows of an OPTION_SETTINGS setting
+    out = []
+    for line in (pathlib.Path(d) / 'game.tsv').read_text(encoding='utf-8', errors='replace').splitlines():
+        c = [v.strip() for v in line.split('\t')]
+        if c[0] == 'option' and len(c) > 1 and c[1].startswith('DM_'): out.append(c[1])
+        elif c[0] == 'recommend': out += [s for s in c[2:] if s.split('=', 1)[0] in OPTION_SETTINGS]
+    return out
+
+
+def binding_whats(d):   # the 'what' of each BINDING entry of a profile folder's code: patches.py read without running it, and patches.tsv's binding rows
+    import ast
+    d = pathlib.Path(d); out = []
+    if (d / 'patches.py').is_file():
+        for n in ast.parse((d / 'patches.py').read_text(encoding='utf-8', errors='replace')).body:
+            if isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'BINDING' for t in n.targets):
+                try: out += [e.get('what') for e in ast.literal_eval(n.value)]
+                except ValueError: out.append(None)   # not literal: no entry can match it
+    if (d / 'patches.tsv').is_file():
+        for line in (d / 'patches.tsv').read_text(encoding='utf-8', errors='replace').splitlines():
+            if line.startswith('binding\t'): out += [f[5:] for f in line.split('\t')[1:] if f.startswith('what=')][:1] or [None]
+    return out
+
+
+def ledger_rows(root=REPO):   # ([(title ID, row, OPTION_LEDGER entry or None)], [(title ID, what, PATCH_LEDGER entry or None)]) over every profile
+    opt = {(t, r): e for t, r, e in OPTION_LEDGER}; pat = {(t, w): e for t, w, e in PATCH_LEDGER}
+    os_, ps = [], []
+    for d in sorted(pathlib.Path(root, 'dm/games').iterdir()):
+        if not (d / 'game.tsv').is_file(): continue
+        os_ += [(d.name, r, opt.get((d.name, r))) for r in profile_option_rows(d)]
+        ps += [(d.name, w, pat.get((d.name, w))) for w in binding_whats(d)]
+    return os_, ps
+
+
+def ledger_errors(root=REPO):   # what is wrong with the two ledgers: a row without an entry, an entry without its row, an entry that is not well formed
+    os_, ps = ledger_rows(root); errs = []
+    for table, rows, classes, kind in ((OPTION_LEDGER, os_, OPTION_CLASSES, 'option row'), (PATCH_LEDGER, ps, PATCH_CLASSES, 'BINDING entry')):
+        name = 'OPTION_LEDGER' if table is OPTION_LEDGER else 'PATCH_LEDGER'
+        errs += [f'dm/games/{t}: {kind} {r!r} has no docs_patches.py {name} entry (choice/enhance or repair)' for t, r, e in rows if e is None]
+        have = {(t, r) for t, r, _ in rows}
+        for t, r, e in table:
+            if (t, r) not in have: errs.append(f'docs_patches.py {name}: dm/games/{t} has no {kind} {r!r}')
+            need = {'class', 'why'} | ({'what'} if table is OPTION_LEDGER else set()) | ({'retire'} if e.get('class') == 'repair' else set())
+            if not isinstance(e, dict) or e.get('class') not in classes or set(e) - need - {'retire'} or not all(isinstance(e.get(k), str) and e[k] for k in need):
+                errs.append(f'docs_patches.py {name}: {t} {r!r}: not {{class ({" or ".join(classes)}), {"what, " if table is OPTION_LEDGER else ""}why[, retire: the core work, for a repair]}} strings')
+        seen = [(t, r) for t, r, _ in table]
+        errs += [f'docs_patches.py {name}: {t} {r!r} listed twice' for t, r in sorted(set(x for x in seen if seen.count(x) > 1))]
+    return errs
 
 
 def classify(table, *keys):   # the entry of the first row whose keys each match (equal, or a prefix of the value, or '' for any)
@@ -258,6 +401,16 @@ def load(path, n):
     if spec is None or spec.loader is None: raise ImportError(f'cannot load {path}')
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     return m
+
+
+def merged(paths):   # one game's patch files as one: their tables (a build is in one file per table, patch_nso.py checks it) and their BINDING, the data file's first
+    import nso_match
+    out = {}
+    for p in paths:
+        for k, v in nso_match.load_patch_file(str(p)).items():
+            if k == 'BINDING': out[k] = out.get(k, []) + list(v)
+            else: out[k] = {**out.get(k, {}), **v}
+    return types.SimpleNamespace(**out)
 
 
 def games():
@@ -302,6 +455,16 @@ def host_rows(builds):   # {build ID: [(file, line, what)]}: rows and checks of 
                 e = classify(HOST_BINDING, table or '', label, m.group(1))
                 if e is None: raise SystemExit(f'{rel(p)}:{n}: a build-keyed host row docs_patches.py HOST_BINDING does not classify')
                 out.setdefault(m.group(1), []).append((p, n, what if m.group(1) in builds else f'{what} (a build no profile registers)', e))
+    for p in sorted((REPO / 'dm/games').glob('*/game.tsv')):   # the profiles' engine frame-limit and dynamic-resolution floor rows: build-keyed data the host applies (hle_fpslock.c)
+        for n, line in enumerate(p.read_text(encoding='utf-8', errors='replace').split('\n'), 1):
+            c = line.split('\t')
+            key = c[0]
+            if not ((key == 'fps_lock' and len(c) >= 7) or (key == 'drs_floor' and len(c) >= 6)): continue
+            label = c[6 if key == 'fps_lock' else 5].strip()
+            what = f"{TABLES[key]}: {label}"
+            e = classify(HOST_BINDING, key, label, c[1])
+            if e is None: raise SystemExit(f'{rel(p)}:{n}: an {key} row docs_patches.py HOST_BINDING does not classify')
+            out.setdefault(c[1], []).append((p, n, what if c[1] in builds else f'{what} (a build no profile registers)', e))
     return out
 
 
@@ -350,8 +513,9 @@ def version(builds, bid, owner=None):   # "1.4.3 main" from the build rows (of t
 def page():
     gs = games(); names = [g.get('name', g.id) for g in gs]; DUP.update(g.id for g in gs if names.count(g.get('name', g.id)) > 1)
     gs.sort(key=lambda g: name(g).casefold()); builds = build_rows(gs); host = host_rows(builds)
-    files = {p.parent.name: p for p in sorted((REPO / 'dm/games').glob('*/patches.py'))}
-    mods = {gid: load(p, n) for n, (gid, p) in enumerate(files.items())}
+    files = {}   # a game's patch files: its tables as data (patches.tsv), its code (patches.py)
+    for p in sorted((REPO / 'dm/games').glob('*/patches.tsv')) + sorted((REPO / 'dm/games').glob('*/patches.py')): files.setdefault(p.parent.name, []).append(p)
+    mods = {gid: merged(fs) for gid, fs in files.items()}
     sdk = load(SDK, 'sdk'); sdk_text = SDK.read_text(encoding='utf-8')
     host_games = {}
     for bid, rows in host.items():
@@ -373,11 +537,11 @@ def page():
     for g in gs:
         m = mods.get(g.id)
         if not m and g.id not in host_games: continue
-        text = files[g.id].read_text(encoding='utf-8') if m else ''
+        texts = [(f, f.read_text(encoding='utf-8'), repr) if f.suffix == '.py' else (f, f.read_text(encoding='utf-8'), str) for f in files[g.id]] if m else []
         cuts, obs, fs, mc, caps = (getattr(m, k, {}) for k in ('CUTS', 'OBS', 'FRAME_STEP', 'MATCH_CUTS', 'CAPABILITIES'))
         bids = list(dict.fromkeys([*cuts, *obs, *fs, *caps, *sorted(host_games.get(g.id, ()))]))
-        n_fs = 0; lines = [f'### {name(g)}', '', f'{note(g)}, `{g.id}`' + (f', {link(files[g.id])}' if m else '') + '.', '']
-        es = list(bound(m, rel(files[g.id]), own=True)) if m else []
+        n_fs = 0; lines = [f'### {name(g)}', '', f'{note(g)}, `{g.id}`' + ''.join(f', {link(f)}' for f in files.get(g.id, []) if m) + '.', '']
+        es = list(bound(m, ' and '.join(rel(f) for f in files[g.id]), own=True)) if m else []
         for b in sorted(host_games.get(g.id, ())):
             for _, _, _, e in host.get(b, []):
                 if not any(same(x) == same(e) for x in es): es.append(e)
@@ -388,7 +552,8 @@ def page():
                 if note(g) not in where: where.append(note(g))
         if es: lines.append('')
         for bid in bids:
-            lines.append(f'- **{version(builds, bid, g)}** {short(bid)}' + (f' ({link(files[g.id], lineno(text, repr(bid)))})' if bid in text else ''))
+            at = next(((f, lineno(text, q(bid))) for f, text, q in texts if q(bid) in text), None)   # the first row or line that names the build
+            lines.append(f'- **{version(builds, bid, g)}** {short(bid)}' + (f' ({link(*at)})' if at else ''))
             for off, ob, nb, why in cuts.get(bid, []): lines.append(f'  - cut `+{off:#x}`: {why}')
             for off, gate, word, why in obs.get(bid, []): lines.append(f'  - gate {gate} at `+{off:#x}`: {why}')
             if bid in fs:
@@ -399,7 +564,7 @@ def page():
                 if fold: lines += ['', '  </details>', '']
                 if scale: lines.append('  - render scale stub (the launcher offers DM_RENDER_SCALE)')
             if caps.get(bid): lines.append(f'  - launcher capabilities: {", ".join(caps[bid])}')
-            for p, n, what, _ in host.get(bid, []): lines.append(f'  - host {link(p, n)}: {what}')
+            for p, n, what, _ in host.get(bid, []): lines.append(f'  - {"profile" if p.name == "game.tsv" else "host"} {link(p, n)}: {what}')
         for module, rules in mc.items():
             for r in rules:
                 fns = r.get('functions', [r]); ncut = sum(len(f['cuts']) for f in fns)
@@ -429,6 +594,9 @@ def page():
             _, where, ids = gap(e); ids.update(g.id for g in gl)
             where.append(f'`{k}`: ' + ', '.join(note(g) for g in gl))
     gaps.sort(key=payoff)
+    errs = ledger_errors()
+    if errs: raise SystemExit('\n'.join(errs))
+    lopt, lpat = ledger_rows(); gname = {g.id: name(g) for g in gs}
     n_unreviewed = sum(e['goal'] == UNREVIEWED for e, _, _ in gaps)
 
     sdk_lines = []
@@ -448,7 +616,7 @@ def page():
     assert len(rule_lines) == n_rules, f'sdk_patches.py MATCH_CUTS: {len(rule_lines)} commented rules of {n_rules}'
 
     L = ['# Game-specific patches', '',
-         'Every piece of code that runs for one game and not the others: the rewriter\'s patches of a game\'s builds (`dm/games/<id>/patches.py`, keyed by NSO build ID: '
+         'Every piece of code that runs for one game and not the others: the rewriter\'s patches of a game\'s builds (`dm/games/<id>/patches.tsv` and `patches.py`, keyed by NSO build ID: '
          '[rewriter](../reference/rewriter.md)), the host\'s rows keyed by a game\'s build ID, the SDK cuts of the Nintendo SDK builds the games ship, translator rules keyed by one '
          'shader\'s code, and the profile keys that switch host behaviour. Each patch\'s reason is the one in its source; why it is needed, and what was measured, is in the game\'s note. '
          'Each patch states its binding: what it depends on now, the loosest it could depend on (its goal), its purpose and why ([Binding](#binding)); the [gaps](#gaps) are the work list. '
@@ -490,7 +658,18 @@ def page():
          'Profile keys (`game.tsv`) whose value changes what the host does, set away from their default ([keys](../../dm/games/README.md)); the rarest first. Sizes, layouts and the '
          'controller layout are left out.', '',
          '| Key and value | Games | Binding | Why |', '|---|---|---|---|',
-         *[f'| `{k} {v}` | {", ".join(note(g) for g in gl)} | {arrow(e)}, {status(e)} | {e["why"]} |' for k, v, gl, e in sw], '']
+         *[f'| `{k} {v}` | {", ".join(note(g) for g in gl)} | {arrow(e)}, {status(e)} | {e["why"]} |' for k, v, gl, e in sw], '',
+         '## Choice or repair', '',
+         'Each profile row that sets a host switch for its game, and each patch of a profile\'s code, is the player\'s choice or an enhancement, or a **repair**: it works around a problem of '
+         'the host, the graphics replay, the translator or the rewriter, and is debt until the core work in its last column lands (peanuts/docs/ARCHITECTURE.md, P2 and P3). From '
+         '`OPTION_LEDGER` and `PATCH_LEDGER` in `docs_patches.py`; `peanuts/scripts/game_levels.py` counts them.', '',
+         f'### Option rows: {sum(e["class"] == "choice" for _, _, e in lopt)} choice, {sum(e["class"] == "repair" for _, _, e in lopt)} repair', '',
+         '`option` rows of a `DM_` switch, and `recommend` rows of a setting that is one (`pso_async`).', '',
+         '| Game | Row | Class | What it does | Why | Retired by |', '|---|---|---|---|---|---|',
+         *[f'| [{gname.get(t, t)}](../../dm/games/{t}/README.md) | `{r}` | {e["class"]} | {e["what"]} | {e["why"]} | {e.get("retire", chr(0x2014))} |' for t, r, e in lopt], '',
+         f'### Profile code: {sum(e["class"] == "enhance" for _, _, e in lpat)} enhance, {sum(e["class"] == "repair" for _, _, e in lpat)} repair', '',
+         '| Game | Patch | Class | Why | Retired by |', '|---|---|---|---|---|',
+         *[f'| [{gname.get(t, t)}](../../dm/games/{t}/README.md) | {w} | {e["class"]} | {e["why"]} | {e.get("retire", chr(0x2014))} |' for t, w, e in lpat], '']
     return '\n'.join(L).rstrip() + '\n'
 
 

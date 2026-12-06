@@ -191,12 +191,14 @@ def windows_job():
         return None
 
 
-# The rewrite key, <module>.android.key: SHA-256 over name\0bytes of the REWRITER files, the module, the profile's patches.py (when there is one) and the part of the
+# The rewrite key, <module>.android.key: SHA-256 over name\0bytes of the REWRITER files, the module, the profile's patches.py and patches.tsv (each when there is one) and the part of the
 # profile's game.tsv the rewriter reads: its build rows (patch_nso.py reads them for a module whose build has no CUTS) and its fps_decouple rows (whether main's sead
 # frame-rate controller is gated: a profile without one keeps the key it had), normalized by build_rows and hashed under the name ROWS. The rest of game.tsv is the host's (GPU timing, window size, ...): a change there must not make every pack's code stale.
 # Packs made before (the v1 key) hash the whole game.tsv; one counts as current with this APK's game.tsv, or with the copy the pack keeps (<pack>/game.tsv,
 # written after the rewrite) when the copy's build rows are the profile's: the key proves the copy is the file it was made with, the rows that the rewrite read
 # the same. upgrade_keys rewrites such a key as the current one, before the pack's copy of game.tsv is replaced.
+# On a phone with a remote APK, g.dir is the game's folder as Kits.place left it: the kit's game.tsv and patches.tsv, the APK's patches.py; the launcher
+# (PackCheck, RewriteKey.placed) hashes the same kit's files, so the two keys agree when a kit's patches.tsv is not the one the APK was built with.
 ROWS = 'game.tsv build rows'
 
 
@@ -248,7 +250,7 @@ def rewrite_keys(src, g, pack=None):
         h = hashlib.sha256()
         for name, b in v: part(h, name, b)
         hs.append(h)
-    for p in [src] + [p for p in (g.dir / 'patches.py',) if p.is_file()]:
+    for p in [src] + [p for p in (g.dir / 'patches.py', g.dir / 'patches.tsv') if p.is_file()]:
         b = p.read_bytes()
         for h in hs: part(h, p.name, b)
     gt = (g.dir / 'game.tsv').read_bytes()
@@ -1237,12 +1239,13 @@ def scene_overlays(g, romfs, out):
 
 # PEANUTS begin: a variant's own game data and the pack.tsv rows of complete variants (Animal Crossing: New Horizons' 60 fps speed fix, dm/games/01006F8002326000/speedfix60)
 def variant_cut_builds(g):
-    """{(variant, build ID)} of the profile's patches.py VARIANT_CUTS (the builds each variant has cuts for: patch_nso.py rewrites any other build without them)"""
-    pp = g.dir / 'patches.py'
-    if not pp.is_file(): return set()
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(f'patches_{g.id}', pp); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)   # pyright: ignore[reportOptionalMemberAccess]
-    return {(v, b) for v, builds in getattr(m, 'VARIANT_CUTS', {}).items() for b in builds}
+    """{(variant, build ID)} of the profile's VARIANT_CUTS, patches.tsv's and patches.py's (the builds each variant has cuts for: patch_nso.py rewrites any other build without them)"""
+    if str(REPO / 'dm/tools') not in sys.path: sys.path.insert(0, str(REPO / 'dm/tools'))
+    import nso_match
+    out = set()
+    for pp in (g.dir / 'patches.tsv', g.dir / 'patches.py'):
+        if pp.is_file(): out |= {(v, b) for v, builds in nso_match.load_patch_file(str(pp)).get('VARIANT_CUTS', {}).items() for b in builds}
+    return out
 
 
 def variant_overlays(g, romfs, out, ids):

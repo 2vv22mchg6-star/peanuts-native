@@ -36,7 +36,7 @@ On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default
   the hardware pool makes that probe stop at the expected physical limit.
 - **Address-space adaptation:** `nninitStartup` calls `main+0x128e58c`, reserving 60 GB.
   Its first arena reserves 4 GB + 128 KB (`main+0x1241860`), so reducing only the
-  containing region cannot work. [patches.py](patches.py) changes that arena's
+  containing region cannot work. [patches.tsv](patches.tsv) changes that arena's
   bump increment, subtraction and capacity together, to 512 MB + 128 KB, and its
   containing region to 4 GB. All changes are gated by main build ID `82d187fe9ef9be921b8e1b1cddf7bd28`,
   also reported for 2.2.0 below.
