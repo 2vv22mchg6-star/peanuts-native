@@ -20,7 +20,8 @@ Must fix (exit 1):
   size        a file over about 10 MB or 200,000 rows that was under it at the merge-base (already over it there: a warning)
   owned       a hand edit to a generated or maintainer-owned file: the games table and the credits in README.md, peanuts/docs/README.github.md, the game
               catalog (peanuts/games.json, peanuts/games.tsv, peanuts_games.json), the release list, the version, .github/ISSUE_TEMPLATE/*, the shader chain
-              lock and headers, a game added to nxGames or a profile's readiness.tsv (both put the game in the default APK)
+              lock and headers, a game added to nxGames or a profile's readiness.tsv (both put the game in the default APK); an issue form changed together
+              with peanuts/scripts/issue_forms.py, which writes it, is a warning
   split       a new env switch or [auto] rule together with a game profile; any engine change together with a game profile (engine: every file that is
               not a game's own, game_lane.py, not docs (.md) and not a test; a shared per-game list such as peanuts/game-ids-allowlist.tsv counts as the
               game's own when every changed row names only the pull request's games). Migration notes instead, with the label migration (above)
@@ -45,6 +46,7 @@ Usage:  pr_ready.py [--base <ref>] [--body <file>] [--labels <a,b>] [--kit-index
 Exit 0 when nothing must be fixed, 1 when something must, 2 on a usage or git error.
 """
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -55,6 +57,8 @@ OWNED = re.compile(r'^(peanuts/docs/README\.github\.md|peanuts/games\.(json|tsv)
                    r'peanuts/VERSION|\.github/ISSUE_TEMPLATE/.*|dm/gfx/tools/dmsh_chain\.lock|dm/gfx/nvn/dmsh_chain(_vk)?\.h|dm/games/[0-9A-Fa-f]{16}/readiness\.tsv)$')
 # host, hle_*, vka_*, the shader chain and translator, the rewriter (in every pack's rewrite key), the user's scripts, the launcher
 EVERY_GAME = re.compile(r'^(dm/(host|gfx|peanuts|third_party)/|android/host/|dm/tools/patch_nso\.py$|scripts/|android/app/.*\.(java|kt|gradle|kts)$)')
+FORMS_SCRIPT = 'peanuts/scripts/issue_forms.py'   # writes .github/ISSUE_TEMPLATE/*.yml: a form changed together with it is its output, not a hand edit
+FORMS_MARK = f'# Written by {FORMS_SCRIPT}'
 SPLIT_READER = 'dm/gfx/tools/shader_split.py'   # a new reader keyed on its own file magic lands beside its profile (#368, #580): a warning
 CAP_BYTES, CAP_ROWS = 10_000_000, 200_000
 WEB_FLOW = 'GitHub <noreply@github.com>'   # the committer of every commit made in GitHub's web editor
@@ -95,11 +99,11 @@ IOS_ONLY_KEYS = {'pad_layout', 'pso_mtl4', 'pso_gpu', 'present_snap', 'enc_threa
 KNOWN_GAME_KEYS = {
     'alloc_big_align', 'android_builds', 'android_window', 'app_category', 'app_pool', 'aspect', 'aspect_plan', 'aspect_plan_untested',
     'av1_decoder', 'avc_low_latency', 'build', 'capture_keys', 'cheats', 'core_preempt', 'depth_mode', 'device_api', 'devtools',
-    'dlss_standin', 'draw_barriers', 'drs_ctl', 'event_wait', 'fastboot_env', 'fps_decouple', 'fps_hold', 'fps_limit', 'fps_limit_max',
+    'dlss_standin', 'draw_barriers', 'drs_ctl', 'fastboot_env', 'fps_decouple', 'fps_hold', 'fps_limit', 'fps_limit_max',
     'fps_limit_min', 'fps_limit_present', 'fps_memory', 'fps_modes', 'fps_owned_default', 'fps_plan', 'fps_plan_120', 'fps_step_elapsed',
     'fps_steps', 'fps_target', 'fpslocker', 'fpslocker_plan', 'game_args', 'game_env', 'gpu_timestamps', 'graphics_scale', 'ipa',
     'link_play', 'low_ram_app_pool_mb', 'low_ram_img_cache_max_mb', 'low_ram_place_part_mb', 'mem_alias', 'mem_map_limit', 'mem_reserve',
-    'mem_stack', 'mem_used', 'mesh_prepass_cut', 'mesh_vegetation_cut', 'modules', 'name', 'nro_build', 'occlusion_split_pass', 'op_mode',
+    'mem_stack', 'mem_used', 'mesh_prepass_cut', 'mesh_vegetation_cut', 'modules', 'name', 'nro_build', 'op_mode',
     'option', 'option_group', 'option_patch', 'package', 'perf_mode', 'place_join_mb', 'present_interval', 'program_id',
     'push_desc_qcom_old', 'recommend', 'render_base', 'render_cfg', 'render_cond', 'render_quality', 'res_levels', 'res_preset',
     'res_preset_from', 'romfs_check', 'romfs_marker', 'romfs_substitute', 'rt_pool', 'sb_gw', 'scene_arg', 'scene_output', 'scene_scale',
@@ -163,6 +167,13 @@ def git(*a, stdin=None):
     """git's output as text, line endings kept (a CRLF line must stay visible)"""
     r = subprocess.run(['git', *a], capture_output=True, input=stdin and stdin.encode())
     if r.returncode: raise RuntimeError(r.stderr.decode('utf-8', 'replace').strip() or f'git {a[0]} failed')
+    return r.stdout.decode('utf-8', 'replace')
+
+
+def git_grep(*a):
+    """git grep's output, or nothing when nothing matches (exit 1 is not an error here)"""
+    r = subprocess.run(['git', 'grep', *a], capture_output=True)
+    if r.returncode > 1: raise RuntimeError(r.stderr.decode('utf-8', 'replace').strip() or 'git grep failed')
     return r.stdout.decode('utf-8', 'replace')
 
 
@@ -537,8 +548,12 @@ def diff_findings(base, head, index=None):
         if p.startswith('dm/games/') and any(t.endswith('\r') for _, t in files[p][1]):
             fix.append(('text', f'{p}: CRLF line endings; the profile tools and check-profiles.sh read LF only'))
 
+    forms_changed = FORMS_SCRIPT in paths
     for p in paths:
-        if OWNED.match(p): fix.append(('owned', f'{p}: generated or maintainer-owned, leave it to the maintainer\'s tools'))
+        if not OWNED.match(p): continue
+        if forms_changed and p.startswith('.github/ISSUE_TEMPLATE/') and git('show', f'{head}:{p}').startswith(FORMS_MARK):
+            warn.append(('owned', f'{p}: written by {FORMS_SCRIPT}, which this PR changes: the form is its output (python3 {FORMS_SCRIPT} --check)'))
+        else: fix.append(('owned', f'{p}: generated or maintainer-owned, leave it to the maintainer\'s tools'))
     if 'README.md' in paths:
         regions = readme_regions(git('show', f'{head}:README.md'))
         for s, c in files['README.md'][0]:
@@ -708,6 +723,140 @@ def impact_analysis(base, head):
     return lines
 
 
+# The modular guardrails (peanuts/docs/ARCHITECTURE.md, "Guardrails"): warnings for one release, then must-fix
+CHAIN_FALLBACK = re.compile(r'^dm/gfx/tools/(dmsh_[^/]+(/.*)?|vk_android_(build|spv|delta|spvn)\.py|vk_android_spv_native/spvn\.c)$'
+                            r'|^dm/gfx/nvn/dmsh_abi(_vk)?\.h$|^dm/third_party/ryujinx/src/Ryujinx\.Graphics\.Shader/')
+CHAIN_LISTS = (('dm/gfx/tools/dmsh_chain.py', 'FILES'), ('dm/gfx/tools/vk_android_build.py', 'VK_FILES'))
+REWRITER_LIST = ('scripts/pack_android.py', 'REWRITER')
+SHARED_RUNTIME = re.compile(r'^dm/(host|gfx/vk_android|gfx/nvn)/')
+TESTED_LINE = re.compile(r'(?im)^\W*(tested on|regress(ion)?( check| run)?)\b')
+IMPACT_TABLE = re.compile(r'(?ism)\bimpact\b.*^\s*\|.*\|')
+NOT_SWITCHES_RE = re.compile(r'NOT_SWITCHES\s*=\s*\{([^}]*)\}')
+
+
+def listed_files(rev, path, name, base_dir):
+    """Paths named by a Python list constant (and its += lines) in <rev>:<path>, resolved from base_dir; entries ending in / are prefixes"""
+    if not blob_exists(rev, path): return None
+    out = []
+    for l in git('show', f'{rev}:{path}').splitlines():
+        if l.lstrip().startswith('#'): continue
+        if re.match(rf'\s*{name}\s*(\+?=)', l) or (out and l.startswith(' ' * 4) and "'" in l and not l.strip().startswith('#')):
+            for q in re.findall(r"'([^']+)'", l.split('#', 1)[0]):
+                if '/' in q or q.endswith(('.py', '.h', '.c', '.cs')):
+                    out.append(os.path.normpath(os.path.join(base_dir, q)).replace(os.sep, '/') + ('/' if q.endswith('/') else ''))
+        elif out and not l.startswith((' ', name)): break
+    return out
+
+
+def in_list(p, entries):
+    return any(p == e or (e.endswith('/') and p.startswith(e)) for e in entries)
+
+
+def switch_keys(rev):
+    """game.tsv keys that docs_patches.py must classify: the ones game.py header() reads with a default, less NOT_SWITCHES"""
+    if not blob_exists(rev, 'dm/games/game.py'): return set()
+    src = git('show', f'{rev}:dm/games/game.py')
+    src = src[src.find('def header('):]
+    src = re.split(r'\n(?=\S)', src)[0]
+    keys = set(re.findall(r'g\.(?:get|words)\(\s*[\'"](\w+)[\'"]\s*,\s*[\'"][^\'"]*[\'"]\s*\)', src))
+    if blob_exists(rev, 'dm/tools/docs_patches.py'):
+        m = NOT_SWITCHES_RE.search(git('show', f'{rev}:dm/tools/docs_patches.py'))
+        if m: keys -= set(re.findall(r"'(\w+)'", m.group(1)))
+    return keys
+
+
+def ledger_keys(rev):
+    if not blob_exists(rev, 'dm/tools/docs_patches.py'): return set()
+    text = git('show', f'{rev}:dm/tools/docs_patches.py')
+    i = text.find('SWITCH_BINDING')
+    return set(re.findall(r"^\s*\(\s*'(\w+)'\s*,", text[i:], re.M)) if i >= 0 else set()
+
+
+def code_form(text):
+    """The Python AST of a file without its docstrings, or None when it does not parse: equal forms mean an edit of comments or docstrings only"""
+    import ast
+    try: tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError): return None
+    for n in ast.walk(tree):
+        body = getattr(n, 'body', None)
+        if isinstance(body, list) and body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], 'value', None), ast.Constant) \
+                and isinstance(body[0].value.value, str):
+            n.body = body[1:] or [ast.Pass()]
+    return ast.dump(tree)
+
+
+def guard_findings(base, head, body=None):
+    """Warnings for the modular contract: game IDs added to shared code, switch keys without a user or a ledger row, shared runtime
+    changes that need the maintainer's multi-game check, shader chain changes without a per-game impact table"""
+    warn = []
+    status = dict(reversed(l.split('\t', 1)) for l in git('diff', '--no-renames', '--name-status', f'{base}...{head}').splitlines())
+    files = parse(git('diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', f'{base}...{head}'))
+    paths = [p for p in files if status.get(p) != 'D']
+    mb = git('merge-base', base, head).strip()
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check_game_ids as ids
+    shared = [p for p in paths if ids.is_shared(p)]
+    if shared:
+        builds = {}
+        for l in git_grep('-I', '-e', '^build', head, '--', ':(top)dm/games/*/game.tsv').splitlines():
+            m = re.match(r'[^:]+:dm/games/([0-9A-Fa-f]{16})/game\.tsv:(.*)$', l)
+            if m:
+                for b in ids.BUILD_ROW.findall(m.group(2)): builds[b] = m.group(1).upper()
+        keep, src = set(), mb if blob_exists(mb, ids.ALLOWLIST) else head   # the merge-base's list: a pull request cannot allow itself
+        if blob_exists(src, ids.ALLOWLIST):
+            for l in git('show', f'{src}:{ids.ALLOWLIST}').splitlines():
+                if l.strip() and not l.startswith('#'): keep.add(tuple(l.split('\t')[:2]))
+        for p in shared:
+            for _, n, ident, kind, code in ids.ids_in(p, files[p][1], builds):
+                if (p, ident) not in keep:
+                    warn.append(('gameid', f'{p}:{n}: {kind} {ident} in shared code: put it in the game\'s profile as a key or row instead;'
+                                           f' shared code never names a game ({ids.ALLOWLIST} lists the ones still to move): {code[:80]}'))
+    new_keys = sorted(known_game_keys(head) - known_game_keys(mb))
+    if new_keys:
+        users = {k: False for k in new_keys}
+        for l in git_grep('-I', '-h', '-o', '-E', '^[a-z][a-z0-9_]*', head, '--', ':(top)dm/games/*/game.tsv').splitlines():
+            if l in users: users[l] = True
+        need_row, rows = switch_keys(head), ledger_keys(head)
+        for k in new_keys:
+            if not users[k]:
+                warn.append(('key', f'new key {k}: no profile sets it; a key lands with the first profile that uses it'))
+            if k in need_row and k not in rows:
+                warn.append(('key', f'new key {k}: no ledger row in dm/tools/docs_patches.py SWITCH_BINDING (what, now, goal, purpose, why);'
+                                    ' goal host needs the condition that removes it and the owner\'s OK, goal game needs the game to boot'
+                                    ' without it; or ask for a core fix with the "Core fix request" issue form'))
+    chain_entries = []
+    for path, name in CHAIN_LISTS:
+        got = listed_files(head, path, name, os.path.dirname(os.path.dirname(path)))
+        if got: chain_entries += got
+    rewriter = listed_files(head, REWRITER_LIST[0], REWRITER_LIST[1], 'dm/tools') or []
+    is_chain = (lambda p: in_list(p, chain_entries)) if chain_entries else (lambda p: bool(CHAIN_FALLBACK.match(p)))
+    profiles = any(PROFILE.match(p) for p in paths)   # with a profile the split rule already sends the PR back
+    def real_change(p):
+        return any(t.strip() and not t.strip().startswith(('//', '/*', '*', '#')) for _, t in files[p][1]) or bool(files[p][2])
+    runtime = [p for p in paths if (SHARED_RUNTIME.match(p) or is_chain(p) or in_list(p, rewriter)) and not TESTS.search(p) and real_change(p)]
+    if runtime and not profiles and not (body and TESTED_LINE.search(body)):
+        warn.append(('regress', f'shared runtime change ({", ".join(runtime[:3])}{", ..." if len(runtime) > 3 else ""}): list in the PR body the'
+                                ' games you ran it on and what you saw ("Tested on: ..."); the maintainer adds the multi-game check (the standard'
+                                ' set) before it lands. A fix made for one game ships on for every game; if it cannot, it needs a ledger row'
+                                ' with the condition that removes it and the owner\'s OK, or it does not land'))
+    equiv_added = [p for p in paths if p.startswith('dm/tools/rewriter_equiv/') and status.get(p) == 'A']
+    for p in paths:
+        if not in_list(p, rewriter) or not p.endswith('.py') or not blob_exists(mb, p): continue
+        old, new = code_form(git('show', f'{mb}:{p}')), code_form(git('show', f'{head}:{p}'))
+        old_bytes = git('show', f'{mb}:{p}')
+        copied = any(re.fullmatch(re.escape(os.path.basename(p)) + r'\.[0-9a-f]{12}', os.path.basename(e)) and git('show', f'{head}:{e}') == old_bytes
+                     for e in equiv_added)   # the copy must hold the merge-base bytes, named <file>.<12 hex>
+        if old is not None and old == new and not copied:
+            warn.append(('rewriter', f'{p}: only comments, docstrings or formatting changed, yet the rewrite key hashes its bytes, so every pack rewrites'
+                                     f' again: add the old bytes as dm/tools/rewriter_equiv/{os.path.basename(p)}.<12 hex of the commit they come from> in this'
+                                     ' PR after checking that the rewrite output stays the same, or leave the edit for the next real change to this file'))
+    chain = [p for p in paths if is_chain(p)]
+    if chain and not (body and IMPACT_TABLE.search(body)):
+        warn.append(('chain', f'shader chain change ({", ".join(chain[:3])}): the PR body needs a per-game impact table (which games\''
+                              ' shader entries change and how many; pr_ready.py --impact names the games the change reaches, add the counts)'))
+    return warn
+
+
 def report(base, head, mb, nfiles, fix, warn, impact, notes=()):
     lines = [f'pr_ready: {head} against {base} (merge-base {mb[:8]}, {git("rev-list", "--count", f"{base}..{head}").strip()} commits, {nfiles} files)']
     for title, fs in ((f'must fix ({len(fix)}):', fix), (f'warnings ({len(warn)}):', warn)):
@@ -765,7 +914,8 @@ def main(argv):
         w3 = author_findings(base, head)
         f4, w4 = script_findings(base, head, mb)
         impact = impact_analysis(base, head)
-        fix += f2 + f4; warn = w1 + warn + w3 + w4
+        w5 = guard_findings(base, head, body)
+        fix += f2 + f4; warn = w1 + warn + w3 + w4 + w5
         fix, warn, notes = migration({l.strip() for l in args.labels.split(',') if l.strip()}, body, fix, warn)
     except RuntimeError as e:
         print(f'pr_ready: {e}', file=sys.stderr); return 2

@@ -52,7 +52,9 @@ The procedure once the chain has moved, in order:
 
 ## A new-game pull request
 
-A new-game pull request adds one game's profile and nothing else. Read NEW-GAME.md for the steps.
+A new-game pull request adds one game's profile and nothing else. Read NEW-GAME.md for the steps, and ARCHITECTURE.md for what a
+profile may hold: if your game only works with a key that hides a core problem (most ledger `goal: host` keys, such as
+`tex_flush_upload`), keep it for now, open a "Core fix request" issue if none exists yet, and link it in the pull request.
 
 Before you open it
 - Base it on the `dev` branch, never on `main`. Rebase on it; do not merge it in.
@@ -94,7 +96,7 @@ Checks (paste the result lines)
 - `python3 dm/tools/docs_patches.py`, and commit its output.
 - For a profile with `shader_files.tsv`: the full and targeted split times, and that their tables match.
 - `python3 -m unittest discover -s dm/tools/tests`: give the failure count at your head and at its merge-base. A pull request adds none.
-- `check-profiles.sh <title ID>`, `gen_runtime_profile.py check-all`.
+- `check-profiles.sh <title ID>`, `gen_runtime_profile.py check-all`. A new scalar profile key also needs `gen_runtime_profile.py c-regions --write` (the key in `game.py`, one `SCALAR` and one `LAYOUT` row in the generator first; see "Adding a key" under Keys in `dm/games/README.md`), then `sh peanuts/scripts/check-runtime-profile.sh`.
 
 Device evidence
 - To land as a profile: a named phone (model, chip, RAM, Android version), the driver and its exact version, a log attached (Settings > Share log), and what you played.

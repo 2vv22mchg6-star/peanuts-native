@@ -167,6 +167,20 @@ class PrReady(unittest.TestCase):
         self.assertNotIn('t_x.c', must)   # a test may quote what it rejects: a warning
         self.assertIn('t_x.c:1: an em dash in test', out)
 
+    def test_issue_form_written_with_its_script(self):
+        # an issue form changed together with issue_forms.py, carrying the script's first line, is its output: a warning; a hand edit stays must fix
+        form = '.github/ISSUE_TEMPLATE/5_core_fix_request.yml'
+        self.write('peanuts/scripts/issue_forms.py', 'FORMS = 5\n')
+        self.write(form, '# Written by peanuts/scripts/issue_forms.py: change that script, then run it.\nname: x\n')
+        self.commit('a form and its script')
+        code, must, out = self.run_it()
+        self.assertNotIn('ISSUE_TEMPLATE', must)
+        self.assertIn(f'owned: {form}: written by peanuts/scripts/issue_forms.py, which this PR changes', out)
+        self.git('checkout', '-q', '-B', 'pr2', 'base')
+        self.write(form, '# Written by peanuts/scripts/issue_forms.py: change that script, then run it.\nname: y\n')
+        self.commit('the form alone')
+        self.assertIn('ISSUE_TEMPLATE', self.run_it()[1])
+
     def test_readme_outside_the_owned_parts(self):
         self.write('README.md', 'a new first line\n' + (self.repo / 'README.md').read_text(encoding='utf-8'))
         self.commit('intro')
@@ -368,6 +382,79 @@ class PrReady(unittest.TestCase):
         code, _, out = self.run_it(extra=('--impact',))
         self.assertEqual(code, 0, out)
         self.assertIn('suggested regression check (1 game): Unreal Release (0100ACD0163D0000)', out)
+
+    def test_guard_game_ids_in_shared_code(self):
+        # A title ID or a profile's build ID in shared code is a warning; comments, firmware titles and allowlisted rows are not
+        self.write('dm/games/0100ABCD00010000/game.tsv', 'title_id\t0100ABCD00010000\nbuild\tv0\t1.0.0\tmain=0123456789abcdef0123456789abcdef\n')
+        self.commit('a profile on the base'); self.git('branch', '-f', 'base')
+        self.write('dm/host/hle_x.c', 'int a = is_game("0100ABCD00010000");\n// 0100ABCD00020000 in a comment\n'
+                                      'int b = sys("0100000000000802");\nint c = build("0123456789abcdef");\n')
+        self.commit('names a game')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)   # a warning for one release
+        self.assertIn('gameid: dm/host/hle_x.c:1: title 0100ABCD00010000', out)
+        self.assertIn('gameid: dm/host/hle_x.c:4: build of 0100ABCD00010000', out)
+        self.assertNotIn('0100ABCD00020000', out)
+        self.assertNotIn('0100000000000802 in shared', out)
+        self.write('peanuts/game-ids-allowlist.tsv', '# allow\ndm/host/hle_x.c\t0100ABCD00010000\ttitle\ndm/host/hle_x.c\t0123456789abcdef\tbuild\n')
+        self.commit('allowlisted')
+        self.assertNotIn('gameid:', self.run_it()[2])
+
+    def test_guard_new_key_needs_user_and_ledger_row(self):
+        self.write('dm/games/game.py', "def header(g):\n    a = g.get('brand_new_key', 'off')\n    b = g.get('plain_data_key')\n")
+        self.commit('a key alone')
+        code, _, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn('key: new key brand_new_key: no profile sets it', out)
+        self.assertIn('key: new key brand_new_key: no ledger row', out)
+        self.assertNotIn('plain_data_key: no ledger row', out)   # a data key (no default in header) needs no ledger row
+        self.write('dm/games/0100ABCD00010000/game.tsv', 'title_id\t0100ABCD00010000\nbrand_new_key\ton\nplain_data_key\tx\n')
+        self.write('dm/tools/docs_patches.py', "SWITCH_BINDING = [\n    ('brand_new_key', '', {}),\n]\n")
+        self.commit('with its user and its ledger row')
+        self.assertNotIn('key: new key', self.run_it()[2])
+
+    def test_guard_shared_runtime_and_chain(self):
+        self.write('dm/gfx/tools/vk_android_build.py', 'BATCH = 64\n')
+        self.commit('chain edit')
+        code, _, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn('regress: shared runtime change (dm/gfx/tools/vk_android_build.py)', out)
+        self.assertIn('chain: shader chain change', out)
+        body = self.repo / 'body.md'
+        body.write_text('This has no impact on other games.\n', encoding='utf-8')
+        self.assertIn('chain: shader chain change', self.run_it(body=str(body))[2])   # prose is not a table
+        body.write_text('Per-game impact:\n\n| game | entries changed |\n|---|---|\n| SMO | 0 |\n\nTested on: SMO, HK\n', encoding='utf-8')
+        out = self.run_it(body=str(body))[2]
+        self.assertNotIn('chain: shader chain change', out)
+        self.assertNotIn('regress:', out)   # the body lists the games it ran on
+        self.git('checkout', '-q', '-B', 'pr2', 'base')
+        self.write('dm/host/tests/t_x.c', 'int t;\n')
+        self.commit('a host test only')
+        self.assertNotIn('regress:', self.run_it()[2])
+        self.write('dm/host/hle_y.c', '// only a comment\n')
+        self.commit('a comment in host code')
+        self.assertNotIn('regress:', self.run_it()[2])
+
+    def test_guard_rewriter_comment_edit(self):
+        # a comment or docstring edit to a rewriter file re-keys every pack: warn unless the old bytes join rewriter_equiv in the same PR
+        self.write('scripts/pack_android.py', "REWRITER = ('patch_nso.py', 'nso.py')\n")
+        self.write('dm/tools/patch_nso.py', 'def f():\n    """doc"""\n    return 1\n')
+        self.commit('rewriter on the base'); self.git('branch', '-f', 'base')
+        self.write('dm/tools/patch_nso.py', '# a new comment\ndef f():\n    """better doc"""\n    return 1\n')
+        self.commit('comment only')
+        code, _, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn('rewriter: dm/tools/patch_nso.py: only comments, docstrings or formatting changed', out)
+        self.write('dm/tools/rewriter_equiv/patch_nso.py.0123456789ab', 'something else\n')
+        self.commit('a copy with the wrong bytes')
+        self.assertIn('rewriter: dm/tools/patch_nso.py', self.run_it()[2])
+        self.write('dm/tools/rewriter_equiv/patch_nso.py.0123456789ab', 'def f():\n    """doc"""\n    return 1\n')
+        self.commit('with its equivalent copy')
+        self.assertNotIn('rewriter:', self.run_it()[2])
+        self.git('checkout', '-q', '-B', 'pr3', 'base')
+        self.write('dm/tools/patch_nso.py', 'def f():\n    """doc"""\n    return 2\n')
+        self.commit('a real change')
+        self.assertNotIn('rewriter:', self.run_it()[2])
 
     def test_engine_change_beside_a_profile(self):
         self.profile_at_base()

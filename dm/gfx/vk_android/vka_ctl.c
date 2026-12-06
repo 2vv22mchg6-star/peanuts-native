@@ -48,9 +48,6 @@ static int str_get(const char *key, char *out, size_t n) {   // 1 = set (out hol
     return r;
 }
 int vka_env_str(const char *key, char *out, size_t n) { return str_get(key, out, n); }
-#ifndef DM_GAME_BASELINE
-#define DM_GAME_BASELINE 0u   // the game's baseline; every profile is at 0 (game.py refuses any other)
-#endif
 // An unset switch's default: a default gate's old one for a game below the gate's epoch (vka_gate.h), with one [gate] line for the switch in the run; else the call site's
 static double gate_default(const char *key, double def) {
     const vka_gate *gt = vka_gate_of(vka_gates, VKA_NGATES, key, DM_GAME_BASELINE);
