@@ -13,8 +13,8 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
   kits.py install --unsigned --serial <serial> [--only <title ID>...]
       the unsigned kits into the phone's Download folder (shared storage, never an app's own files): pick one with Use a kit file… and answer the question.
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
-      each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules, and each kit's
-      baseline within the release's default-gate epochs (docs/env_switches.tsv); --twice runs nxKits twice first and wants the same bytes both times.
+      each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules, and no kit's
+      baseline below the newest retired default-gate epoch (docs/env_gates_retired.tsv); --twice runs nxKits twice first and wants the same bytes both times.
   kits.py equivalence [--only <title ID>...]
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
   kits.py diff <old manifest> <new manifest> [--kits <dir>...]
@@ -1017,11 +1017,13 @@ def has_baselines(app):
 
 
 def check_baselines(repo, d, app, rows):
-    """What is wrong with the kits' baselines: one outside the release's window F to E (each kit's game.tsv's, every version), and from 0.2.0 on a manifest row
-    without one or with another than its kit's"""
-    sys.path.insert(0, str(REPO / 'dm/tools'))   # here, not at the top: the subcommands that check no window run without dm/tools
+    """What is wrong with the kits' baselines: one below the release's floor F, the newest retired default-gate epoch (each kit's game.tsv's), and from 0.2.0 on a
+    manifest row without one or with another than its kit's. Above E is game.py's: it refuses that baseline in the build, and E never falls. Below F it lets a
+    game without a baseline row (0) through, and a gate that retires later changes no game.tsv, so nxGenericProfiles does not run game.py again"""
+    if str(REPO / 'dm/tools') not in sys.path:
+        sys.path.insert(0, str(REPO / 'dm/tools'))   # here, not at the top: the subcommands that check no floor run without dm/tools
     import env_switches  # the default gates' table and the window F to E (docs/development.md "Default gates")
-    (floor, top), out = env_switches.window(repo), []
+    floor, out = env_switches.window(repo)[0], []
     for g, row in rows.items():
         b = row.get('baseline')
         if (b is None) == has_baselines(app):
@@ -1038,9 +1040,7 @@ def check_baselines(repo, d, app, rows):
             continue
         if b is not None and b != kit:
             out.append(f'{g}: the manifest says baseline {b}, its kit\'s game.tsv {kit}')
-        if kit > top:
-            out.append(f'{g}: baseline {kit} is above this release\'s newest default-gate epoch {top} (docs/env_switches.tsv): the kit needs a newer app')
-        elif kit < floor:
+        if kit < floor:
             out.append(f'{g}: baseline {kit} is below this release\'s default-gate floor {floor} ({env_switches.RETIRED}): the old defaults it keeps are gone, raise its baseline in a new version')
     return out
 

@@ -75,10 +75,18 @@ its kit carries them.
 ## Baselines
 
 A game's `baseline` in its `game.tsv` (0 without one) is the default-gate epoch it was checked at
-([docs/development.md, Default gates](../../docs/development.md#default-gates)). It travels in the kit, and from 0.2.0 on the manifest names it in its last
-column. A release plays kits within its window: from F, the newest retired epoch, to E, the newest epoch (`dm/tools/env_switches.py --epoch`). `kits.py verify`
-fails a kit whose baseline is above E, which needs a newer app, or below F, whose old defaults the app no longer has. Raising a game's baseline is a new version
-of its kit, published without an app release: `kits.py next` drafts its `changed` row.
+([docs/development.md, Default gates](../../docs/development.md#default-gates)). The runtime profile (`profile.bin`) carries it, so it travels in the kit,
+and from 0.2.0 on the manifest names it in its last column: the manifest is what an app reads before it downloads a kit, so it knows a kit's baseline
+without the download.
+
+A release plays baselines from F, the newest retired epoch, to E, the newest epoch (`dm/tools/env_switches.py`, `window()` and `--epoch`). `game.py` refuses
+a baseline above E, and one below F other than 0, when it makes the game's profile. `kits.py verify` fails a kit whose baseline is below F, 0 included: a game
+without a baseline row would keep the old defaults of a retired default gate, which the app no longer has, and a gate that retires changes no `game.tsv`, so no
+profile is made again.
+
+Only a default gate moves a baseline. Raising a game's baseline takes the newer default of each default gate in between, and is a new version of its kit,
+published without an app release: `kits.py next` drafts its `changed` row. `env_switches.py` prints the gate lag, the games still below E; each one's raise is
+such a version. A proven core fix of the replay becomes every game's default without a gate, so it comes with the app release and moves no baseline.
 
 ## The versions
 
@@ -275,7 +283,7 @@ one kit file at a time, and data only.
 | Command | What it does, and what it proves |
 |---|---|
 | `kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]` | `./gradlew nxKits` for the release's games (`nxGames` in `android/app/gradle.properties`, as the release APK) or these, with the fake pack engine, so no stage is needed. `--version` defaults to `peanuts/VERSION`. For a release, set `PN_PREWARM_SEEDS` as for the APK (CONTRIBUTING.md): the games in `peanuts/prewarm-sha256.tsv` carry the release's seeds. |
-| `kits.py verify [<dir>] [--complete]` | Each kit in `<dir>` (`android/app/build/nxkits`) is a zip whose `kit.tsv` is format 1, of its game, lists every file with its SHA-256 and is what `nxKits` writes. Its `dm/games/<title ID>/` holds exactly what a bundled `tools.zip` takes of the game, and its `patches.tsv`, when it has one, is one the rewriter's reader takes beside the kit's other files, each file its rows name there with the SHA-256 the row pins. Its play files are there, the APK's own when the build folder has them, and a seed in `peanuts/prewarm-sha256.tsv` is the release's. Its version is the newest of its notes and stands for this kit. Each manifest row matches its file: the name's 12 hex digits, size, SHA-256, build and play digests, and from 0.2.0 on the baseline of its `game.tsv`. Each kit's baseline lies within the release's [window](#baselines). No kit without a row, no row without a kit. The index has a well formed row for each game of the manifest and no other. `--complete`: a kit for every release game. `--twice` runs `nxKits` twice first and wants the same bytes. `--allow-dev-seeds` takes generated seeds, for a phone test. |
+| `kits.py verify [<dir>] [--complete]` | Each kit in `<dir>` (`android/app/build/nxkits`) is a zip whose `kit.tsv` is format 1, of its game, lists every file with its SHA-256 and is what `nxKits` writes. Its `dm/games/<title ID>/` holds exactly what a bundled `tools.zip` takes of the game, and its `patches.tsv`, when it has one, is one the rewriter's reader takes beside the kit's other files, each file its rows name there with the SHA-256 the row pins. Its play files are there, the APK's own when the build folder has them, and a seed in `peanuts/prewarm-sha256.tsv` is the release's. Its version is the newest of its notes and stands for this kit. Each manifest row matches its file: the name's 12 hex digits, size, SHA-256, build and play digests, and from 0.2.0 on the baseline of its `game.tsv`. No kit's baseline is below the release's [floor](#baselines). No kit without a row, no row without a kit. The index has a well formed row for each game of the manifest and no other. `--complete`: a kit for every release game. `--twice` runs `nxKits` twice first and wants the same bytes. `--allow-dev-seeds` takes generated seeds, for a phone test. |
 | `kits.py equivalence` | From the tree alone, for every release game: a remote `tools.zip` with the kit placed over it, as `Kits.place` does, holds what a bundled `tools.zip` holds. A remote APK builds exactly what a bundled one builds, and each file a game's `patches.tsv` names is in both. Both rules come from `build.gradle` itself (every include and exclude line of `nxPackTools`: a line in a form `kits.py` does not read stops it), and `test_kits_tools.py` runs this for every profile. |
 | `kits.py diff <old manifest> <new manifest> [--kits <dir>...]` | Each game: unchanged, delta only ([its shader delta manifest](#shader-updates) alone), play only, build, new or gone, with its versions. With the kits at hand, which files changed. |
 | `kits.py next [--only <title ID>...] [<dir>] [--date D]`, `kits.py stamp [<dir>] [--only <title ID>...] [--again]` | A draft of the next version of each game that changed, and the digest of its kit into it ([The versions](#the-versions)). `stamp` leaves a version that stands for another kit; `--again` replaces it, for before the first publish. |

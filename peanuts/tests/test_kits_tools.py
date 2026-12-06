@@ -186,15 +186,19 @@ class Verify(unittest.TestCase):
         m.write_bytes(kits.manifest_text(head['line'], {g: dict(r, baseline=0) for g, r in rows.items()}).encode())
         self.assertProblem(f'{A}: its manifest row has a baseline, which a manifest of {V} has not')
 
-    def test_baseline_window(self):
-        self.assertEqual(self.problems(), [], 'no default gates: every kit is at 0 and in the window')
+    def test_baseline_floor(self):
+        self.assertEqual(self.problems(), [], 'no default gates: every kit is at 0, the floor')
         (self.t.root / 'docs').mkdir()
         (self.t.root / 'docs/env_switches.tsv').write_text(env_switches.HEAD + 'DM_VK_A\tswitch\tA.\t2\t1\t2027-01-04\nDM_VK_B\tswitch\tB.\n', encoding='utf-8')
         self.with_baseline(A, 2)
-        self.assertEqual(self.problems(), [])
-        self.with_baseline(A, 3)
-        self.assertEqual(self.problems(), [f"{A}: baseline 3 is above this release's newest default-gate epoch 2 (docs/env_switches.tsv): the kit needs a newer app"])
+        self.assertEqual(self.problems(), [], 'below the newest epoch a game keeps old defaults the app still has')
+        # a retired gate: B, at 0 without a baseline row, which game.py lets through, keeps a default the app no longer has
         (self.t.root / env_switches.RETIRED).write_text('name\tepoch\nDM_VK_OLD\t3\n', encoding='utf-8')
+        self.assertEqual(self.problems(), [f"{A}: baseline 2 is below this release's default-gate floor 3 ({env_switches.RETIRED}): the old defaults it keeps are gone, "
+                                           'raise its baseline in a new version',
+                                           f"{B}: baseline 0 is below this release's default-gate floor 3 ({env_switches.RETIRED}): the old defaults it keeps are gone, "
+                                           'raise its baseline in a new version'])
+        self.with_baseline(A, 3)
         self.assertEqual(self.problems(), [f"{B}: baseline 0 is below this release's default-gate floor 3 ({env_switches.RETIRED}): the old defaults it keeps are gone, "
                                            'raise its baseline in a new version'])
         self.with_baseline(A, 7)
