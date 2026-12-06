@@ -886,7 +886,7 @@ if (nxGenericHost) {
         inputs.files(genProfiles)
         inputs.property('version', nxVersion)
         inputs.property('commit', commit ?: 'unknown')
-        inputs.files(fileTree(kitNotes), new File(repo, 'peanuts/scripts/kits.py'))
+        inputs.files(fileTree(kitNotes), new File(repo, 'peanuts/scripts/kits.py'), new File(repo, 'peanuts/kits/first-versions.tsv'))
         inputs.property('index', kitIndex)
         outputs.dir(kitsOut)
         outputs.dir(kitsAssets)
@@ -934,7 +934,16 @@ if (nxGenericHost) {
                 def baseline = row == null ? '0' : row.drop(1).collect { it.trim() }.join('\t')
                 rows << ([g, version, name, zip.length, h, build, play] + (kitBaselines ? [baseline] : [])).join('\t')
             }
-            def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay' + (kitBaselines ? '\tbaseline' : '')] + rows).join('\n') + '\n'
+            // from 0.2.0 on each kit's minimum app version (kits.py min-app: the highest of the line's X.Y.0 and the first app versions, peanuts/kits/first-versions.tsv,
+            // of what it holds), so an older app of the line keeps the kit it has rather than take one it cannot read (Kits.parse)
+            if (kitBaselines) {
+                def ask = new ProcessBuilder(['python3', new File(repo, 'peanuts/scripts/kits.py').path, 'min-app', nxVersion, out.path]).redirectErrorStream(true).start()
+                def said = ask.inputStream.text
+                if (ask.waitFor() != 0) throw new GradleException("build kits' minimum app versions: $said")
+                def mins = said.readLines().findAll { it.contains('\t') }.collectEntries { it.split('\t') as List }
+                rows = rows.collect { r -> def g = r.split('\t')[0]; if (!mins[g]) throw new GradleException("build kits: no minimum app version of $g"); "$r\t${mins[g]}" }
+            }
+            def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay' + (kitBaselines ? '\tbaseline\tmin_app' : '')] + rows).join('\n') + '\n'
             new File(out, "kits-${nxVersion}.tsv").text = manifest
             new File(out, "kits-index-${nxVersion}.tsv").setText(kitIndex, 'UTF-8')
             def baked = new File(kitsAssets.get().asFile, 'kits')

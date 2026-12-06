@@ -132,10 +132,17 @@ public final class Kits {
 
     /**
      * A manifest's kits by title ID, or null when text is not a format 1 manifest of app (the first line: "# build kits", "format 1", "app &lt;version&gt;"; then one
-     * row a kit: title ID, version, file, size, SHA-256, and the digests of its build files and of its play files). A row that is not well formed makes the whole
+     * row a kit: title ID, version, file, size, SHA-256, and the digests of its build files and of its play files; from 0.2.0 on its baseline and its minimum app
+     * version too, see the parse below). A row that is not well formed makes the whole
      * manifest null: a damaged file is never half used.
      */
-    static Map<String, Kit> parse(String text, String app) {
+    static Map<String, Kit> parse(String text, String app) { return parse(text, app, null); }
+
+    /**
+     * parse; later, when not null, gets each game whose row is left out because its kit needs a newer app of the line than app (min_app, the ninth column from
+     * 0.2.0 on: kits.py min-app), with that version. A row without the column has no limit
+     */
+    static Map<String, Kit> parse(String text, String app, java.util.function.BiConsumer<String, String> later) {
         if (text == null) return null;
         String[] lines = text.split("\n");
         List<String> head = Arrays.asList(lines[0].split("\t"));
@@ -149,9 +156,27 @@ public final class Kits {
             String build = c.length > 6 ? c[5] : "", play = c.length > 6 ? c[6] : "";
             if (c.length > 6 && !(build.matches("[0-9a-f]{64}") && play.matches("[0-9a-f]{64}"))) return null;
             if (!c[2].equals("kit-" + c[0] + "-" + c[4].substring(0, 12) + ".zip") || Long.parseLong(c[3]) > MAX_KIT) return null;   // another game's kit, or a download without end
+            if (c.length > 8 && !c[8].matches("\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(\\.\\d{1,6})?")) return null;
+            if (c.length > 8 && above(c[8], app)) { if (later != null) later.accept(c[0], c[8]); continue; }   // a kit this app may not read: the one it has stays
             out.put(c[0], new Kit(c[0], c[1], c[2], Long.parseLong(c[3]), c[4], build, play));
         }
         return out;
+    }
+
+    /** Whether app version need is above own, by their numbers (X.Y.Z, a hotfix's W); false when own is no X.Y version (a bring-up build) */
+    static boolean above(String need, String own) {
+        int[] a = appKey(need), b = appKey(own);
+        if (a == null || b == null) return false;
+        for (int i = 0; i < 4; i++) if (a[i] != b[i]) return a[i] > b[i];
+        return false;
+    }
+
+    private static int[] appKey(String v) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{1,6})\\.(\\d{1,6})(?:\\.(\\d{1,6}))?(?:\\.(\\d{1,6}))?(?!\\d)").matcher(v == null ? "" : v);
+        if (!m.find()) return null;
+        int[] k = new int[4];
+        for (int i = 0; i < 4; i++) k[i] = m.group(i + 1) == null ? 0 : Integer.parseInt(m.group(i + 1));
+        return k;
     }
 
     static File dir(Context c) { return new File(c.getFilesDir(), "peanuts/kits"); }
@@ -311,14 +336,32 @@ public final class Kits {
         return "";
     }
 
-    /** This app version's manifest: the one fetched from the releases when it is for this version, else the APK's own */
+    /**
+     * This app version's manifest: the one fetched from the releases when it is for this version, else the APK's own. A game whose fetched kit needs a newer app
+     * (later) keeps the APK's own row: this app never takes a kit its tools may not read
+     */
     static Map<String, Kit> manifest(Context c) {
-        Map<String, Kit> m = null;
-        File f = new File(dir(c), FETCHED);
-        if (f.isFile()) {
-            try { m = parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8), BuildConfig.VERSION_NAME); } catch (IOException e) { m = null; }
+        Map<String, String> later = new HashMap<>();
+        Map<String, Kit> m = fetched(c, later);
+        if (m == null) return baked(c);
+        if (!later.isEmpty()) {
+            Map<String, Kit> own = baked(c);
+            for (String g : later.keySet()) if (own.containsKey(g)) m.put(g, own.get(g));
         }
-        return m != null ? m : baked(c);
+        return m;
+    }
+
+    /** The fetched manifest of this app version, null when there is none or it is not one; later gets the games it leaves out for a newer app (parse) */
+    private static Map<String, Kit> fetched(Context c, Map<String, String> later) {
+        File f = new File(dir(c), FETCHED);
+        if (!f.isFile()) return null;
+        try { return parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8), BuildConfig.VERSION_NAME, later::put); } catch (IOException e) { return null; }
+    }
+
+    /** The app version the releases' newer kit of the game needs when this app is older, else null (the build log's line: manifest kept the one it has) */
+    static String needsNewer(Context c, String titleId) {
+        Map<String, String> later = new HashMap<>();
+        return fetched(c, later) == null ? null : later.get(titleId);
     }
 
     static Map<String, Kit> baked(Context c) {
@@ -386,6 +429,8 @@ public final class Kits {
         if (unchecked(c, titleId).isFile()) { log.line("build kit: a kit file that is not checked (no code, the app's own game.tsv), picked on this phone"); return unchecked(c, titleId); }
         boolean reached = refresh(c, log);
         Kit k = manifest(c).get(titleId);
+        String newer = needsNewer(c, titleId);
+        if (newer != null) log.line("build kit: the releases' newer kit of this game needs app " + newer + " or newer; this app keeps the one it has" + (k == null ? "" : " (" + k.version + ")"));
         if (k == null) throw new BuildListener.Failure("This app version has no build kit for " + name + ". Update the app, then build it again.", BuildListener.OTHER);
         File f = cached(c, k);
         if (f.isFile() && matches(f, k.sha256)) { log.line("build kit: " + k.file + " (" + k.version + ") in the cache, checked"); pin(c, k); return f; }

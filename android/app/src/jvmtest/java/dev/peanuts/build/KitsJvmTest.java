@@ -94,6 +94,17 @@ public final class KitsJvmTest {
         String digest = "ab".repeat(32);
         Map<String, Kits.Kit> wider = Kits.parse(manifest("0.1.10", row(ID, 1, kit) + "\t" + digest + "\t" + digest + "\t3"), "0.1.10");
         check(wider != null && wider.get(ID).build.equals(digest) && wider.get(ID).play.equals(digest) && wider.get(ID).size == kit.length, "a later manifest's further column (the baseline) is left out");
+        // from 0.2.0 on the ninth column, the kit's minimum app version (kits.py min-app): a row above this app's version is left out and said, the app keeps the kit it has
+        Map<String, String> later = new java.util.HashMap<>();
+        String nine = "\t" + digest + "\t" + digest + "\t0\t";
+        Map<String, Kits.Kit> mins = Kits.parse(manifest("0.2.1", row(ID, 1, kit) + nine + "0.2.0", row(OTHER, 2, other) + nine + "0.2.3"), "0.2.1", later::put);
+        check(mins != null && mins.containsKey(ID) && !mins.containsKey(OTHER) && later.equals(Map.of(OTHER, "0.2.3")), "a kit for 0.2.3 on is left out for 0.2.1, and said: " + later);
+        check(Kits.parse(manifest("0.2.1", row(ID, 1, kit) + nine + "0.2.1"), "0.2.1").containsKey(ID), "a kit for this very version");
+        check(Kits.parse(manifest("0.2.1.1", row(ID, 1, kit) + nine + "0.2.1.1"), "0.2.1.1").containsKey(ID) && Kits.parse(manifest("0.2.1", row(ID, 1, kit) + nine + "0.2.1.1"), "0.2.1").isEmpty(),
+                "a hotfix's number counts");
+        check(Kits.parse(manifest("0.2.1", row(ID, 1, kit) + nine + "0.2"), "0.2.1") == null, "a minimum that is no version: a damaged manifest, never half used");
+        check(Kits.above("0.2.10", "0.2.9") && !Kits.above("0.2.0", "0.2.3-test") && Kits.above("0.3.0", "0.2.3-test") && !Kits.above("0.3.0", "bringup"),
+                "numbers, not text; an app without an X.Y version has no limit");
         check(Kits.parse(good, "0.1.11") == null, "another app version's manifest");
         check(Kits.parse(good.replace("format 1", "format 2"), "0.1.10") == null, "a format this app does not know");
         check(Kits.parse(good.replace(sha(kit), "nothex"), "0.1.10") == null, "a damaged row makes the whole manifest unused");
@@ -150,6 +161,11 @@ public final class KitsJvmTest {
         File d = Kits.dir(c);
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed)).getBytes(StandardCharsets.UTF_8));
         check(Kits.manifest(c).get(ID).version.equals("1.2.0") && Kits.kit(c, ID) == null, "the fix is asked for, not the old kit");
+        // a fix whose kit needs a newer app than this one (0.1.10): the APK's own row of that game stays, and a build says why
+        Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed) + "\t" + digest + "\t" + digest + "\t0\t0.1.11", row(OTHER, 2, other) + "\t" + digest + "\t" + digest + "\t0\t0.1.10").getBytes(StandardCharsets.UTF_8));
+        check(Kits.manifest(c).get(ID).sha256.equals(sha(kit)) && Kits.manifest(c).get(OTHER).version.equals("1.2.0") && "0.1.11".equals(Kits.needsNewer(c, ID))
+                && Kits.needsNewer(c, OTHER) == null, "the APK's kit of the game whose fix needs a newer app; the other game's fix as before");
+        Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed)).getBytes(StandardCharsets.UTF_8));
         check(Kits.importFile(c, new ByteArrayInputStream(fixed)).titleId.equals(ID) && Kits.kit(c, ID) != null, "the fix as a kit file");
         check(Kits.importFile(c, new ByteArrayInputStream(kit)).titleId.equals(ID), "the APK's own kit is still trusted");
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.9", row(ID, 2, fixed)).getBytes(StandardCharsets.UTF_8));

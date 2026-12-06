@@ -63,6 +63,9 @@ def delta():
     return vk_android_delta
 
 
+FORM = b'RPNP\x01\x02\x03\x04'.hex()   # the first 8 bytes of game_files' stand-in profile.bin: its magic and schema
+
+
 def in_kit(g, files):
     return {n: b for n, b in files.items() if not n.endswith(('README.md', 'vk_prewarm.bin'))}
 
@@ -77,10 +80,13 @@ class Tree:
         app.mkdir(parents=True)
         shutil.copy(REPO / 'android/app/build.gradle', app / 'build.gradle')
         (self.root / 'dm/tools').mkdir(parents=True)
-        shutil.copy(REPO / 'dm/tools/env_switches.py', self.root / 'dm/tools/env_switches.py')
+        for f in ('env_switches.py', 'nso_match.py'):   # the window verify reads, and the patch table reader whose kinds verify wants in FIRSTS
+            shutil.copy(REPO / 'dm/tools' / f, self.root / 'dm/tools' / f)
         (app / 'gradle.properties').write_text('nxGames=' + ','.join(games) + '\n')
-        (self.root / 'peanuts').mkdir()
+        (self.root / 'peanuts/kits').mkdir(parents=True)
         (self.root / 'peanuts/VERSION').write_text(version + '\n')
+        # the real first app versions, and the form of this tree's stand-in profile.bin files (game_files: RPNP, then four bytes)
+        (self.root / kits.FIRSTS).write_text((REPO / kits.FIRSTS).read_text(encoding='utf-8') + f'profile_schema\t{FORM}\t0.2.0\n', encoding='utf-8', newline='\n')
         self.d = self.root / kits.DIR
         self.d.mkdir(parents=True)
         for g in games:
@@ -102,12 +108,14 @@ class Tree:
         game = files.get(f'dm/games/{g}/game.tsv', b'')
         baseline = next((int(line.split(b'\t')[1]) for line in game.splitlines() if line.startswith(b'baseline\t')), 0)
         self.rows[g] = dict(id=g, version=version, file=f'kit-{g}-{h[:12]}.zip', size=len(data), sha256=h, build=build, play=play, baseline=baseline)
+        if kits.has_baselines(self.version):
+            self.rows[g]['min_app'] = kits.min_app(self.version, kits.kit_holds(g, files), kits.read_firsts(self.root), g)
         return self.rows[g]
 
     def manifest(self, rows=None, name=None):
-        """As nxKits writes it: the baseline column from 0.2.0 on"""
+        """As nxKits writes it: the baseline and minimum app version columns from 0.2.0 on"""
         rows = self.rows if rows is None else rows
-        keys = ('id', 'version', 'file', 'size', 'sha256', 'build', 'play') + (('baseline',) if tuple(map(int, re.match(r'(\d+)\.(\d+)', self.version).groups())) >= (0, 2) else ())
+        keys = ('id', 'version', 'file', 'size', 'sha256', 'build', 'play') + (('baseline', 'min_app') if kits.has_baselines(self.version) else ())
         text = '\n'.join([f'# build kits\tformat 1\tapp {self.version}\tcommit 0123456789ab', '# title ID\t' + '\t'.join(keys[1:])]
                          + ['\t'.join(str(r[k]) for k in keys if k in r) for r in rows.values()]) + '\n'
         p = self.d / (name or f'kits-{self.version}.tsv')
@@ -449,7 +457,7 @@ class Baselines(unittest.TestCase):
 
     def test_right(self):
         self.assertEqual(kits.verify(self.t.root, self.t.d, complete=True), [])
-        self.assertEqual({len(line.split('\t')) for line in self.m.read_text(encoding='utf-8').splitlines() if not line.startswith('#')}, {8})
+        self.assertEqual({len(line.split('\t')) for line in self.m.read_text(encoding='utf-8').splitlines() if not line.startswith('#')}, {9})
 
     def test_columns(self):
         head, rows = kits.read_manifest(self.m)
@@ -462,20 +470,105 @@ class Baselines(unittest.TestCase):
 
     def test_row_and_kit(self):
         r = self.t.rows[A]
-        self.t.manifest({**self.t.rows, A: {k: v for k, v in r.items() if k != 'baseline'}})
+        self.t.manifest({**self.t.rows, A: {k: v for k, v in r.items() if k not in ('baseline', 'min_app')}})
         self.assertIn(f'{A}: its manifest row has no baseline: run kits.py build again (nxKits writes it from game.tsv)', kits.verify(self.t.root, self.t.d))
         self.t.manifest({**self.t.rows, A: {**r, 'baseline': 1}})
         self.assertIn(f"{A}: the manifest says baseline 1, its kit's game.tsv 0", kits.verify(self.t.root, self.t.d))
 
     def test_merge_takes_no_mix(self):
-        published = self.t.manifest({g: {k: v for k, v in r.items() if k != 'baseline'} for g, r in self.t.rows.items()}, name='published.tsv')
+        published = self.t.manifest({g: {k: v for k, v in r.items() if k not in ('baseline', 'min_app')} for g, r in self.t.rows.items()}, name='published.tsv')
         with self.assertRaises(kits.Problem):
             kits.merge(published, self.t.manifest(), [A])
-        self.assertIn('\tbaseline\n', kits.merge(self.t.manifest(name='published.tsv'), self.t.manifest(), [A]))
+        self.assertIn('\tbaseline\tmin_app\n', kits.merge(self.t.manifest(name='published.tsv'), self.t.manifest(), [A]))
 
     def test_has_baselines(self):
         for app, want in (('0.1.10', False), ('0.1.11.1', False), ('0.1-bringup', False), ('bringup', False), ('0.2.0', True), ('0.2.3-test', True), ('1.0.0', True)):
             self.assertEqual(kits.has_baselines(app), want, app)
+
+
+class MinApp(unittest.TestCase):
+    """A kit's minimum app version (min_app, the manifest's ninth column from 0.2.0 on): the highest of its line's X.Y.0 and the first app versions of what it
+    holds (FIRSTS)"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def tree(self, version):
+        t = Tree(Path(self.tmp.name) / version, version=version)
+        return t, t.build()
+
+    def holds(self, rows, profile=b'RPNP\x01\x02\x03\x04rest'):
+        return kits.kit_holds(A, {f'dm/games/{A}/patches.tsv': rows, f'profiles/{A}.profile.bin': profile})
+
+    def test_a_later_tree_of_the_line_still_says_its_first_version(self):
+        """A kit fix built on a 0.2.3 tree without a new kind: 0.2.0, so every app of the line keeps taking it"""
+        t, m = self.tree('0.2.3')
+        self.assertEqual({r['min_app'] for r in kits.read_manifest(m)[1].values()}, {'0.2.0'})
+        self.assertEqual(kits.verify(t.root, t.d, complete=True), [])
+        self.assertEqual(kits.min_apps(t.root, t.d, '0.2.3'), [f'{g}\t0.2.0' for g in sorted((A, B))], 'kits.py min-app, which nxKits writes')
+
+    def test_what_a_kit_holds_raises_it(self):
+        firsts = {**kits.read_firsts(REPO), ('patch_row', 'step_new'): '0.2.2', ('binding_key', 'later'): '0.2.4', ('profile_schema', FORM): '0.2.0'}
+        self.assertEqual(self.holds(b'format\t1\n# a note\ncut\tx\nbinding\twhat=a\tnow=b\n'),
+                         {('patch_format', '1'), ('patch_row', 'cut'), ('patch_row', 'binding'), ('binding_key', 'what'), ('binding_key', 'now'), ('profile_schema', FORM)})
+        self.assertEqual(kits.min_app('0.2.3', self.holds(b'format\t1\ncut\tx\n'), firsts), '0.2.0')
+        self.assertEqual(kits.min_app('0.2.3', self.holds(b'format\t1\nstep_new\tx\n'), firsts), '0.2.2', 'a kind 0.2.0 and 0.2.1 cannot read')
+        self.assertEqual(kits.min_app('0.2.0', self.holds(b'format\t1\nbinding\tlater=x\n'), firsts), '0.2.4', 'a binding key, above even the building tree')
+        self.assertEqual(kits.min_app('0.3.1', self.holds(b'format\t1\ncut\tx\n'), firsts), '0.3.0', 'another line: its own first version')
+        newer = {**firsts, ('profile_schema', '52504e5000000001'): '0.2.5'}
+        self.assertEqual(kits.min_app('0.2.0', self.holds(b'format\t1\n', b'RPNP\x00\x00\x00\x01'), newer), '0.2.5', 'a profile.bin of a newer schema')
+        self.assertEqual(kits.min_app('0.2.1.1', set(), firsts), '0.2.0', 'a hotfix of the line too')
+        with self.assertRaisesRegex(kits.Problem, f'{A}: patch_row step_unknown: not in {kits.FIRSTS}'):
+            kits.min_app('0.2.0', self.holds(b'format\t1\nstep_unknown\tx\n'), firsts, A)
+        with self.assertRaisesRegex(kits.Problem, 'patch_format 2: not in'):
+            kits.min_app('0.2.0', self.holds(b'format\t2\n'), firsts)
+
+    def test_verify(self):
+        t, m = self.tree('0.2.0')
+        rows = dict(t.rows)
+        t.manifest({**rows, A: {**rows[A], 'min_app': '0.2.1'}})
+        self.assertIn(f'{A}: the manifest says minimum app version 0.2.1, its kit 0.2.0', kits.verify(t.root, t.d))
+        t.manifest({**rows, A: {k: v for k, v in rows[A].items() if k != 'min_app'}})
+        self.assertIn(f'{A}: its manifest row has no minimum app version: run kits.py build again (nxKits writes it)', kits.verify(t.root, t.d))
+        t.manifest(rows)
+        # the table names what this tree's reader takes, no more and no less
+        firsts = (t.root / kits.FIRSTS).read_text(encoding='utf-8')
+        (t.root / kits.FIRSTS).write_text(firsts.replace('patch_row\tcut\t0.2.0\n', '') + 'patch_row\tnope\t0.2.0\n', encoding='utf-8', newline='\n')
+        problems = kits.verify(t.root, t.d)
+        self.assertIn(f'{kits.FIRSTS}: the patch table reader takes patch_row cut, which has no row: add its first app version', problems)
+        self.assertIn(f'{kits.FIRSTS}: patch_row nope, which the patch table reader does not take', problems)
+        (t.root / kits.FIRSTS).write_text(firsts.replace(f'profile_schema\t{FORM}\t0.2.0\n', ''), encoding='utf-8', newline='\n')
+        self.assertIn(f'{A}: profile_schema {FORM}: not in {kits.FIRSTS}, so no app version is known to read it: add its first app version', kits.verify(t.root, t.d))
+
+    def test_columns_and_merge(self):
+        t, m = self.tree('0.2.0')
+        head, rows = kits.read_manifest(m)
+        self.assertEqual(kits.manifest_text(head['line'], rows), m.read_text(encoding='utf-8'), 'written back as nxKits writes it')
+        for bad in ('0.2', 'x', '0.2.0-test', '0.2.0\tmore'):
+            t.manifest({**t.rows, A: {**t.rows[A], 'min_app': bad}})
+            with self.assertRaises(kits.Problem, msg=bad):
+                kits.read_manifest(m)
+        published = t.manifest({**t.rows, B: {k: v for k, v in t.rows[B].items() if k != 'min_app'}}, name='published.tsv')
+        with self.assertRaisesRegex(kits.Problem, 'rows with and without a minimum app version'):
+            kits.merge(published, t.manifest(), [A])
+
+    def test_a_0_1_manifest_has_none(self):
+        t, m = self.tree(V)
+        self.assertEqual({len(line.split('\t')) for line in m.read_text(encoding='utf-8').splitlines() if not line.startswith('#')}, {7})
+        self.assertEqual(kits.verify(t.root, t.d, complete=True), [])
+
+    def test_the_real_table(self):
+        """This repository's FIRSTS names exactly what its patch table reader takes, and the form of the profile.bin its generator writes"""
+        firsts = kits.read_firsts(REPO)
+        self.assertEqual({h for h in firsts if h[0] != 'profile_schema'}, kits.reader_knows(REPO))
+        sys.path.insert(0, str(REPO / 'dm/games'))
+        sys.path.insert(0, str(REPO / 'dm/peanuts/profile'))
+        import gen_runtime_profile
+        form = (0x504e5052).to_bytes(4, 'little').hex() + gen_runtime_profile.schema_version().to_bytes(4, 'little').hex()
+        self.assertIn(('profile_schema', form), firsts, 'a new profile schema has its first app version')
 
 
 class Equivalence(unittest.TestCase):
