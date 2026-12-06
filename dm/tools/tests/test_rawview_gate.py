@@ -26,7 +26,8 @@ class RawViewGate(unittest.TestCase):
         self.assertIn('if (rawview_on() && (v == VK_FORMAT_B10G11R11_UFLOAT_PACK32', tex, 'the class_twin rows')
         self.assertIn('if (nfl > 1 && f->kind <= 2 && rawview_on())', tex, 'the uncompressed images')
         dev = (VK / 'vka_dev.c').read_text(encoding='utf-8')
-        self.assertIn('int x_icc = icc_env && atoi(icc_env) && has_ext(', dev, 'the device extension')
+        self.assertIn('int x_icc = VKA_ENV("DM_VK_UBWC_RAWVIEW", 0) && has_ext(', dev, 'the device extension')
+        self.assertNotIn('getenv("DM_VK_UBWC_RAWVIEW")', dev, 'read through VKA_ENV only, as default gates need')
         self.assertIn('"DM_VK_UBWC_RAWVIEW"', (VK / 'vka_ctl.c').read_text(encoding='utf-8'), 'restart-only table')
 
 

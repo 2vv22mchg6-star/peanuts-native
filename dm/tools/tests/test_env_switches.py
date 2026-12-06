@@ -32,6 +32,7 @@ class Gates(unittest.TestCase):
         self.assertTrue(any(x.startswith('DM_AUDIO: read besides VKA_ENV') and 'dm/host/hle_audio.c' in x and '/tests/' not in x for x in audio), audio)
         self.assertIn('DM_VK_GPU_FLOOR_HI: its VKA_ENV reads do not share one number as their default, so one old default cannot stand for them',
                       env_switches.gate_problems({'DM_VK_GPU_FLOOR_HI': ('3', '2', '2027-01-04')}), 'a default that depends on the device')
+        self.assertEqual(env_switches.gate_problems({'DM_VK_UBWC_RAWVIEW': ('3', '0', '2027-01-04')}), [], 'vka_dev.c and vka_tex.c read it through VKA_ENV, one default')
 
     def test_header(self):
         self.assertTrue(env_switches.gates_h({}).endswith('\n#define VKA_GATES(X)\n'))
