@@ -124,7 +124,7 @@ public final class CtlTest {
                     m.put("fresh", pc.fresh(Long.parseLong(a[1])));
                     m.put("pc", pc.name); m.put("written", pc.written); m.put("bar", pc.barText); m.put("progress", pc.progress); m.put("hold", pc.hold);
                     List<Object> offers = new ArrayList<>();
-                    for (PcLink.Offer o : pc.offers) offers.add(Arrays.asList(o.titleId, o.name, o.version, o.kind, o.bytes));
+                    for (PcLink.Offer o : pc.offers) offers.add(Arrays.asList(o.titleId, o.name, o.version, o.kind, o.bytes, o.progress));
                     m.put("offers", offers);
                     m.put("handled", pc.handled);
                     m.put("update_offer", pc.offer(a.length > 3 ? a[3] : "", "update") != null);
@@ -583,7 +583,7 @@ class CtlTest(unittest.TestCase):
 
     PC = {'schema': 1, 'written': 1764870000000, 'pc': 'DESKTOP-4F2K', 'bar': {'text': 'Copying Zelda (2 of 5)', 'progress': 0.4, 'hold': True},
           'offers': [{'title_id': TITLE.lower(), 'name': 'Zelda', 'version': '1.2.0', 'bytes': 15032385536, 'kind': 'new'},
-                     {'title_id': '01006BB00C6F0000', 'name': 'Other', 'version': '1.0.2', 'bytes': 800, 'kind': 'update'},
+                     {'title_id': '01006BB00C6F0000', 'name': 'Other', 'version': '1.0.2', 'bytes': 800, 'kind': 'update', 'progress': 0.25},
                      {'title_id': '0100000000010000', 'name': 'Later', 'kind': 'trade'}],
           'handled': ['r-17']}
 
@@ -598,7 +598,7 @@ class CtlTest(unittest.TestCase):
         m = self.pc(self.PC, w + 59_000, '01006BB00C6F0000')
         self.assertTrue(m['fresh'])
         self.assertEqual((m['pc'], m['bar'], m['progress'], m['hold']), ('DESKTOP-4F2K', 'Copying Zelda (2 of 5)', 0.4, True))
-        self.assertEqual(m['offers'], [[TITLE, 'Zelda', '1.2.0', 'new', 15032385536], ['01006BB00C6F0000', 'Other', '1.0.2', 'update', 800]])   # a kind it does not know is left out
+        self.assertEqual(m['offers'], [[TITLE, 'Zelda', '1.2.0', 'new', 15032385536, None], ['01006BB00C6F0000', 'Other', '1.0.2', 'update', 800, 0.25]])   # a kind it does not know is left out
         self.assertEqual(m['handled'], ['r-17'])
         self.assertTrue(m['update_offer'])
         self.assertFalse(self.pc(self.PC, w + 60_000)['fresh'])     # a minute old: the PC counts as gone
@@ -607,8 +607,12 @@ class CtlTest(unittest.TestCase):
         self.assertFalse(self.pc(self.PC, w - 61_000)['fresh'])     # far ahead: not a file that counts for ever
         none = self.pc(dict(self.PC, bar=None, offers=[], handled=[]), w)
         self.assertEqual((none['bar'], none['progress'], none['hold'], none['offers']), (None, None, False, []))
-        lean = self.pc({'schema': 1, 'written': w, 'pc': 'X', 'bar': {'text': 'Done'}}, w)   # no progress, no hold, no offers
-        self.assertEqual((lean['bar'], lean['progress'], lean['hold'], lean['offers'], lean['handled']), ('Done', None, False, [], []))
+        lean = self.pc({'schema': 1, 'written': w, 'pc': 'X', 'bar': {'text': '3 games updated'}}, w)   # the done state: no progress, no hold, no offers
+        self.assertEqual((lean['bar'], lean['progress'], lean['hold'], lean['offers'], lean['handled']), ('3 games updated', None, False, [], []))
+        building = self.pc(dict(self.PC, bar={'text': 'Building Zelda', 'progress': 1.7}), w)   # building: no hold; progress kept within 0..1
+        self.assertEqual((building['bar'], building['progress'], building['hold']), ('Building Zelda', 1.0, False))
+        odd = self.pc(dict(self.PC, offers=[{'title_id': TITLE, 'kind': 'new', 'progress': -2}, {'title_id': TITLE, 'kind': 'update', 'progress': 'half'}]), w)
+        self.assertEqual([o[5] for o in odd['offers']], [0.0, None])   # a progress that is not a number is none
 
     def test_pc_file_broken(self):
         w = self.PC['written']
@@ -651,8 +655,14 @@ class CtlTest(unittest.TestCase):
         watch = (CTL / 'PcWatch.java').read_text(encoding='utf-8')
         self.assertIn('if (r.drop(got.handled, now)) { save(r); Ctl.pcRequests(); }', watch)
         self.assertIn('Ctl.pcRequests();', watch[watch.index('public static void request('):])
+        start = watch[watch.index('public static void start('):]; start = start[:start.index('\n    }')]
+        self.assertIn('ASKED.add(', start)   # a request kept from an earlier run: its card still says the PC is getting it ready
+        counts = watch[watch.index('if (got != null && !ignore(app) && got.fresh(now)) {'):]; counts = counts[:counts.index('UI.post(PcWatch::changed);')]
+        self.assertIn('Ctl.pcSeen((Application) app)', counts)   # a file that counts starts status.json, so the requests reach the PC
         ctl = (CTL / 'Ctl.java').read_text(encoding='utf-8')
         self.assertIn('static void pcRequests() { if (armed) write(false, 0); }', ctl)
+        seen = ctl[ctl.index('static void pcSeen(Application a) {'):]; seen = seen[:seen.index('\n    }')]
+        self.assertEqual([l.strip() for l in seen.splitlines()[1:]], ['if (armed) return;', 'arm(a);', 'write(true, 0);'])
 
     def test_pc_fields_in_status(self):
         """save, picked, app.users and pc_requests go into status.json (Status runs only on Android: read from its source), and CONTROL.md names them"""
@@ -674,8 +684,25 @@ class CtlTest(unittest.TestCase):
         self.assertIn('`users` (each `id`, `name`', rows['`app`'])
         for f in ('`save`', '`picked`'): self.assertIn(f, rows['`library`'])
         for f in ('`id`', '`title_id`', '`want`', '`copy`', '`update`', '`time`'): self.assertIn(f, rows['`pc_requests`'])
-        for part in ('## A file from the PC: `ctl/pc.json`', '### Requests: `pc_requests` in `status.json`', 'less than 60 s old', 'at most 20 requests'):
+        for part in ('## A file from the PC: `ctl/pc.json`', '### Requests: `pc_requests` in `status.json`', 'less than 60 s old', 'at most 20 requests',
+                     '`kind`, and `progress` (0 to 1)', 'A file that counts starts `status.json`'):
             self.assertIn(part, doc)
+
+    def test_pc_cards_follow_the_file(self):
+        """The shelf's cards and the update button say the PC is getting the game ready once asked or once the PC reports progress, and show that progress"""
+        bar = (REPO / 'android/app/src/main/java/dev/peanuts/ui/PcBar.java').read_text(encoding='utf-8')
+        self.assertIn('private static boolean waits(PcLink.Offer o, String want) { return o.progress != null || PcWatch.asked(o.titleId, want); }', bar)
+        shelf = bar[bar.index('static View shelf(Activity a) {'):]; shelf = shelf[:shelf.index('\n    }')]
+        self.assertIn('.append(waits(o, COPY))', shelf)   # the cards are made again only when what they say changes, so focus stays
+        self.assertNotIn('o.progress).append', shelf)
+        self.assertIn('progress(row.findViewWithTag("progress " + o.titleId), o.progress);', shelf)   # progress moves in place
+        update = bar[bar.index('static View updateButton(Activity a, String titleId) {'):]; update = update[:update.index('\n    }')]
+        for part in ('boolean asked = waits(o, UPDATE);', 'b.setEnabled(!asked);', 'progress(bar, o.progress);'):
+            self.assertIn(part, update)
+        self.assertIn('PcBar.bar(a)', (REPO / 'android/app/src/main/java/dev/peanuts/ui/Library.java').read_text(encoding='utf-8'))
+        self.assertIn('PcBar.shelf(a)', (REPO / 'android/app/src/main/java/dev/peanuts/ui/Library.java').read_text(encoding='utf-8'))
+        self.assertIn('root.addView(PcBar.card(c), pcp);', (REPO / 'android/app/src/main/java/dev/peanuts/ui/BottomPanel.java').read_text(encoding='utf-8'))
+        self.assertIn('bind(v, BottomScreen.twoScreens(a) ? null : PcWatch.now())', bar)   # two screens: the bar is the second screen's card, not Home's
 
 if __name__ == '__main__':
     unittest.main()

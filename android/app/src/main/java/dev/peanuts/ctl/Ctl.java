@@ -106,6 +106,13 @@ public final class Ctl {
     /** A request for the PC was added or dropped (PcWatch): status.json lists it at once */
     static void pcRequests() { if (armed) write(false, 0); }
 
+    /** A pc.json that counts was read (PcWatch, main thread): only adb can write it, as a command, so it arms the interface as a command does */
+    static void pcSeen(Application a) {
+        if (armed) return;
+        arm(a);
+        write(true, 0);
+    }
+
     /** MainActivity.start: Home's Play started this game with this pack */
     public static void started(String titleId, String game, String pack) {
         if (!armed) return;

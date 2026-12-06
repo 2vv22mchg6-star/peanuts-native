@@ -33,7 +33,7 @@ public final class PcWatch {
     private static final String PREFS = "peanuts_pc", FILE = "pc.json", REQUESTS = "pc-requests.json";
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final List<Runnable> LISTENERS = new ArrayList<>();
-    private static final Set<String> ASKED = new HashSet<>();   // the games Get it was tapped on in this process: their card says the PC is getting them ready
+    private static final Set<String> ASKED = new HashSet<>();   // the games Get it was tapped on (the kept requests too): their card says the PC is getting them ready
     private static final Object LOCK = new Object();
 
     private static Context app;
@@ -61,6 +61,11 @@ public final class PcWatch {
             };
             observer.startWatching();
         }
+        reader.post(() -> {   // a request kept from an earlier run of the app: its card goes on saying the PC is getting it ready
+            List<Map<String, Object>> kept;
+            synchronized (LOCK) { kept = requests().list(); }
+            UI.post(() -> { for (Map<String, Object> q : kept) ASKED.add(((String) q.get("title_id")).toUpperCase(java.util.Locale.ROOT) + q.get("want")); });
+        });
         a.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityResumed(Activity x) { if (Up.isMain(x)) read(); }
             @Override public void onActivityPaused(Activity x) {}
@@ -97,6 +102,7 @@ public final class PcWatch {
             long now = System.currentTimeMillis();
             if (got != null && !ignore(app) && got.fresh(now)) {
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("last_pc", got.name).putLong("last_at", got.written).apply();
+                UI.post(() -> Ctl.pcSeen((Application) app));   // the PC talks to the app over adb: status.json from now on, so it sees the requests
                 if (!got.handled.isEmpty()) synchronized (LOCK) {
                     PcLink.Requests r = requests();
                     if (r.drop(got.handled, now)) { save(r); Ctl.pcRequests(); }

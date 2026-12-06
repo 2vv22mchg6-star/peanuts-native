@@ -107,15 +107,34 @@ final class PcBar {
         follow(box, () -> {
             PcLink.Pc pc = PcWatch.now();
             StringBuilder sig = new StringBuilder();
-            if (pc != null) for (PcLink.Offer o : pc.offers) if (o.kind.equals("new")) sig.append(o.titleId).append(o.name).append(o.bytes).append(PcWatch.asked(o.titleId, COPY)).append('\n');
+            if (pc != null) for (PcLink.Offer o : pc.offers) if (o.kind.equals("new")) sig.append(o.titleId).append(o.name).append(o.bytes).append(waits(o, COPY)).append('\n');
             box.setVisibility(sig.length() == 0 ? View.GONE : View.VISIBLE);
-            if (sig.toString().equals(shown[0])) return;   // the same offers: the cards and their focus stay
-            shown[0] = sig.toString();
-            row.removeAllViews();
-            if (pc == null) return;
-            for (PcLink.Offer o : pc.offers) if (o.kind.equals("new")) row.addView(offer(a, o), offerParams(a, row.getChildCount() > 0));
+            if (!sig.toString().equals(shown[0])) {   // the same offers: the cards and their focus stay, only their progress moves
+                shown[0] = sig.toString();
+                row.removeAllViews();
+                if (pc != null) for (PcLink.Offer o : pc.offers) if (o.kind.equals("new")) row.addView(offer(a, o), offerParams(a, row.getChildCount() > 0));
+            }
+            if (pc != null) for (PcLink.Offer o : pc.offers) if (o.kind.equals("new")) progress(row.findViewWithTag("progress " + o.titleId), o.progress);
         });
         return box;
+    }
+
+    /** Get it was tapped on this game, or the PC already builds or copies it */
+    private static boolean waits(PcLink.Offer o, String want) { return o.progress != null || PcWatch.asked(o.titleId, want); }
+
+    /** The progress line under "The PC is getting it ready": hidden until the PC says how far it is */
+    private static ProgressBar progressLine(Context c, String titleId) {
+        ProgressBar p = PUi.progress(c);
+        p.setMax(1000);
+        p.setTag("progress " + titleId);
+        p.setVisibility(View.GONE);
+        return p;
+    }
+
+    private static void progress(ProgressBar p, Double f) {
+        if (p == null) return;
+        p.setVisibility(f == null ? View.GONE : View.VISIBLE);
+        if (f != null) p.setProgress((int) Math.round(f * 1000));
     }
 
     private static LinearLayout.LayoutParams offerParams(Context c, boolean gap) {
@@ -133,8 +152,9 @@ final class PcBar {
         name.setMaxLines(2);
         PUi.add(card, name, 10);
         PUi.add(card, PUi.small(a, o.bytes > 0 ? Formatter.formatShortFileSize(a, o.bytes) : o.version != null ? "Version " + o.version : ""), 2);
-        if (PcWatch.asked(o.titleId, COPY)) {
+        if (waits(o, COPY)) {
             PUi.add(card, PUi.small(a, "The PC is getting it ready"), 10);
+            PUi.add(card, progressLine(a, o.titleId), 8);
         } else {
             Button get = PUi.button(a, "Get it", PUi.Kind.TONAL, Haptics.on(Haptics.Word.CLICK, v -> PcWatch.request(a, o.titleId, COPY)));
             get.setContentDescription("Get " + o.name + " from the PC");
@@ -153,15 +173,18 @@ final class PcBar {
         box.addView(b, PUi.fill());
         TextView line = PUi.small(a, "");
         PUi.add(box, line, 6);
+        ProgressBar bar = progressLine(a, titleId);
+        PUi.add(box, bar, 8);
         follow(box, () -> {
             PcLink.Pc pc = PcWatch.now();
             PcLink.Offer o = pc == null ? null : pc.offer(titleId, UPDATE);
             box.setVisibility(o == null ? View.GONE : View.VISIBLE);
             if (o == null) return;
-            boolean asked = PcWatch.asked(titleId, UPDATE);
+            boolean asked = waits(o, UPDATE);
             b.setEnabled(!asked);
             String what = (o.version != null ? "Version " + o.version : "An update") + (o.bytes > 0 ? ", " + Formatter.formatShortFileSize(a, o.bytes) : "");
             line.setText(asked ? "The PC is getting it ready" : what + " on " + pc.name);
+            progress(bar, o.progress);
         });
         return box;
     }

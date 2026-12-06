@@ -287,7 +287,7 @@ For example, after the first line: `"data": {"key": "gpu_driver", "stored": "Tur
 ## status.json
 
 Written whole each time (a temporary file renamed over the old one). It is written after the first command
-of an app process, then at every command, at each change of the screen, at build progress, and every 2 s
+of an app process (or the first [`pc.json`](#a-file-from-the-pc-ctlpcjson) that counts), then at every command, at each change of the screen, at build progress, and every 2 s
 while a build, a Prepare job or a game runs. Send `status` first: a file left by an earlier run of the app
 is old (`written` says when). What the app cannot tell for sure is null or left out.
 
@@ -335,11 +335,14 @@ readable for itself only, and the app then logs it as not read (seen on an AYN T
   is on, the file is not used.
 - **`bar`.** The PC bar at the top of Home: `text`, `progress` (0 to 1, or left out for none) and `hold` (adds "Do not
   unplug"). On a device with a second screen (AYN Thor) the bar is a card on that screen. `null` means no bar.
-- **`offers`.** Games the computer can bring: `title_id`, `name`, `version`, `bytes`, `kind`. Kind `new` shows in the "On
-  your PC" shelf at the end of Home with **Get it**; kind `update` shows on that game's page as **Get the update from the
-  PC**. An offer of another kind is left out.
+- **`offers`.** Games the computer can bring: `title_id`, `name`, `version`, `bytes`, `kind`, and `progress` (0 to 1) while
+  it builds or copies that game. Kind `new` shows in the "On your PC" shelf at the end of Home with **Get it**; kind `update`
+  shows on that game's page as **Get the update from the PC**. Once asked, or while it has a `progress`, the card says "The PC
+  is getting it ready" with a progress line. An offer of another kind is left out.
 - **`handled`.** The requests (below) the computer has taken: the app drops them from `pc_requests`.
 - **A file the app cannot read** (not JSON, not schema 1, no `written` or `pc`) is logged once (`peanuts-ctl`) and ignored.
+- **A file that counts starts `status.json`** in an app process no command has reached yet (only adb can write the file), so
+  the requests below reach the computer without a command first.
 - Settings › Library › Ignore PCs shows the computer whose file counted last and when ("Last PC: DESKTOP-4F2K, today 14:02").
 
 ### Requests: `pc_requests` in `status.json`
@@ -352,8 +355,7 @@ readable for itself only, and the app then logs it as not read (seen on an AYN T
 ]
 ```
 
-`status.json` is written at once when a request is added or dropped (after the first command of the app process, as every
-write). A second tap on the same game adds nothing new. The app keeps at most 20 requests, the newest, and drops any older
+`status.json` is written at once when a request is added or dropped. A second tap on the same game adds nothing new. The app keeps at most 20 requests, the newest, and drops any older
 than a day. The computer lists the ids it has taken in `pc.json` › `handled`. Nothing in a request deletes anything.
 
 ## Not offered, and why

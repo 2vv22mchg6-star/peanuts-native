@@ -24,7 +24,10 @@ public final class PcLink {
     public static final class Offer {
         public final String titleId, name, version, kind;
         public final long bytes;
-        Offer(String titleId, String name, String version, String kind, long bytes) { this.titleId = titleId; this.name = name; this.version = version; this.kind = kind; this.bytes = bytes; }
+        public final Double progress;    // 0..1 while the PC builds or copies this game, null: it does not yet
+        Offer(String titleId, String name, String version, String kind, long bytes, Double progress) {
+            this.titleId = titleId; this.name = name; this.version = version; this.kind = kind; this.bytes = bytes; this.progress = progress;
+        }
     }
 
     /** One read of pc.json */
@@ -63,7 +66,7 @@ public final class PcLink {
         if (bar instanceof Map) {
             Map<?, ?> b = (Map<?, ?>) bar;
             if (b.get("text") instanceof String && !((String) b.get("text")).isEmpty()) barText = (String) b.get("text");
-            if (b.get("progress") instanceof Number) progress = Math.max(0, Math.min(1, ((Number) b.get("progress")).doubleValue()));
+            progress = fraction(b.get("progress"));
             hold = Boolean.TRUE.equals(b.get("hold"));
         } else if (bar != null) throw new IllegalArgumentException("bar is not an object");
         List<Offer> offers = new ArrayList<>();
@@ -74,11 +77,19 @@ public final class PcLink {
             if (!(id instanceof String) || !((String) id).matches("[0-9A-Fa-f]{16}")) throw new IllegalArgumentException("an offer without its title_id");
             if (!"new".equals(kind) && !"update".equals(kind)) continue;   // a kind this app does not know: left out
             offers.add(new Offer(((String) id).toUpperCase(java.util.Locale.ROOT), x.get("name") instanceof String ? (String) x.get("name") : (String) id,
-                    x.get("version") instanceof String ? (String) x.get("version") : null, (String) kind, x.get("bytes") instanceof Number ? ((Number) x.get("bytes")).longValue() : -1));
+                    x.get("version") instanceof String ? (String) x.get("version") : null, (String) kind, x.get("bytes") instanceof Number ? ((Number) x.get("bytes")).longValue() : -1,
+                    fraction(x.get("progress"))));
         }
         List<String> handled = new ArrayList<>();
         for (Object h : list(m.get("handled"), "handled")) if (h instanceof String) handled.add((String) h);
         return new Pc((String) m.get("pc"), ((Number) m.get("written")).longValue(), barText, progress, hold, Collections.unmodifiableList(offers), Collections.unmodifiableList(handled));
+    }
+
+    /** A progress value: 0..1 (clamped), null when it is not a number */
+    private static Double fraction(Object o) {
+        if (!(o instanceof Number)) return null;
+        double d = ((Number) o).doubleValue();
+        return Double.isNaN(d) ? null : Math.max(0, Math.min(1, d));
     }
 
     private static List<?> list(Object o, String what) {
