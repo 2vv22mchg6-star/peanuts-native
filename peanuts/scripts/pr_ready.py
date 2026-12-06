@@ -142,7 +142,6 @@ IMPACT_RULES = [
     (re.compile(r'hle_render'), 'games with render_cfg', lambda k, t: 'render_cfg' in k),
     (re.compile(r'aspect_plan'), 'games with aspect_plan', lambda k, t: 'aspect_plan' in k),
     (re.compile(r'vka_soft'), 'games with soft textures', lambda k, t: 'tex_soft' in k),
-    (re.compile(r'vka_tbuf'), 'games with storage-buffer texel sync', lambda k, t: 'sb_gw' in k),
     (re.compile(r'vka_lowram'), 'games with low-RAM keys',
      lambda k, t: bool(k & {'low_ram_place_part_mb', 'low_ram_img_cache_max_mb', 'low_ram_app_pool_mb'})),
     (re.compile(r'vka_dlss'), 'games with DLSS stand-in', lambda k, t: 'dlss_standin' in k),

@@ -775,7 +775,7 @@ DM_VK_RT_LOG	developer	Diagnostics			text			both
 DM_VK_RT_LOG_LINES	developer	Diagnostics			text			both						
 DM_VK_SAMP_LOG	developer	Diagnostics			text			both						
 DM_VK_SAMP_SLOTS	developer	Diagnostics			text			both						
-DM_VK_SB_GW	developer	Graphics			text		Per profile: 1 (on) when the game profile sets sb_gw on, 0 (off) otherwise	both			sb_gw			
+DM_VK_SB_GW	developer	Diagnostics			text		1 (on) for every game	both						
 DM_VK_SB_PEEK	developer	Diagnostics			text			both						
 DM_VK_SB_PEEK_AT	developer	Diagnostics			text			both						
 DM_VK_SB_PEEK_FROM	developer	Diagnostics			text			both						
