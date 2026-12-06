@@ -61,6 +61,14 @@ public final class KitsJvmTest {
         return id + "\t1." + minor + ".0\tkit-" + id + "-" + h.substring(0, 12) + ".zip\t" + kit.length + "\t" + h;
     }
 
+    /** A game's NX_PROFILES row of this app's shape (49 columns: build.gradle nxProfiles), its op_mode (column 47) and code (column 48) as given */
+    static String wide(String id, String name, String code, String handheld) {
+        String[] c = new String[49];
+        Arrays.fill(c, "");
+        c[0] = id; c[1] = name; c[2] = "1"; c[3] = "unknown"; c[4] = "1 @1.0.0 main=00"; c[47] = handheld; c[Kits.CODE_COLUMN] = code;
+        return String.join("\t", c);
+    }
+
     static boolean refused(IORunnable r, String words) {
         try { r.run(); return false; } catch (IOException e) { return words == null || String.valueOf(e.getMessage()).contains(words); }
     }
@@ -261,11 +269,40 @@ public final class KitsJvmTest {
                 + "0100FFFFFFFFF000\tA game the APK has not\t1\tx\t1.0.0=main:dd\n" + OTHER + "\tbroken";
         String merged = Kits.overlay(apkTable, idx, "0.1.10");
         check(merged.split("\n").length == 2 && merged.split("\n")[0].endsWith("1.3.0=main:cc") && merged.split("\n")[1].equals(OTHER + "\tBrilliant Diamond\t5\tdef\t1.0.0=main:bb")
-                && !merged.contains("0100FFFFFFFFF000"), "the fixed row in place, a broken row and a new game left out: " + merged);
+                && !merged.contains("0100FFFFFFFFF000"), "the fixed row in place, a broken row and a row that cannot say it has no code left out: " + merged);
         check(Kits.overlay(apkTable, idx.replace("app 0.1.10", "app 0.1.11"), "0.1.10").equals(apkTable), "another version's index changes nothing");
         check(Kits.overlay(apkTable, "not an index", "0.1.10").equals(apkTable), "not an index");
         check(Kits.overlay(apkTable, "# build kit index\tformat 1\tapp 0.1.10\n" + ID + "\tSuper Mario Odyssey\t10\tabc\t1.0.0=main:aa\textra", "0.1.10").equals(apkTable),
                 "a row of another shape (a cut or longer row) keeps the APK's");
+
+        // C4: an index row of a game the APK lacks adds it, after the APK's own games, when it has the APK rows' shape and its profile no code (Kits.addProblem)
+        String full = wide(ID, "Super Mario Odyssey", "", "") + "\n" + wide(OTHER, "Brilliant Diamond", "", "handheld");
+        String ihead = "# build kit index\tformat 1\tapp 0.1.10\n";
+        check(Kits.overlay(full, ihead + full, "0.1.10").equals(full), "an index of the APK's own rows: the APK's table byte for byte");
+        check(Kits.overlay(full, ihead + wide(OTHER, "Brilliant Diamond", "", "handheld") + "\n" + wide(ID, "Super Mario Odyssey", "", ""), "0.1.10").equals(full), "in the APK's order");
+        check(Kits.overlay(full, ihead, "0.1.10").equals(full) && Kits.overlay(full, "", "0.1.10").equals(full), "an empty index, or none: the APK's table");
+        String fixedRow = wide(ID, "Super Mario Odyssey (fixed)", "", "");
+        check(Kits.overlay(full, ihead + fixedRow, "0.1.10").equals(fixedRow + "\n" + wide(OTHER, "Brilliant Diamond", "", "handheld")), "a fix of an APK game, as before");
+        String data = wide("0100AAAAAAAAA000", "A data-only game", "", "handheld"), withCode = wide("0100BBBBBBBBB000", "A game with patches.py", "1", "");
+        java.util.List<String> said = new java.util.ArrayList<>();
+        String added = Kits.overlay(full, ihead + data + "\n" + fixedRow + "\n" + withCode + "\n" + "0100CCCCCCCCC000\tA cut row\t1\tx\t1.0.0=main:ee", "0.1.10", (id, why) -> said.add(id + ": " + why));
+        check(added.equals(fixedRow + "\n" + wide(OTHER, "Brilliant Diamond", "", "handheld") + "\n" + data), "a data-only game added after the APK's, the fix in place: " + added);
+        check(said.size() == 2 && said.get(0).contains("0100BBBBBBBBB000") && said.get(0).contains("patches.py") && said.get(1).contains("0100CCCCCCCCC000") && said.get(1).contains("columns"),
+                "a game with code and a row of another shape are not added, each with its reason: " + said);
+        check(Kits.overlay(full, ihead.replace("app 0.1.10", "app 0.1.11") + data, "0.1.10").equals(full) && Kits.overlay(full, "# build kits\tformat 1\tapp 0.1.10\n" + data, "0.1.10").equals(full),
+                "another app version's index, or a file that is not an index, adds nothing");
+        check(Kits.addProblem(data, 49) == null && Kits.addProblem(withCode, 49).contains("patches.py") && Kits.addProblem(data + "\textra", 49).contains("columns")
+                && Kits.addProblem(data, 50).contains("columns"), "the rule: the APK rows' shape, and no code");
+        // index(): the index in the cache (Kits.refresh keeps a signed one), read once a process; the games it does not add say why (Profile.missing)
+        Kits.attach(c);
+        File indexFile = new File(Kits.dir(c), Kits.INDEX);
+        check(Kits.index(full).equals(full), "no index in the cache: the APK's table");
+        Files.write(indexFile.toPath(), (ihead + data + "\n" + withCode + "\n").getBytes(StandardCharsets.UTF_8));
+        check(Kits.index(full).equals(full + "\n" + data) && Kits.notAdded("0100BBBBBBBBB000").contains("patches.py") && Kits.notAdded("0100AAAAAAAAA000") == null
+                && Kits.notAdded(ID) == null, "the cached index adds the data-only game, and says why not the other: " + Kits.notAdded("0100BBBBBBBBB000"));
+        indexFile.delete();
+        // the signature check of the index is as it was: a fetched file counts only when the releases' key signed it (Kits.signed; no key in this APK: never)
+        check(!Kits.signed(data.getBytes(StandardCharsets.UTF_8), new byte[8], "") && !Kits.signed(data.getBytes(StandardCharsets.UTF_8), null, "a2V5"), "an index without the releases' signature is not taken");
 
         // two writers of the same file never share a part file, a replace leaves no part behind, and a cut kit in the cache does not pass its check
         File part1 = Kits.partOf(Kits.dir(c), "x"), part2 = Kits.partOf(Kits.dir(c), "x");

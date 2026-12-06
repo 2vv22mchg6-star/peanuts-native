@@ -31,9 +31,10 @@ A remote APK is about 59 MB smaller for 95 games, and a game added later costs a
 - A game's version is the newest of its notes ([The versions](#the-versions)), so the manifest in an APK and the one published agree.
 - `kits-index-<version>.tsv`, the game index: a first line `# build kit index`, `format 1`, `app <version>`, then each game's `NX_PROFILES`
   row as `Profile.parse` reads it, made from the same rows. A fix on the `kits` release can so change what the app knows of a game, a new
-  build row for one, without an app update. A fetched index replaces the rows of games the APK has and adds none, and only a row with as
+  build row for one, without an app update. A fetched index replaces the rows of games the APK has, and only a row with as
   many columns as the APK's row of the game: a cut row never loses a game's keys. When `Profile.parse` cannot take the result, the app
   starts with the APK's own rows.
+- A row of a game the APK does not list adds that game, after the APK's own ([Games a kit adds](#games-a-kit-adds)).
 - The app uses a manifest only when every row is well formed: a row's file must be `kit-<its title ID>-<the first 12 of its SHA-256>.zip`
   and its size at most 64 MB, so a row never points at another game's kit or a download without end.
 
@@ -42,6 +43,30 @@ the one at the APK's build; later versions come with the fetched `kits-history.t
 
 The app uses a manifest only when it is well formed and for its own version. A fetched one (a fix) comes before the APK's, and the app takes
 a fetched manifest, history or index only when the releases' key signed it.
+
+## Games a kit adds
+
+A signed index of the app's version may add games the APK does not list. Trust is the kits' own: the same release key signs the index, the manifest
+and the history, a community kit is signed by the maintainer, and there is no unsigned way in. A kit is data only, so only a game whose profile has
+no `patches.py` can come this way; a game with profile code needs an app release.
+
+- **The row.** Each game's `NX_PROFILES` row ends with two columns: column 47 is `handheld` when the profile says `op_mode handheld`, column 48
+  is `1` when the profile has a `patches.py` (`build.gradle` `opModeOf`, `codeOf`). `Kits.overlay` adds a game the APK lacks only from a row with
+  as many columns as the APK's rows and an empty column 48. Any other row is skipped, and the build log names it and says why
+  (`build kits: the index does not add <title ID>: ...`). The APK's own rows come first, in its order, then the added games in the index's order.
+  With no added rows the table is the one the app had before, byte for byte.
+- **Every reader** of the game table reads the merged one: `Profile.all` (and so `Profile.of`, `Profile.missing` and the packer's check),
+  `Upstream.profiles` (the library and `LibraryScanner`) and `FrontendFolder`. Only `Profile.kitAdded` reads the APK's own table, to tell the
+  added games apart.
+- **What the APK compiles per game.** `ScreenMode` keeps `BuildConfig.NX_PEANUTS_HANDHELD` for the APK's games and reads column 47 for an
+  added game. Title-ID cases in the launcher (`ScreenMode`, `FontGate`, `GameEnv`) do not apply to an added game.
+- **The build.** The game's kit comes through the manifest as for any game (`Kits.fetch`). `Kits.place` makes the game's folder in the unpacked
+  tools, which a remote `tools.zip` lacks for it. The packer's steps take the kit's `profile.bin`, seed and programs (`GenericProfile`), and the
+  pack's code check reads the kit's `game.tsv` (`PackCheck`, `Kits.gameTsv`). After the build, play uses what the pack keeps (`<pack>/kit/`).
+- **Making them.** `kits.py build --add <title ID>` builds the release's games and these. `nxKits` computes every column of the row as it does
+  for the APK. `kits.py build`, `verify` and `--only` refuse a game the release does not list when its profile has a `patches.py` or no
+  `game.tsv`. `verify` refuses an index whose rows differ in shape, or whose added row does not say the profile is data only.
+  `release-kits.sh <version> --only <title ID>` publishes such a game into a published version.
 
 ## The versions
 
@@ -120,13 +145,13 @@ A kit release must not become a second way to ship code to every player, outside
 
 | Command | What it does, and what it proves |
 |---|---|
-| `kits.py build [--only <title ID>...] [--version V]` | `./gradlew nxKits` for the release's games (`nxGames` in `android/app/gradle.properties`, as the release APK) or these, with the fake pack engine, so no stage is needed. `--version` defaults to `peanuts/VERSION`. For a release, set `PN_PREWARM_SEEDS` as for the APK (CONTRIBUTING.md): the games in `peanuts/prewarm-sha256.tsv` carry the release's seeds. |
+| `kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]` | `./gradlew nxKits` for the release's games (`nxGames` in `android/app/gradle.properties`, as the release APK) or these, with the fake pack engine, so no stage is needed. `--version` defaults to `peanuts/VERSION`. For a release, set `PN_PREWARM_SEEDS` as for the APK (CONTRIBUTING.md): the games in `peanuts/prewarm-sha256.tsv` carry the release's seeds. |
 | `kits.py verify [<dir>] [--complete]` | Each kit in `<dir>` (`android/app/build/nxkits`) is a zip whose `kit.tsv` is format 1, of its game, lists every file with its SHA-256 and is what `nxKits` writes. Its `dm/games/<title ID>/` holds exactly what a bundled `tools.zip` takes of the game. Its play files are there, the APK's own when the build folder has them, and a seed in `peanuts/prewarm-sha256.tsv` is the release's. Its version is the newest of its notes and stands for this kit. Each manifest row matches its file: the name's 12 hex digits, size, SHA-256, build and play digests. No kit without a row, no row without a kit. The index has a well formed row for each game of the manifest and no other. `--complete`: a kit for every release game. `--twice` runs `nxKits` twice first and wants the same bytes. `--allow-dev-seeds` takes generated seeds, for a phone test. |
 | `kits.py equivalence` | From the tree alone, for every release game: a remote `tools.zip` with the kit placed over it, as `Kits.place` does, holds what a bundled `tools.zip` holds. A remote APK builds exactly what a bundled one builds. Both rules come from `build.gradle` itself, and `test_kits_tools.py` runs this for every profile. |
 | `kits.py diff <old manifest> <new manifest> [--kits <dir>...]` | Each game: unchanged, play only, build, new or gone, with its versions. With the kits at hand, which files changed. |
 | `kits.py next [--only <title ID>...] [<dir>] [--date D]`, `kits.py stamp [<dir>] [--only <title ID>...] [--again]` | A draft of the next version of each game that changed, and the digest of its kit into it ([The versions](#the-versions)). `stamp` leaves a version that stands for another kit; `--again` replaces it, for before the first publish. |
 | `kits.py history [<file>]`, `kits.py published <new manifest> [<published manifest>...] [--history <file>]` | The history the app reads, from the notes, and that no published version changes. |
-| `kits.py install --serial <serial> [--only <title ID>...]` | Below. |
+| `kits.py install --serial <serial> [--only <title ID>...] [--app <package>]` | Below. |
 | `kits.py keygen <private key file>`, `kits.py sign <private key file> <file>...` | The signing key, and `<file>.sig` for each file ([Trust](#trust)). Both need `openssl`. |
 
 `release-kits.sh <version> [--only <title ID>]... [--allow] [--dry-run]` checks before it uploads anything: `PN_KITS_KEY` is set, `kits.py
@@ -141,9 +166,10 @@ deletes and writes nothing.
 1. Build the test app as a remote APK (`-PnxKits=remote`, which needs a stage) with `-PnxVersion=<V>`, and `-PnxKitsKey=<file>` for a test key.
 2. `kits.py build --version <V>`: the app takes a manifest of its own version only.
 3. `kits.py install --serial <serial>` puts each kit into `files/peanuts/kits/<SHA-256>.zip` of the test app,
-   `dev.nxnative.android.test.peanuts`, and the manifest into `files/peanuts/kits/manifest.tsv`, where the app keeps one it fetched. It goes
+   `dev.nxnative.android.test.peanuts` (or another test app: `--app dev.nxnative.android.<suffix>`), the manifest into
+   `files/peanuts/kits/manifest.tsv` and the game index into `files/peanuts/kits/index.tsv`, where the app keeps the ones it fetched. It goes
    through `/data/local/tmp` and `run-as`, checks the test app's version first and each file's SHA-256 after. It never touches the Peanuts
-   Native app.
+   Native app. The app reads the index at its start, so stop it once.
 4. Leave **Download build kits** off: the app builds with these kits and fetches nothing. Turned on, it asks the release for a newer
    manifest of its version, which would replace yours, so then use a version the `kits` release has none of.
 
@@ -170,7 +196,8 @@ deletes and writes nothing.
   asks: **Rebuild now** (Prepare redoes code and shaders, which keep what did not change) or **Play now**, which asks again the next day.
 - **More versions without an app update**: with the manifest the app fetches this version's game index (`kits-index-<version>.tsv`: the
   `NX_PROFILES` rows). Its rows replace the APK's rows of the same games (`Kits.index`, read by `Profile.all` in every process from the next
-  start), so a fix that adds a build row to a game's `game.tsv` makes that game version buildable and playable at once. It never adds a game.
+  start), so a fix that adds a build row to a game's `game.tsv` makes that game version buildable and playable at once. A row of a game the APK
+  does not list adds that game when its profile has no code ([Games a kit adds](#games-a-kit-adds)).
 - **What's new**: the app fetches `kits-history.tsv` too (the APK carries one). The game sheet's Build kit row and the fix question show a game's versions, newest
   first, with what each changed, who made it and the one its pack was built with. Three show, the older ones on a tap. The fix question shows the newest one's.
 - **Build all** fetches the kits of every queued game in one go before the first build.

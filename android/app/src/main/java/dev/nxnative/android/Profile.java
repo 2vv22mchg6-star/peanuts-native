@@ -53,6 +53,9 @@ final class Profile {
     String presetFrom = "";   // game.tsv res_preset_from rows (build.gradle presetFromOf): "<old id>=<id>", ';' between them; a stored Resolution that the profile no longer has takes the id it maps to (ResPresets.mapStored)
     boolean cheats;   // game.tsv has cheats rows (build.gradle; Prepare puts the files into the pack): Game settings › Cheats and the in-game panel's Cheats section (Cheats.java)
     boolean timeOfDay;   // game.tsv time_of_day 1: a day/night cycle that follows the user clock; the Game tab gets the Time of day row (TimeOfDay)
+    boolean handheld;   // PEANUTS: game.tsv op_mode handheld (build.gradle opModeOf); ScreenMode reads it only for a game a build kit added (kitAdded), the APK's games keep BuildConfig.NX_PEANUTS_HANDHELD
+    boolean code;   // PEANUTS: the profile has a patches.py (build.gradle codeOf): such a game comes only with an APK (Kits.overlay refuses a kit row that would add it)
+    boolean kitAdded;   // PEANUTS: a game of the build kit index that the APK's own table (BuildConfig.NX_PROFILES) lacks (Kits.overlay, all)
     String localPlay = "";   // PEANUTS: game.tsv local_play (build.gradle localPlayOf): "0", "tested <hints>" or "<hints>", "" without the row; read by dev.peanuts.local.LdnGames
     boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
     String cameraAspects = "";   // game.tsv aspect rows (build.gradle aspectsOf): "21:9,4:3", ',' between them; picture shapes the host's own 3D camera patch follows, with no module variant (Game settings › Aspect ratio)
@@ -693,6 +696,8 @@ final class Profile {
             p.optionGroups = parseOptionGroups(c.length > 44 ? c[44] : "");   // PEANUTS: option groups
             p.localPlay = c.length > 45 ? c[45] : "";   // PEANUTS: local_play (Peanuts Local)
             p.threadTuning = c.length > 46 ? c[46] : "";   // PEANUTS: android_thread_tuning
+            p.handheld = c.length > 47 && c[47].equals("handheld");   // PEANUTS: op_mode handheld
+            p.code = c.length > 48 && c[48].equals("1");   // PEANUTS: the profile has code (patches.py)
             out.add(p);
         }
         return Collections.unmodifiableList(out);
@@ -702,9 +707,25 @@ final class Profile {
 
     /** The games this APK runs, in build.gradle's order (the first is the default) */
     static synchronized List<Profile> all() {
-        if (all == null) all = parse(kitIndex(BuildConfig.NX_PROFILES));   // PEANUTS: a remote APK's build kit index: a fix release's rows of this APK's games
+        if (all == null) all = kitAdded(parse(kitIndex(BuildConfig.NX_PROFILES)), BuildConfig.NX_PROFILES);   // PEANUTS: a remote APK's build kit index: a fix release's rows of this APK's games, and data-only games it adds
         return all;
     }
+
+    // PEANUTS begin: which of the merged table's games the APK's own table lacks (a build kit added it: Kits.overlay). The APK's table is read here on purpose,
+    // as the one list of what this APK itself carries; everything else reads the merged table (all)
+    static List<Profile> kitAdded(List<Profile> merged, String apkTable) {
+        java.util.Set<String> own = new java.util.HashSet<>();
+        for (Profile p : parse(apkTable)) own.add(p.titleId);
+        for (Profile p : merged) p.kitAdded = !own.contains(p.titleId);
+        return merged;
+    }
+
+    /** Whether a game a build kit added (not in the APK's table) has op_mode handheld in its profile (ScreenMode: the APK's games keep NX_PEANUTS_HANDHELD) */
+    static boolean kitHandheld(String titleId) {
+        Profile p = of(titleId);
+        return p != null && p.kitAdded && p.handheld;
+    }
+    // PEANUTS end
 
     // PEANUTS begin: the build kit index (dev.peanuts.build.Kits.index), called by name so Profile compiles without Peanuts' classes (its JVM tests)
     private static String kitIndex(String table) {
@@ -736,7 +757,15 @@ final class Profile {
         if (other != null)   // a dump of the game alone, whose other program (a Switch 2 Edition) this APK runs: say what the dump lacks (Pack.playableIdOf)
             return "These game files hold only the Switch game. This app version runs " + other.name + ", which they do not hold. Dump the game again with its "   // PEANUTS: build text in the player's words (0.1.8)
                     + "Nintendo Switch 2 Edition upgrade, then add the new game files.";
+        String notAdded = kitNotAdded(titleId);   // PEANUTS: a game the build kit index names and does not add (a profile with code): say why
+        if (notAdded != null) return "This app version does not include " + (name == null || name.isEmpty() || name.equals(titleId) ? "this game, " + titleId : name) + ": " + notAdded + ".";
         return notIncluded(titleId, name);
+    }
+
+    // PEANUTS: dev.peanuts.build.Kits.notAdded by name, as kitIndex
+    private static String kitNotAdded(String titleId) {
+        try { return (String) Class.forName("dev.peanuts.build.Kits").getMethod("notAdded", String.class).invoke(null, titleId); }
+        catch (ReflectiveOperationException | RuntimeException | LinkageError e) { return null; }
     }
 
     /** missing's sentence for a title this APK has no profile of, whatever else it has (a dump that holds the other program says only this: DumpLayout.find) */

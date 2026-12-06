@@ -254,6 +254,31 @@ class Verify(unittest.TestCase):
         (self.t.d / f'kits-index-{V}.tsv').unlink()
         self.assertProblem('the game index nxKits writes')
 
+    def test_a_game_the_apk_does_not_list(self):
+        """C4: a kit and an index row of a game the release APK does not list (the app adds it, Kits.overlay) only for a data-only profile, from a row of the
+        APK rows' shape whose code column is empty"""
+        t = self.t
+        t.profile(C, game_files(C))
+        t.kit(C)
+        t.notes(C, FIRST)
+        wide = lambda g, code='': '\t'.join([g, f'Game {g[-3:]}', '2', 'unknown', '1 @1.0.0 main=00'] + [''] * (kits.INDEX_CODE - 5) + [code])
+        t.index(rows=[wide(A), wide(B), wide(C)])
+        t.manifest()
+        kits.stamp(t.root, t.d)
+        self.assertEqual(self.problems(complete=True), [], 'a data-only game the APK does not list')
+        t.index(rows=[wide(A), wide(B), wide(C, '1')])
+        self.assertProblem(f'{C}: its row in kits-index-{V}.tsv does not say its profile is data only')
+        t.index(rows=[wide(A), wide(B), wide(C) + '\tmore'])
+        self.assertProblem('rows of 2 shapes')
+        t.index(rows=[f'{A}\tGame\t2\tunknown\t1 @1.0.0 main=00', f'{B}\tGame\t2\tunknown\t1 @1.0.0 main=00', f'{C}\tGame\t2\tunknown\t1 @1.0.0 main=00'])
+        self.assertProblem(f'{C}: its row in kits-index-{V}.tsv does not say its profile is data only (column {kits.INDEX_CODE})')
+        t.index(rows=[wide(A), wide(B), wide(C)])
+        (t.root / 'dm/games' / C / 'patches.py').write_text('CUTS = {}\n')
+        self.assertProblem(f'{C}: in kits-index-{V}.tsv: its profile has code (patches.py)')
+        self.assertProblem(f'{C}: a kit of a game the release does not have, and its profile has code', complete=True)
+        self.assertEqual(kits.added_problems(t.root, [C, '0100000000000E00']),
+                         [f'{C}: its profile has code (patches.py), which only an app release brings: a build kit cannot add the game', '0100000000000E00: no profile (dm/games/0100000000000E00/game.tsv)'])
+
     def test_version_is_the_notes_newest(self):
         self.t.manifest({**self.t.rows, A: {**self.t.rows[A], 'version': '1.1.0'}})
         self.assertProblem('the manifest says 1.1.0, its notes 1.0.0')
@@ -339,6 +364,50 @@ class Gradle(unittest.TestCase):
         for line in ('new File(out, "kits-index-${nxVersion}.tsv").setText(kitIndex, \'UTF-8\')', "new File(baked, 'index.tsv').setText(kitIndex, 'UTF-8')",
                      "'history', new File(baked, 'history.tsv').path]", "notes.readLines('UTF-8').find { it.startsWith('version\\t') }.split('\\t')[1] : '1.0.0'", "inputs.property('index', kitIndex)"):
             self.assertIn(line, kits_part)
+
+
+class AddedGames(unittest.TestCase):
+    """kits.py build --add / --only of a game the release APK does not list (C4): nxKits makes its kit and its index row, which is its full NX_PROFILES row
+    (build.gradle computes every column for each of nxGames), unless its profile has code"""
+
+    def run_build(self, root, argv):
+        ran = []
+        real_run, real_repo = kits.subprocess.run, kits.REPO
+        kits.subprocess.run = lambda cmd, **kw: ran.append(cmd) or unittest.mock.Mock(returncode=0)
+        kits.REPO = root
+        try:
+            return kits.main(argv), ran
+        finally:
+            kits.subprocess.run, kits.REPO = real_run, real_repo
+
+    def test_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            t.profile(C, game_files(C))
+            rc, ran = self.run_build(t.root, ['build', '--add', C, '--version', V])
+            self.assertEqual(rc, 0)
+            self.assertIn(f'-PnxGames={A},{B},{C}', ran[0], 'the release games and the added one')
+            rc, ran = self.run_build(t.root, ['build', '--only', C, '--version', V])
+            self.assertEqual((rc, ran[0][-1]), (0, f'-PnxGames={C}'), '--only takes a data-only game the release does not list')
+            (t.root / 'dm/games' / C / 'patches.py').write_text('CUTS = {}\n')
+            for argv in (['build', '--add', C], ['build', '--only', C]):
+                with self.subTest(argv=argv):
+                    rc, ran = self.run_build(t.root, argv + ['--version', V])
+                    self.assertEqual((rc, ran), (1, []), 'refused before nxKits runs: no kit, no index row')
+            with self.assertRaisesRegex(kits.Problem, 'has code'):
+                kits.build(t.root, [A, C], V)
+            rc, ran = self.run_build(t.root, ['build', '--add', '0100000000000E00', '--version', V])
+            self.assertEqual((rc, ran), (1, []), 'no profile')
+
+    def test_index_row_is_the_full_row(self):
+        g = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
+        self.assertIn("def kitIndex = \"# build kit index\\tformat 1\\tapp $nxVersion\\n\" + nxProfiles.replace(", g, 'the index rows are nxProfiles\' own: every computed column')
+        self.assertIn("androidThreadTuningOf(g), opModeOf(g), codeOf(g)].join(", g, 'op_mode and code are the last two columns (Profile 47, 48)')
+        self.assertIn('''def codeOf = { String game -> new File(repo, "dm/games/$game/patches.py").isFile() ? '1' : '' }''', g)
+        row = g.split('def nxProfiles =', 1)[1].split('g -> [', 1)[1].split('].join(', 1)[0]
+        self.assertEqual(len(re.split(r',\s*(?![^()]*\))', row)) - 1, kits.INDEX_CODE, 'kits.INDEX_CODE is the code column')
+        java = (REPO / 'android/app/src/main/java/dev/peanuts/build/Kits.java').read_text(encoding='utf-8')
+        self.assertIn(f'static final int CODE_COLUMN = {kits.INDEX_CODE};', java)
 
 
 class ReleaseProfiles(unittest.TestCase):
@@ -582,7 +651,8 @@ class Install(unittest.TestCase):
                     return f'  versionName={self.version}\n'
                 if args[-2:-1] == ('sha256sum',):
                     name = args[-1].rsplit('/', 1)[1]
-                    return (sha(m.read_bytes()) if name == 'manifest.tsv' else name[:-4]) + '  ' + args[-1] + '\n'
+                    index = t.d / f'kits-index-{V}.tsv'
+                    return (sha(m.read_bytes()) if name == 'manifest.tsv' else sha(index.read_bytes()) if name == 'index.tsv' else name[:-4]) + '  ' + args[-1] + '\n'
                 return ''
             real = kits.adb
             kits.adb = adb
@@ -601,6 +671,26 @@ class Install(unittest.TestCase):
             self.assertIn(('SERIAL', 'shell', 'run-as', kits.TEST_APP, 'cp', f'/data/local/tmp/pn-{t.rows[A]["sha256"]}.zip', f'files/peanuts/kits/{t.rows[A]["sha256"]}.zip'), calls)
             self.assertIn(('SERIAL', 'shell', 'run-as', kits.TEST_APP, 'cp', '/data/local/tmp/pn-manifest.tsv', 'files/peanuts/kits/manifest.tsv'), calls)
             self.assertFalse(any(t.rows[B]['sha256'] in ' '.join(c) for c in calls), '--only puts that game\'s kit only')
+            self.assertIn(('SERIAL', 'shell', 'run-as', kits.TEST_APP, 'cp', '/data/local/tmp/pn-index.tsv', 'files/peanuts/kits/index.tsv'), calls,
+                          'and the game index, where Kits.refresh keeps a signed one: the games it adds (C4) show from the next start')
+
+    def test_another_test_app(self):
+        """--app: a test app of another package (-PnxAppId), never the Peanuts Native app"""
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            t.build()
+            for app in (kits.RELEASE_APP, 'com.example.app', 'dev.nxnative.android.'):
+                with self.subTest(app=app), self.assertRaisesRegex(kits.Problem, 'test app only'):
+                    kits.install(t.root, t.d, 'SERIAL', app=app)
+            calls = []
+            real = kits.adb
+            kits.adb = lambda serial, *args: calls.append(args) or ('versionName=0.0\n' if 'dumpsys' in args else '')
+            try:
+                with self.assertRaisesRegex(kits.Problem, 'the test app is 0.0'):
+                    kits.install(t.root, t.d, 'SERIAL', app='dev.nxnative.android.peanutsdev')
+            finally:
+                kits.adb = real
+            self.assertEqual(calls, [('shell', 'dumpsys', 'package', 'dev.nxnative.android.peanutsdev')])
 
 
 FAKE_GH = r'''#!/bin/sh

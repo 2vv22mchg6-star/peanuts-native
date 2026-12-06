@@ -67,7 +67,7 @@ public class AssetFileDescriptor implements Closeable {
     public void close() {}
 }''',
             'dev/nxnative/android/BuildConfig.java': '''package dev.nxnative.android;
-public class BuildConfig { public static boolean NX_GENERIC_HOST = true; public static String NX_KITS = "bundled", VERSION_NAME = "0.1.10", NX_KITS_KEY = ""; public static boolean NX_MOD_KITS = true; }''',
+public class BuildConfig { public static boolean NX_GENERIC_HOST = true; public static String NX_KITS = "bundled", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = ""; public static boolean NX_MOD_KITS = true; }''',
             'Check.java': '''import android.content.Context;
 import dev.peanuts.build.GenericProfile;
 import dev.nxnative.android.BuildConfig;
@@ -144,6 +144,21 @@ public class Check {
         List<String> moved = GenericProfile.envLines(c, "title", before.toFile());
         assert Arrays.equals(Files.readAllBytes(file(moved.get(0))), later) && Arrays.equals(Files.readAllBytes(file(moved.get(2))), pairs) : moved;
         assert GenericProfile.envLines(c, "never", before.toFile()).get(2).equals("DM_PROFILE_PAIRS=");   // never started there: no list, and it starts
+        // C4: a game a build kit added has no play files in the APK: before its pack keeps them, the kit's (the packer's steps, PackService)
+        Path kits = Files.createDirectories(Path.of("private/peanuts/kits"));
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(Files.newOutputStream(kits.resolve("unchecked-added.zip")))) {
+            z.putNextEntry(new java.util.zip.ZipEntry("profiles/added.profile.bin")); z.write(new byte[]{'P', 'N', 'R', 'P', 1, 0, 0, 0, 42}); z.closeEntry();
+            z.putNextEntry(new java.util.zip.ZipEntry("profiles/added.seed")); z.write(new byte[]{43}); z.closeEntry();
+        }
+        byte[] apkProfile = c.profile;
+        c.profile = null;
+        List<String> added = GenericProfile.envLines(c, "added");
+        assert Files.readAllBytes(file(added.get(0)))[8] == 42 && Files.readAllBytes(file(added.get(1)))[0] == 43 && added.get(3).equals("DM_PROFILE_PROGRAMS=") : added;
+        boolean refused = false;
+        try { GenericProfile.envLines(c, "nokit"); } catch (java.io.IOException e) { refused = e.getMessage().contains("missing a file"); }
+        assert refused : "a game the APK lacks without its kit: the missing file, as before";
+        c.profile = apkProfile;   // a game the APK has: its own files, as before, whatever kit is on the phone
+        assert Arrays.equals(Files.readAllBytes(file(GenericProfile.envLines(c, "added").get(0))), apkProfile);
         BuildConfig.NX_KITS = "bundled";
         BuildConfig.NX_GENERIC_HOST = false;
         assert GenericProfile.envLines(c, "title", pack.toFile()).isEmpty();
