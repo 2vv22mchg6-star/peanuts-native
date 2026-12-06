@@ -171,6 +171,7 @@ DM_MII_DB	developer	Diagnostics			text			both
 DM_MII_MODEL	developer	Diagnostics			text			both						
 DM_MODULE_ARENA	developer	Game			text			both						
 DM_MOD_INIT_ARRAY	developer	Diagnostics			text			both						
+DM_MOD_LIBS	internal	Diagnostics			text			both						desktop build or test only (not read on Android)
 DM_MOTION	developer	Input			text			both						
 DM_MOTION_ACC_SIGN	developer	Input			text			both						
 DM_MOTION_AXES	developer	Input			text			both						
