@@ -224,6 +224,24 @@ class PrReady(unittest.TestCase):
         self.assertIn('check-publish.sh', must)
         self.assertIn('AI trailer', must)
 
+    def test_check_publish_drops_lines_the_merge_base_had(self):   # as CI's pr_checks.sh does (the sample e-mail in test_docs.py)
+        mail = '@' + 'gmail.com'   # spelled apart: this file stays clean for check-publish
+        old, new = 'base' + mail, 'added' + mail
+        self.write('peanuts/scripts/check-publish.sh', (REPO / 'peanuts/scripts/check-publish.sh').read_text(encoding='utf-8'))
+        self.write('tools/t.py', f'EMAIL = "{old}"\nA = 1\n')
+        self.commit('the gate and a sample address')
+        self.git('branch', '-f', 'base')
+        self.write('tools/t.py', f'EMAIL = "{old}"\nA = 2\n')
+        self.commit('another line of that file')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.write('tools/t.py', f'EMAIL = "{old}"\nA = 2\nB = "{new}"\n')
+        self.commit('a new address')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 1, out)
+        self.assertIn(new, must)
+        self.assertNotIn(old, must)
+
     def test_recommend_requires_note_citation(self):
         gid = 'dm/games/0100ACD0163D0000'
         self.profile_at_base()

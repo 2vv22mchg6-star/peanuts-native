@@ -630,6 +630,17 @@ def author_findings(base, head):
                        ' (git config user.email, then git rebase --exec "git commit --amend --no-edit --reset-author")') for k, hs in bad.items()]
 
 
+def new_publish_lines(out, mb):
+    """check-publish.sh's output less the private-data lines their file already had at the merge-base, as CI's
+    pr_checks.sh drops them; [] when no finding is left, only the headings"""
+    keep = []
+    for l in out:
+        path, _, rest = l.partition(':'); n, _, text = rest.partition(':')
+        if n.isdigit() and text and blob_exists(mb, path) and text in git('show', f'{mb}:{path}'): continue
+        keep.append(l)
+    return keep if any(not l.endswith(':') for l in keep) else []
+
+
 def script_findings(base, head, mb):
     """the repository's own gates, run on the checkout when <head> is its HEAD"""
     fix, warn = [], []
@@ -648,8 +659,9 @@ def script_findings(base, head, mb):
         if runner == 'sh' and not shutil.which('sh'):
             skipped_sh.append(s); continue
         r = subprocess.run([runner, s, *a], cwd=top, capture_output=True, text=True, encoding='utf-8', errors='replace')
-        if r.returncode:
-            out = (r.stdout + r.stderr).strip().splitlines()
+        out = (r.stdout + r.stderr).strip().splitlines()
+        if r.returncode and kind == 'publish': out = new_publish_lines(out, mb)
+        if r.returncode and (kind != 'publish' or out):   # a gate that fails without a word still fails
             fix.append((kind, f'{s} {" ".join(a)} failed:\n' + '\n'.join('        ' + l[:200] for l in out[-12:])))
     if skipped_sh:
         warn.append(('publish', f'not run (no sh): {", ".join(skipped_sh)}'))

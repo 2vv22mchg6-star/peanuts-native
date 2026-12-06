@@ -439,11 +439,11 @@ def frame_step_sites(fn):   # (offset, reason) of each site a FRAME_STEP functio
 
 def host_rows(builds):   # {build ID: [(file, line, what)]}: rows and checks of the host keyed by a main build ID
     out = {}
-    tracked = subprocess.run(['git', 'ls-files', *HOST], cwd=REPO, capture_output=True, text=True, check=True).stdout.split('\n')
+    tracked = subprocess.run(['git', 'ls-files', *HOST], cwd=REPO, capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\n')
     for p in sorted(REPO / f for f in set(tracked) if f):   # a set: ls-files lists a file in a merge conflict once per stage
         if p.suffix not in HOST_EXT or 'tests' in p.relative_to(REPO).parts[2:]: continue
         table = None
-        for n, line in enumerate(p.read_text(errors='replace').split('\n'), 1):
+        for n, line in enumerate(p.read_text(encoding='utf-8', errors='replace').split('\n'), 1):
             m = re.search(r'\b(k_\w+)\s*\[\]\s*=', line)
             if m: table = m.group(1)
             if line.lstrip().startswith('}'): table = None
@@ -456,7 +456,7 @@ def host_rows(builds):   # {build ID: [(file, line, what)]}: rows and checks of 
                 if e is None: raise SystemExit(f'{rel(p)}:{n}: a build-keyed host row docs_patches.py HOST_BINDING does not classify')
                 out.setdefault(m.group(1), []).append((p, n, what if m.group(1) in builds else f'{what} (a build no profile registers)', e))
     for p in sorted((REPO / 'dm/games').glob('*/game.tsv')):   # the profiles' engine frame-limit and dynamic-resolution floor rows: build-keyed data the host applies (hle_fpslock.c)
-        for n, line in enumerate(p.read_text(errors='replace').split('\n'), 1):
+        for n, line in enumerate(p.read_text(encoding='utf-8', errors='replace').split('\n'), 1):
             c = line.split('\t')
             key = c[0]
             if not ((key == 'fps_lock' and len(c) >= 7) or (key == 'drs_floor' and len(c) >= 6)): continue
@@ -471,7 +471,7 @@ def host_rows(builds):   # {build ID: [(file, line, what)]}: rows and checks of 
 def shader_rules():   # (file, line, comment) of translator rules keyed by a shader's code hash (64-hex literals in the C# tools)
     out = []
     for p in sorted((REPO / 'dm/gfx/tools').rglob('*.cs')):
-        lines = p.read_text(errors='replace').split('\n')
+        lines = p.read_text(encoding='utf-8', errors='replace').split('\n')
         for n, line in enumerate(lines, 1):
             if not re.search(r'"[0-9A-Fa-f]{64}"', line): continue
             k = n - 1
@@ -487,7 +487,7 @@ def shader_rules():   # (file, line, comment) of translator rules keyed by a sha
 
 
 def switches(gs):   # [(key, value, [games])] of every profile key set away from its default in game.py
-    src = (REPO / 'dm/games/game.py').read_text(); src = src[src.find('def header('):]; src = re.split(r'\n(?=\S)', src)[0]   # the keys the host's header takes (to the next top-level line)
+    src = (REPO / 'dm/games/game.py').read_text(encoding='utf-8'); src = src[src.find('def header('):]; src = re.split(r'\n(?=\S)', src)[0]   # the keys the host's header takes (to the next top-level line)
     defaults = {}
     for k, d in re.findall(r'g\.(?:get|words)\(\s*[\'"](\w+)[\'"]\s*,\s*[\'"]([^\'"]*)[\'"]\s*\)', src): defaults.setdefault(k, d)
     out = {}
@@ -516,7 +516,7 @@ def page():
     files = {}   # a game's patch files: its tables as data (patches.tsv), its code (patches.py)
     for p in sorted((REPO / 'dm/games').glob('*/patches.tsv')) + sorted((REPO / 'dm/games').glob('*/patches.py')): files.setdefault(p.parent.name, []).append(p)
     mods = {gid: merged(fs) for gid, fs in files.items()}
-    sdk = load(SDK, 'sdk'); sdk_text = SDK.read_text()
+    sdk = load(SDK, 'sdk'); sdk_text = SDK.read_text(encoding='utf-8')
     host_games = {}
     for bid, rows in host.items():
         for g, _, _ in builds.get(bid, []): host_games.setdefault(g.id, set()).add(bid)
@@ -537,7 +537,7 @@ def page():
     for g in gs:
         m = mods.get(g.id)
         if not m and g.id not in host_games: continue
-        texts = [(f, f.read_text(), repr) if f.suffix == '.py' else (f, f.read_text(), str) for f in files[g.id]] if m else []
+        texts = [(f, f.read_text(encoding='utf-8'), repr) if f.suffix == '.py' else (f, f.read_text(encoding='utf-8'), str) for f in files[g.id]] if m else []
         cuts, obs, fs, mc, caps = (getattr(m, k, {}) for k in ('CUTS', 'OBS', 'FRAME_STEP', 'MATCH_CUTS', 'CAPABILITIES'))
         bids = list(dict.fromkeys([*cuts, *obs, *fs, *caps, *sorted(host_games.get(g.id, ()))]))
         n_fs = 0; lines = [f'### {name(g)}', '', f'{note(g)}, `{g.id}`' + ''.join(f', {link(f)}' for f in files.get(g.id, []) if m) + '.', '']
@@ -681,8 +681,8 @@ def slug(h):
 if __name__ == '__main__':
     text = page()
     if '--check' in sys.argv[1:]:
-        if OUT.read_text() != text: sys.exit(f'{rel(OUT)} is out of date: run dm/tools/docs_patches.py')
+        if OUT.read_text(encoding='utf-8') != text: sys.exit(f'{rel(OUT)} is out of date: run dm/tools/docs_patches.py')
         print(f'{rel(OUT)} is current')
     else:
-        OUT.write_text(text, newline='\n')   # PEANUTS(upstream-candidate): LF on every host (Windows' default translation wrote CR LF, a diff of every line)
+        OUT.write_text(text, encoding='utf-8', newline='\n')   # PEANUTS(upstream-candidate): LF on every host (Windows' default translation wrote CR LF, a diff of every line)
         print(f'{rel(OUT)}: {text.count("### ")} games')
