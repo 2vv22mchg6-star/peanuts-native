@@ -127,7 +127,7 @@ def gate_problems(gates):
         defaults = [d.strip() for t in texts.values() for d in re.findall(r'VKA_ENVF?\(\s*"' + n + r'"\s*,\s*([^()]*?)\)', t)]
         if len(defaults) < sum(via.values()) or len(set(defaults)) > 1 or not all(re.fullmatch(r'-?[0-9]+(\.[0-9]+)?', d) for d in defaults):
             out.append(f'{n}: its VKA_ENV reads do not share one number as their default, so one old default cannot stand for them')
-        others = [p for p in texts if quoted[p] > via[p] and '/tests/' not in p and p not in ('dm/gfx/vk_android/vka_ctl.c', 'dm/gfx/vk_android/vka_gates.h')]   # vka_ctl.c: the live tables name keys
+        others = [p for p in texts if quoted[p] > via[p] and '/tests/' not in p and p not in ('dm/gfx/vk_android/vka_ctl.c', 'dm/gfx/vk_android/vka_gates.h', 'dm/tools/docs_patches.py')]   # vka_ctl.c: the live tables name keys; docs_patches.py: the option ledger names them
         if others: out.append(f'{n}: read besides VKA_ENV, where no default gate applies ({", ".join(others)})')
     lines = (REPO / RETIRED).read_text(encoding='utf-8').split('\n') if (REPO / RETIRED).is_file() else []
     if lines[:1] != ['name\tepoch']: out.append(f'{RETIRED}: its first line is not "name<TAB>epoch"')

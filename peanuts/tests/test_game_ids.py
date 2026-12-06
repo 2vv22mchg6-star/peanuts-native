@@ -49,17 +49,36 @@ class GameIds(unittest.TestCase):
 
 
 class GameLevels(unittest.TestCase):
-    def test_patch_rows_counts_repairs(self):
-        import tempfile, game_levels
+    def test_every_row_classified(self):
+        # P2 (ARCHITECTURE.md): every DM_ option row and every profile code BINDING entry is choice/enhance or repair in docs_patches.py's ledgers, with the core work that retires
+        # a repair; the repair count is only reported (target 0, not enforced yet)
+        import game_levels
+        rows, unclassified = game_levels.levels(REPO)
+        self.assertEqual(unclassified, [], '\n'.join(unclassified))
+        print(f"\nrepair rows: {sum(r['repair_rows'] for r in rows)} profile code, {sum(r['option_repairs'] for r in rows)} option rows (target 0)", file=sys.stderr)
+
+    def test_ledger_reads_patch_tables(self):
+        # the BINDING entries of patches.py (read without running it) and of patches.tsv's binding rows are ledgered alike
+        import tempfile
+        sys.path.insert(0, str(REPO / 'dm/tools'))
+        import docs_patches
         with tempfile.TemporaryDirectory() as d:
-            f = Path(d, 'patches.py')
-            f.write_text("BINDING = [{'purpose': 'frame rate'}, {'purpose': 'race'}, {'purpose': 'address space'}]\nCUTS = {}\n")
-            self.assertEqual(game_levels.patch_rows(f), (2, 1))
+            Path(d, 'patches.py').write_text("BINDING = [{'what': 'a', 'purpose': 'race'}]\nCUTS = {}\n")
+            Path(d, 'patches.tsv').write_text("format\t1\nbinding\twhat=b\tnow=build\tgoal=game\tpurpose=frame rate\twhy=c\n")
+            Path(d, 'game.tsv').write_text("option\tDM_X\tLabel\tText.\trestart\noption\tNOT_DM\tL\tT.\nrecommend\tany\tpso_async=off\tupscaler=fsr1\n")
+            self.assertEqual(docs_patches.binding_whats(d), ['a', 'b'])
+            self.assertEqual(docs_patches.profile_option_rows(d), ['DM_X', 'pso_async=off'])
+            g = Path(d, 'dm/games/0100ABCD00010000'); g.mkdir(parents=True)
+            for f in ('patches.py', 'game.tsv'): Path(d, f).rename(g / f)
+            errs = docs_patches.ledger_errors(d)   # an unlisted row fails; so does every entry whose row is not in this tree
+            self.assertIn("dm/games/0100ABCD00010000: option row 'DM_X' has no docs_patches.py OPTION_LEDGER entry (choice/enhance or repair)", errs)
+            self.assertIn("dm/games/0100ABCD00010000: BINDING entry 'a' has no docs_patches.py PATCH_LEDGER entry (choice/enhance or repair)", errs)
+            self.assertTrue(any('PATCH_LEDGER: dm/games/0100317013770000 has no BINDING entry' in e for e in errs))
 
 
     def test_every_profile_has_one_level(self):
         import game_levels
-        rows = game_levels.levels(REPO)
+        rows, _ = game_levels.levels(REPO)
         self.assertEqual(len(rows), len(list((REPO / 'dm/games').glob('*/game.tsv'))))
         for r in rows:
             self.assertIn(r['level'], (0, 1, 2, 3))

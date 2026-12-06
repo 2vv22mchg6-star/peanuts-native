@@ -28,9 +28,14 @@ folder only. This page is the target; the Levels section shows how far the repos
   a ledgered core-gap key with the condition that removes it and the owner's OK, or it does not land.
 - **Profile data and code.** The rewriter's patch tables of a game's builds (cuts, observation gates, function-matched rules, capabilities, variants, frame-step stubs) are data rows in
   `patches.tsv` ([format](../../dm/games/README.md)), which a build kit can carry. **Profile code** (`patches.py`: a frame step the `step_*` rows cannot express; no release game has one, code written for other addresses is moved by the rewriter's relocator, `step_reloc_*` rows) ships with the app and uses only `nso_asm`, `struct` and the rewriter's `ctx` helpers (`here`, `emit`,
-  `state`, `site`, `put`, `render_scale`; `peanuts/tests/test_patch_api.py`). A need beyond them becomes a rewriter helper. Each patch's
-  `BINDING` purpose says what it is: frame rate and power are enhancements; address space, race and runtime are repairs, which
-  `game_levels.py` counts and which become rewriter or host work.
+  `state`, `site`, `put`, `render_scale`; `peanuts/tests/test_patch_api.py`). A need beyond them becomes a rewriter helper.
+- **Choice or repair ledgers.** Each patch's `BINDING` entry (`PATCH_LEDGER`) and each profile row that sets a `DM_` switch for its game
+  (`OPTION_LEDGER`: `option` rows, and `recommend` rows of `pso_async`) is classified in `dm/tools/docs_patches.py`: an enhancement or the
+  player's choice, or a repair that works around a core problem, with the host, translator or rewriter work that retires it. The purpose
+  is a hint, not the class (Mario Kart 8 Deluxe's extra cups say runtime and are an enhancement; Three Houses' yield-to-sleep says power and
+  is a repair of the host's yield). The ledgers live there because `patches.py` and `patches.tsv` are hashed into the rewrite key.
+  `game_levels.py` counts the repairs (target 0, not enforced yet); a row without an entry fails `peanuts/tests/test_game_ids.py` and
+  `docs_patches.py --check`. The table is in `docs/agents/game-patches.md`, "Choice or repair".
 
 ## Levels
 

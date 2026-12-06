@@ -241,6 +241,149 @@ SWITCH_BINDING = [
 ]
 
 
+# ---- P2 ledgers (peanuts/docs/ARCHITECTURE.md, "P2 A profile describes or improves"). Every profile row that sets a DM_ switch for its game (OPTION_LEDGER) and every entry of a profile code's
+# BINDING (PATCH_LEDGER) is either the player's own choice or an enhancement, or a repair: it works around a problem of the host, the graphics replay, the translator or the rewriter, and
+# 'retire' names the core work that makes it unneeded. Repairs are debt (P3): the count is to reach 0. Kept here, not in the rows: patches.py and patches.tsv are part of a pack's rewrite key
+# (scripts/pack_android.py rewrite_keys), so a note there would rewrite that game's packs. ledger_errors() fails on a row without an entry and on an entry without its row; game_levels.py
+# prints the counts and peanuts/tests/test_game_ids.py fails on either.
+OPTION_SETTINGS = {'pso_async': 'DM_VK_PSO_ASYNC'}   # `recommend` settings that are one DM_ switch of the host: their recommend rows are ledgered as option rows
+OPTION_CLASSES, PATCH_CLASSES = ('choice', 'repair'), ('enhance', 'repair')
+_IMG_FLOAT = {'class': 'repair', 'what': "integer storage images the translator declared for a raw surface access, bound to float textures, read and written as float images in the texture's own format (vka_draw.c img_retype; off: the class twin views)",
+              'why': 'the translucency lighting volume compute shader bdb8115dd17093e7 wrote NaN into its RGBA16F volumes through integer images, so fire flashed blue-white (#489); the Switch hands the bits over',
+              'retire': 'translator and replay: storage images typed from the bound texture for every game (the float direction of img_retype on by default after the multi-game check); then the option and its recommend row go'}
+_PSO_ASYNC = "Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm"
+OPTION_LEDGER = [   # (title ID, row, entry)
+    ('0100606026F12000', 'DM_VK_IMG_FLOAT', _IMG_FLOAT),
+    ('0100B8A026F14000', 'DM_VK_IMG_FLOAT', _IMG_FLOAT),
+    ('0100ACD0163D0000', 'DM_VK_ONE_LANE', {'class': 'repair', 'what': "the profile's subgroup_one_lane shaders run with one-invocation subgroups on any driver (vka_shader.c one_lane_env; by default only on Qualcomm's driver)",
+     'why': 'the tile pass (752e5bf8b7496d94) and its helper (da62b52f4641ad83) give wrong per-tile results on Turnip with their subgroup operations: grey 16-pixel squares on the roads',
+     'retire': "translator or replay: find whether the translated subgroup operations or Turnip's are wrong; a translator fix for every shader, or a driver-keyed default in the replay instead of a profile row"}),
+    ('0100ACD0163D0000', 'DM_VK_TU_FLUSHALL', {'class': 'repair', 'what': "TU_DEBUG=flushall for Turnip: its caches flushed after every draw (GameActivity.settingsEnv; vka_dev.c logs it)",
+     'why': "the road decals read depth that earlier draws of the G-buffer pass wrote, which Turnip holds only in some 16-pixel tiles at that point: dark blocks over the road markings",
+     'retire': 'replay: the barrier or pass split for a draw that reads what earlier draws of its pass wrote, found by the replay itself (as feedback_snap finds colour feedback), for every game'}),
+    ('0100ACD0163D0000', 'DM_VK_NO_OCCLUSION', {'class': 'repair', 'what': 'occlusion queries off: every samples-passed report writes 1 (vka_exec.c oq_on, DM_VK_OCCLUSION=0)',
+     'why': 'on Turnip most samples-passed reports read 0 and the game hides a decal whose report reads 0: road markings blink',
+     'retire': "replay: samples-passed counts that are right on Turnip (the queries' placement in its tiled render passes), for every game"}),
+    ('0100DCA0064A6000', 'DM_LM3_FIXED_RES', {'class': 'repair', 'what': "option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398)",
+     'why': "the option itself is a real trade-off (more GPU time, a steady size), but the profile turns it on for every player (recommend any) because without it the Vulkan replay's images grew to 8,094 MiB at the opening bus cutscene on Turnip and a lift or room change can show the doubled picture: the replay keeps a separate image for each live render size",
+     'retire': "replay: live resolution variants sharing one physical image, as the Metal host's image_texture does (docs/reference/rendering.md, 'Live resolution variants share physical image storage'); then the recommend row goes and the option stays a choice"}),
+    ('01007A2027548000', 'DM_VK_PRESENT_TL_NO_PREWAIT', {'class': 'choice', 'what': "the present thread hands each frame on without its CPU wait when the host signals the timelines (vka_present.c prewait)",
+     'why': 'a measured speed-up on one Turnip build for the Adreno 650 (PR #164, Retroid Pocket Flip 2), which the recommend row turns on for that driver; the submission still waits on the timeline, and the player may turn it off'}),
+    ('0100149019460000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': _PSO_ASYNC + ': the opening scene lit green; the player may still turn them on for fewer first-run stalls'}),
+    ('01007C600EB42000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': _PSO_ASYNC + ': a scene lit green; the player may still turn them on'}),
+    ('0100CC80140F8000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': _PSO_ASYNC + ': the opening map drawn white; the player may still turn them on'}),
+    ('0100C8E01DD16000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': _PSO_ASYNC + ': the whole first level lit green and white; off it stalls up to 3.4 s on the first run instead'}),
+]
+_AS = "host: guest regions of the Switch's sizes, reserved without commit where the device's address space holds them, so the allocator's reservation needs no cut; where it cannot (the iPhone's guest block), the rewriter's allocator rule for the engine instead of a build's offsets"
+_EOS = "host: an offline stand-in for the Epic Online Services SDK (hle_ro.c refuses it today) whose platform and interface getters fail cleanly, so the game's and its plugins' own offline paths run"
+_SCHED = "host: Horizon's thread timing, same-core threads taking turns (core_preempt lock as every game's default, its SWITCH_BINDING goal), checked against this race; if the game still loses it, a rewriter fingerprint rule of the game's function"
+_ORDER = "rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not"
+_UNITY_BUCKET = {'class': 'repair', 'why': "Unity 2019's BucketAllocator reserves 1 GB at once, more than the iPhone's alias region holds", 'retire': _AS + " (Unity 2019's BucketAllocator constructor)"}
+_MONOLITH = {'class': 'repair', 'why': "Monolith's allocator reserves a 60 GB malloc region the host cannot give", 'retire': _AS + " (Monolith's allocator, a multi-function rule)"}
+_SNOWDROP = {'class': 'repair', 'why': "Snowdrop's three-pool allocator reserves 12 GB of ranges the host cannot give", 'retire': _AS}
+_NIER = {'class': 'enhance', 'why': '60 fps and its dynamic-resolution floor: the console runs it at 30'}
+PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire']})
+    ('010014C011146000', 'Unity BucketAllocator ALLOC_BUCKET: 255 blocks of 4 MB → 63', _UNITY_BUCKET),
+    ('0100429011144000', 'Unity BucketAllocator ALLOC_BUCKET: 255 blocks of 4 MB → 63', _UNITY_BUCKET),
+    ('0100152000022000', 'extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records',
+     {'class': 'enhance', 'why': "a mod's content (extra cups and tracks), not a repair, although its purpose says runtime; it is to move to a mod library (P5)"}),
+    ('010029B0118E8000', 'frame limiter spin: its branch back cut', {'class': 'enhance', 'why': "the engine's 30 fps spin cut so the host's pacing and its 60 fps frame time hold"}),
+    ('01002B00111A2000', '60 fps frame step: the KIDS frame task and frame-rate block', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('0100317013770000', 'Snowdrop three-pool allocator: 12 GB of ranges → 3 GB', _SNOWDROP),
+    ('0100317013770000', 'unused 272-byte slot pool: 4,194,304 → 65,536 slots', {'class': 'repair', 'why': "an unused pool's reservation the host's address space cannot give", 'retire': _AS}),
+    ('0100346017304000', 'KTGL frame limiter threshold: 0 at one vsync a frame', {'class': 'enhance', 'why': 'the frame limiter let through at one vsync a frame: a higher frame rate than the console'}),
+    ('010035F022078000', '60 fps: bypass UEngine::bUseFixedFrameRate (bit 6 of [GEngine+0x9c4]) in engine tick and battle step', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
+    ('010038B015560000', 'job pool wake-up', {'class': 'repair', 'why': "a lost wake-up in the game's job pool hangs boot in 4 of 6 Mac runs; the console's timing hides it", 'retire': _SCHED}),
+    ('01003D200BAA2000', 'ThreadedStreamBuffer load-acquires', {'class': 'repair', 'why': "a memory-order race in Unity 2018's ThreadedStreamBuffer", 'retire': _ORDER + " (the binding's goal: engine)"}),
+    ('0100453019AA8000', 'malloc region 60 GB → 4 GB and its first arena', _MONOLITH),
+    ('01004AB00A260000', 'frame limiter 30 → 60 fps and the 1/60 update step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('010055D009F78000', 'render intervals, the forced-interval flag and the render-wait timeout', {'class': 'enhance', 'why': 'every update shown: 60 fps where the console presents 30'}),
+    ('010055D009F78000', 'frame limiter wait: yield → sleep', {'class': 'repair', 'why': "its purpose says power, but the cause is the host's yield back-off (thr_yield): 59.7 fps at several times the CPU power without it",
+     'retire': "host: a yield back-off that reaches a yield-and-tick loop's deadline sooner (thr_yield), for every game (the binding's goal: host)"}),
+    ('010056B015FE8000', '60 fps intervals and dynamic-resolution constants', _NIER),
+    ('010062E01FE0C000', 'animation job pool: the wait no longer tidies the job vectors it may empty under running workers (crash at main+0xb7f958 / +0xb7f980, the picture stopping)',
+     {'class': 'repair', 'why': "the game's pool tidies its job vectors holding neither mutex: a crash or a stopped picture where the console's timing hides it", 'retire': _SCHED}),
+    ('010067300059A000', 'Snowdrop three-pool allocator: 12 GB of ranges → 3 GB', _SNOWDROP),
+    ('01006A800016E000', 'engine region 62 GB → 4 GB (11 cuts in four functions)', {'class': 'repair', 'why': "the nu:: engine reserves a 62 GB region the host cannot give", 'retire': _AS}),
+    ('01006BB00C6F0000', 'PhysX completion task release', {'class': 'repair', 'why': "a lifetime race in the game's PhysX completion task: a crash under CPU load where the console's timing hides it", 'retire': _SCHED}),
+    ('01006F8002326000', "Animal Crossing: New Horizons' 60 fps variant (VARIANT_CUTS['60']: tmouh's ACNH 60 FPS + SpeedFix v1.4.5, speedfix60/main.tsv)",
+     {'class': 'enhance', 'why': "a 60 fps mod the player picks (a variant)"}),
+    ('01007300020FA000', '60 fps frame step (112 sites)', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('010074F013262000', 'malloc region 60 GB → 4 GB and its first arena', _MONOLITH),
+    ('010075101EF84000', 'rename bUseFixedFrameRate INI lookup key to xUseFixedFrameRate', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
+    ('0100755017EE0000', 'offline startup and avatar naming', {'class': 'repair', 'why': 'the game assumes an EOS platform and a nonzero name dictionary version, neither of which the offline host gives',
+     'retire': _EOS + ', and a nonzero name dictionary version from the host'}),
+    ('01007EF00011E000', 'interval controller: the lower bound and the GPU-time path', {'class': 'enhance', 'why': "sead's interval controller let to 60 fps: the console runs it at 30"}),
+    ('01007EF00011E000', '60 fps frame step and render scale (ksys::VFR)', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),
+    ('01008DB008C2C000', 'dress-up slots: an empty slot skips the call that reads its handle', {'class': 'repair', 'why': "a part not loaded yet is read through a null handle (2 of 12 cold boots on another handheld); on the console the parts are there by then",
+     'retire': "host: file reads that complete in the order and at the pace the game's loader expects, checked against this race; else a rewriter fingerprint rule of the game's function"}),
+    ('010093801237C000', 'cutscene frame time from the game clock at a 60 fps target', {'class': 'enhance', 'why': 'cutscenes at the 60 fps target'}),
+    ('0100A6301214E000', 'Unity QualitySettings.vSyncCount held at 1', {'class': 'enhance', 'why': '60 fps: the game asks for a vsync count of 2'}),
+    ('0100ACD0163D0000', 'task ring push and pop barriers', {'class': 'repair', 'why': "a memory-order race in the engine's task ring: a dropped task and a hang", 'retire': _ORDER + " (UE3's task ring)"}),
+    ('0100ACD0163D0000', "UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c)", {'class': 'repair', 'why': "UE3's allocator reserves 37 GB of pools the host cannot give",
+     'retire': "rewriter: UE3's allocator found by its GMalloc setup, as Unreal 4/5's is found by name, or " + _AS}),
+    ('0100B8E016F76000', '60 fps intervals and dynamic-resolution constants', _NIER),
+    ('0100CE4010AAC000', 'ThreadedStreamBuffer load-acquires', {'class': 'repair', 'why': "a memory-order race in Unity 2018.4's ThreadedStreamBuffer", 'retire': _ORDER + " (the binding's goal: engine)"}),
+    ('0100DE501433A000', 'RedpointEOS without an EOS platform: a null object\'s delegate registration skipped', {'class': 'repair', 'why': "Redpoint's EOS plugin registers a delegate on the null object it gets without an EOS platform: a crash 5 s in",
+     'retire': _EOS}),
+    ('0100ECD018EBE000', 'frame step floor 2 → 1 vsync, and its frame step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('0100F2C0115B6000', '60 fps frame step and render scale', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),
+]
+
+
+def profile_option_rows(d):   # the ledgered rows of a profile folder's game.tsv, in order: `option` rows of a DM_ switch, and `recommend` rows of an OPTION_SETTINGS setting
+    out = []
+    for line in (pathlib.Path(d) / 'game.tsv').read_text(encoding='utf-8', errors='replace').splitlines():
+        c = [v.strip() for v in line.split('\t')]
+        if c[0] == 'option' and len(c) > 1 and c[1].startswith('DM_'): out.append(c[1])
+        elif c[0] == 'recommend': out += [s for s in c[2:] if s.split('=', 1)[0] in OPTION_SETTINGS]
+    return out
+
+
+def binding_whats(d):   # the 'what' of each BINDING entry of a profile folder's code: patches.py read without running it, and patches.tsv's binding rows
+    import ast
+    d = pathlib.Path(d); out = []
+    if (d / 'patches.py').is_file():
+        for n in ast.parse((d / 'patches.py').read_text(encoding='utf-8', errors='replace')).body:
+            if isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'BINDING' for t in n.targets):
+                try: out += [e.get('what') for e in ast.literal_eval(n.value)]
+                except ValueError: out.append(None)   # not literal: no entry can match it
+    if (d / 'patches.tsv').is_file():
+        for line in (d / 'patches.tsv').read_text(encoding='utf-8', errors='replace').splitlines():
+            if line.startswith('binding\t'): out += [f[5:] for f in line.split('\t')[1:] if f.startswith('what=')][:1] or [None]
+    return out
+
+
+def ledger_rows(root=REPO):   # ([(title ID, row, OPTION_LEDGER entry or None)], [(title ID, what, PATCH_LEDGER entry or None)]) over every profile
+    opt = {(t, r): e for t, r, e in OPTION_LEDGER}; pat = {(t, w): e for t, w, e in PATCH_LEDGER}
+    os_, ps = [], []
+    for d in sorted(pathlib.Path(root, 'dm/games').iterdir()):
+        if not (d / 'game.tsv').is_file(): continue
+        os_ += [(d.name, r, opt.get((d.name, r))) for r in profile_option_rows(d)]
+        ps += [(d.name, w, pat.get((d.name, w))) for w in binding_whats(d)]
+    return os_, ps
+
+
+def ledger_errors(root=REPO):   # what is wrong with the two ledgers: a row without an entry, an entry without its row, an entry that is not well formed
+    os_, ps = ledger_rows(root); errs = []
+    for table, rows, classes, kind in ((OPTION_LEDGER, os_, OPTION_CLASSES, 'option row'), (PATCH_LEDGER, ps, PATCH_CLASSES, 'BINDING entry')):
+        name = 'OPTION_LEDGER' if table is OPTION_LEDGER else 'PATCH_LEDGER'
+        errs += [f'dm/games/{t}: {kind} {r!r} has no docs_patches.py {name} entry (choice/enhance or repair)' for t, r, e in rows if e is None]
+        have = {(t, r) for t, r, _ in rows}
+        for t, r, e in table:
+            if (t, r) not in have: errs.append(f'docs_patches.py {name}: dm/games/{t} has no {kind} {r!r}')
+            need = {'class', 'why'} | ({'what'} if table is OPTION_LEDGER else set()) | ({'retire'} if e.get('class') == 'repair' else set())
+            if not isinstance(e, dict) or e.get('class') not in classes or set(e) - need - {'retire'} or not all(isinstance(e.get(k), str) and e[k] for k in need):
+                errs.append(f'docs_patches.py {name}: {t} {r!r}: not {{class ({" or ".join(classes)}), {"what, " if table is OPTION_LEDGER else ""}why[, retire: the core work, for a repair]}} strings')
+        seen = [(t, r) for t, r, _ in table]
+        errs += [f'docs_patches.py {name}: {t} {r!r} listed twice' for t, r in sorted(set(x for x in seen if seen.count(x) > 1))]
+    return errs
+
+
 def classify(table, *keys):   # the entry of the first row whose keys each match (equal, or a prefix of the value, or '' for any)
     for r in table:
         if all(k == '' or (v or '').startswith(k) for k, v in zip(r[:-1], keys)): return r[-1]
@@ -451,6 +594,9 @@ def page():
             _, where, ids = gap(e); ids.update(g.id for g in gl)
             where.append(f'`{k}`: ' + ', '.join(note(g) for g in gl))
     gaps.sort(key=payoff)
+    errs = ledger_errors()
+    if errs: raise SystemExit('\n'.join(errs))
+    lopt, lpat = ledger_rows(); gname = {g.id: name(g) for g in gs}
     n_unreviewed = sum(e['goal'] == UNREVIEWED for e, _, _ in gaps)
 
     sdk_lines = []
@@ -512,7 +658,18 @@ def page():
          'Profile keys (`game.tsv`) whose value changes what the host does, set away from their default ([keys](../../dm/games/README.md)); the rarest first. Sizes, layouts and the '
          'controller layout are left out.', '',
          '| Key and value | Games | Binding | Why |', '|---|---|---|---|',
-         *[f'| `{k} {v}` | {", ".join(note(g) for g in gl)} | {arrow(e)}, {status(e)} | {e["why"]} |' for k, v, gl, e in sw], '']
+         *[f'| `{k} {v}` | {", ".join(note(g) for g in gl)} | {arrow(e)}, {status(e)} | {e["why"]} |' for k, v, gl, e in sw], '',
+         '## Choice or repair', '',
+         'Each profile row that sets a host switch for its game, and each patch of a profile\'s code, is the player\'s choice or an enhancement, or a **repair**: it works around a problem of '
+         'the host, the graphics replay, the translator or the rewriter, and is debt until the core work in its last column lands (peanuts/docs/ARCHITECTURE.md, P2 and P3). From '
+         '`OPTION_LEDGER` and `PATCH_LEDGER` in `docs_patches.py`; `peanuts/scripts/game_levels.py` counts them.', '',
+         f'### Option rows: {sum(e["class"] == "choice" for _, _, e in lopt)} choice, {sum(e["class"] == "repair" for _, _, e in lopt)} repair', '',
+         '`option` rows of a `DM_` switch, and `recommend` rows of a setting that is one (`pso_async`).', '',
+         '| Game | Row | Class | What it does | Why | Retired by |', '|---|---|---|---|---|---|',
+         *[f'| [{gname.get(t, t)}](../../dm/games/{t}/README.md) | `{r}` | {e["class"]} | {e["what"]} | {e["why"]} | {e.get("retire", chr(0x2014))} |' for t, r, e in lopt], '',
+         f'### Profile code: {sum(e["class"] == "enhance" for _, _, e in lpat)} enhance, {sum(e["class"] == "repair" for _, _, e in lpat)} repair', '',
+         '| Game | Patch | Class | Why | Retired by |', '|---|---|---|---|---|',
+         *[f'| [{gname.get(t, t)}](../../dm/games/{t}/README.md) | {w} | {e["class"]} | {e["why"]} | {e.get("retire", chr(0x2014))} |' for t, w, e in lpat], '']
     return '\n'.join(L).rstrip() + '\n'
 
 
