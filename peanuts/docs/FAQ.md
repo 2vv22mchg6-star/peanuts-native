@@ -440,11 +440,11 @@ Yes. Files compressed with nsz (`.nsz`, `.xcz`) build like `.nsp` and `.xci`, al
 
 ### Can I build on a PC or a Mac instead?
 
-Yes. A script prepares the game on a computer and pushes it to the device over USB debugging. See [BUILDER.md](BUILDER.md). It is tested end to end on macOS and on Linux. Windows is written but not yet tested. Games that make shaders while they run, for example Fire Emblem: Three Houses and Octopath Traveler 0, must be built on the device.
+Yes. On Windows, [Peanuts Native Builder](https://github.com/davdxpx/peanuts-native-builder), the official Peanuts Native Builder, prepares the game on the PC and copies it to the device over USB debugging: drop the game's files on its window. Get it from its [latest release](https://github.com/davdxpx/peanuts-native-builder/releases/latest). On macOS and Linux a script does the same, tested end to end on both: see [BUILDER.md](BUILDER.md). Games that make shaders while they run, for example Fire Emblem: Three Houses and Octopath Traveler 0, must be built on the device.
 
 ### Can I use a pack made on a computer or on another phone?
 
-Yes. A game's pack is what Build makes: its code for this app and its shaders. **Export pack…** on a built game's **Storage** tab writes it as one `.zip`, and the desktop builder makes one too ([BUILDER.md](BUILDER.md)).
+Yes. A game's pack is what Build makes: its code for this app and its shaders. **Export pack…** on a built game's **Storage** tab writes it as one `.zip`, and a build on a computer makes one too ([BUILDER.md](BUILDER.md)).
 
 - For a game that is not built yet, open its sheet and tap **Import pack…** under Build. Pick the `.zip`, or the pack's folder (the one with `pack.tsv` and `shaders/`).
 - When the game is a dump folder or a `.nup`, the pack is checked against that file and the game is ready to play at once.
@@ -973,7 +973,7 @@ Open an issue at https://github.com/igawa6/peanuts-native/issues and pick the fo
 - **Game problem**: a game crashes, freezes, shows a black screen, draws wrong, runs slowly, or its sound, controls or saves misbehave. It asks for the log of that run: hold the game's cover › **Storage** › **Share log** right after the problem, before you start the game again, or Settings › Help › **Share log**. Its file name starts with the game's title ID.
 - **Build problem**: adding a game went wrong (the import, Prepare or the companion fails, stops, never finishes, or the app closes during it). It asks for the `.zip` of **Share log** › **Newest build**, attached as it is.
 - **Setup or app problem**: keys, firmware, the game folder and the library (a missing game, **Wrong version**, **File gone**), storage, installing a driver, a companion or a mod, saves, the second screen, or the app itself.
-- **Desktop builder problem**: building a game on a computer ([BUILDER.md](BUILDER.md)) fails.
+- **Desktop builder problem**: building a game on a computer ([BUILDER.md](BUILDER.md)) fails. A problem with Peanuts Native Builder itself, the Windows app, goes to [its own issues](https://github.com/davdxpx/peanuts-native-builder/issues).
 - **Feature request**: one idea per post; search first and add a 👍 to an existing one.
 
 **Requests for new games are not accepted** as issues, nor requests for another version or DLC of a game: such issues are closed. The games and versions the app supports are in the README's Supported games list.

@@ -464,7 +464,8 @@ def builder_problem():
         'labels': ['bug'],
         'body': [
             md(f'Building on the device? Use **Build problem**. The desktop builder is described in [BUILDER.md]({REPO}/blob/main/peanuts/docs/'
-               'BUILDER.md).\n'
+               'BUILDER.md). A problem with Peanuts Native Builder, the official Windows app, goes to '
+               '[its own issues](https://github.com/davdxpx/peanuts-native-builder/issues).\n'
                'Give paths only as far as they matter, and never attach game files, keys or anything the builder extracted from a game. '
                f'{LANGUAGE}\n'),
             what('What you ran and what happened.'),
