@@ -211,7 +211,7 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 
 ## Yields and spin waits
 
-The yield back-off (`DM_YIELD_BACKOFF`) and the rewriter's spin waits (`patch_nso.py` "Spin waits", `dm_spin_wait` in `hle_thread.c`), with their measurements, are in [development.md](../development.md#power) ("Yield loops", "Spin loops").
+The yield back-off (`DM_YIELD_BACKOFF`), yield pacing (`DM_YIELD_PACE`) and the rewriter's spin waits (`patch_nso.py` "Spin waits", `dm_spin_wait` in `hle_thread.c`), with their measurements, are in [development.md](../development.md#power) ("Yield loops", "Spin loops").
 
 ### Timer slack in guest sleeps (`sleep_precise`)
 

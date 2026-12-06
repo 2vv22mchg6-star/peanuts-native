@@ -886,6 +886,7 @@ DM_XCODE_DERIVED_DATA	developer	Diagnostics			text			both
 DM_XCODE_PROJECT_DIR	developer	Diagnostics			text			both						
 DM_XV_FILE	developer	Diagnostics			text			both						
 DM_YIELD_BACKOFF	developer	Game			text			both						
+DM_YIELD_PACE	developer	Diagnostics			text			both						
 DM_ZBIC_LIB	developer	Diagnostics			text			both						
 NXIMPORT_THREADS	developer	Performance			text			both						
 NX_DEBUG	developer	Diagnostics			text			both						
