@@ -171,6 +171,13 @@
 - **Check:** Well Dweller's `main` decodes to 85,370,056 bytes with segments `0x39680d0 / 0x9f7e74 / 0x9b1930`, every SHA-256 matching; `dm/tools/tests/test_nso.py` checks that a flag-bit-7 module whose segments are not ZBIC is an Error naming ZBIC, that ZBIC segments decode to the LZ4 module's image with each decoder there is, that libzbicdec decodes a committed ZBIC stream of synthetic text (`zbic_synthetic.zbic`, with low-probability counts) and refuses it damaged, that it agrees with the zbic package, and that with neither the Error names both.
 - **Found on:** [Well Dweller](../../dm/games/0100217023F6C000/README.md) (SDK 22.2.0); [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md) (the Android packer).
 
+### A file that is no dump stops the import with only "Tap Retry" (Android)
+
+- **Symptom:** every build stops at once at "Reading the game files": the build log has `import: the importer returned -1: <path>: not an NSP, XCI or NCA`, the input's `base:` line has no `holds …`, and the card says only `The import stopped. Tap Retry.` Retry stops the same way.
+- **Cause:** the file does not begin as a dump does: no PFS0 (NSP), no XCI header at `0x100`, and no NCA header, plain or under the header key (`nx_nca.c` `container_open`). Another kind of file with a game's name, or a download whose first bytes are not written yet, reads so. `dev.peanuts.build.Compressed.failure` gave the card's words only to compressed, cut-off and damaged files, so this one fell through to Retry.
+- **Fix:** `Compressed.failure` takes `: not an NSP, XCI or NCA` too: the card names the file (its name, not the path the importer gives), says it is not a dump the app can read and that it may be another kind of file or an unfinished download, and to copy it again from the player's dump. The code is `FILE_DAMAGED`, the game's sheet with no Retry, as for a cut-off file. A missing header key (`not an NSP or XCI (and no header key to try an NCA)`) is not this case. Check: `peanuts/tests/test_compressed.py`.
+- **Found on:** Pokémon Shield (01008DB008C2C000), a player's base file `… (1).nsp` (9.5 GB) on 0.1.10 (issue #1524). Applies to every game's input files.
+
 ## Packing on the phone
 
 ### Prepare is not offered for a game whose supported build is its base game

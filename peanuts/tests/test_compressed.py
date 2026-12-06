@@ -103,8 +103,18 @@ class Logic(unittest.TestCase):
             'Game.nsz: the base game is damaged: the bytes at 0x4000 of its ExeFS do not match their checksum':
                 'Game.nsz is damaged or incomplete, so Kart was not imported. Nothing was changed. Copy or compress the file again, or build from the uncompressed file.',
         })
+        nodump = (' is not a game dump the app can read, so Kart was not imported. Nothing was changed. It does not begin as an NSP, XCI or NCA file does: it may be'
+                  " another kind of file with a game's name, or a download that has not finished. Copy the file from your own dump again, then build the game again.")
+        cases.update({   # a file that begins as no dump does (nx_nca.c, issue #1524): named by its file name, not the path the importer gives
+            '/storage/emulated/0/Download/Pokemon shield/Pokemon Shield [01008DB008C2C000][v0] (1).nsp: not an NSP, XCI or NCA':
+                'Pokemon Shield [01008DB008C2C000][v0] (1).nsp' + nodump,
+            'Game.xci: not an NSP, XCI or NCA': 'Game.xci' + nodump,
+            'C:\\Games\\Game.nsp: not an NSP, XCI or NCA': 'Game.nsp' + nodump,
+            '/g/game.bin: not an NSP, XCI or NCA': 'A game file' + nodump,
+        })
         for msg, words in cases.items():
             self.assertEqual(self.java('fail', msg, 'Kart', 1), words, msg)
+        self.assertEqual(self.java('fail', 'Game.nsp: not an NSP or XCI (and no header key to try an NCA)', 'Kart', 1), 'null', 'no header key: a keys problem, not the file')
         self.assertEqual(self.java('fail', 'Game.nsz: abc.ncz does not match its checksum', 'Kart', 0),
                          'Game.nsz is damaged or incomplete, so Kart was not imported. Copy or compress the file again, or build from the uncompressed file.', 'the old .nup was deleted first: not "nothing was changed"')
         self.assertEqual(self.java('fail', 'abc.nca is not in /g/Game.nsp', 'Kart', 1), 'null', 'not about a compressed file: the message as it was')
