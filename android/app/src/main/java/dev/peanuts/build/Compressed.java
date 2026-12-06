@@ -82,6 +82,15 @@ public final class Compressed {
             return fileIn(message, "A game file") + " is damaged, so " + game + " was not imported." + same
                     + " Its contents do not match the checksums inside it, so it changed when it was copied or downloaded. Copy the file again, or dump it again from"
                     + " your console, then build the game again.";
+        // PEANUTS (#1697, #1745, #1750): a title's meta NCA that does not read as an NCA, which the importer tells apart by the file's other NCAs (nx_nca.c
+        // meta_not_nca). The card said "Tap Retry", which never helps; one whose keys read none of the file's NCAs is Compressed.keys'
+        if (m.contains("does not read as an nca") && m.contains("other ncas read with the same keys"))
+            return fileIn(message, "A game file") + " is damaged, so " + game + " was not imported." + same + " One part of it does not read as game data, while its"
+                    + " other parts read with your keys, so your keys are fine. It likely changed when it was copied or downloaded. Copy the file again, or dump it again"
+                    + " from your console, then build the game again.";
+        if (m.contains("does not read as an nca") && m.contains("header is not encrypted"))
+            return fileIn(message, "A game file") + " was changed by a tool after it was dumped, so " + game + " was not imported." + same + " Its parts are stored"
+                    + " decrypted, and the app reads game files only as the console dumps them. Dump the game again from your console, then build the game again.";
         if (!compressed) return null;
         if (m.contains("keys inside"))
             return file + " does not match your keys, so " + game + " was not imported." + same + " Compress the game again from your own dump, or build from the uncompressed file.";
@@ -98,6 +107,15 @@ public final class Compressed {
      */
     public static String keys(String message, String name, boolean unchanged) {
         if (message == null) return null;
+        // PEANUTS (#1697, #1745, #1750): no NCA of the file reads with the keys' header key (nx_nca.c meta_not_nca): the keys, or a file that is no dump.
+        // A player whose keys build other games has the second; new keys mend the first, then Retry
+        if (message.contains("(wrong header key, or not a dump?)")) {
+            String game = name == null || name.isEmpty() ? "the game" : name;
+            return fileIn(message, "A game file") + " does not open with your keys, so " + game + " was not imported." + (unchanged ? " Nothing was changed." : "")
+                    + " None of its parts read with your keys. If those keys build your other games, the file is not a dump the app can"
+                    + " read, so dump the game again from your console. If no game builds, dump the keys again from your console, pick them in Settings › Console ›"
+                    + " Keys, then tap Retry.";
+        }
         int k = message.indexOf("prod.keys has no ");
         if (k < 0) return null;
         String key = message.substring(k + 17).split("[\\s(]", 2)[0], game = name == null || name.isEmpty() ? "the game" : name;
