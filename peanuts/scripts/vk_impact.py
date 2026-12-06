@@ -14,6 +14,7 @@ are the same: a revision that changes no chain file reuses every result. Game fi
   --every N    every Nth shader of the game's set and the pixel shaders paired with them: a sample, faster; the counts are the sample's
   --publish    after a full build, dm/games/<title ID>/vk_delta.tsv of this checkout from <head>'s library (vk_android_build.py --publish-delta, which wants
                <head>'s tools to be this checkout's), with a from row for the merge base's: the run that counts the changes writes the manifest too
+Each revision's scripts/pack_android.py runs this file's build steps, so the merge base must have them (0.1.9 and later do).
 Needs what the shaders step needs: Python 3.14 (zstd) with lz4, the .NET 10 runtime, and spirv-val (or SPIRV_VAL naming SPIRV-Tools' shared library).
 """
 import argparse, collections, hashlib, json, os, re, subprocess, sys, tarfile
@@ -213,4 +214,5 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    try: sys.exit(main(sys.argv[1:]))
+    except RuntimeError as e: sys.exit(f'[RED] vk_impact.py: {e}')   # git's own message (a revision without the game's profile, say), not a traceback
