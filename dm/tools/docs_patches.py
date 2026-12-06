@@ -248,13 +248,8 @@ SWITCH_BINDING = [
 # prints the counts and peanuts/tests/test_game_ids.py fails on either.
 OPTION_SETTINGS = {'pso_async': 'DM_VK_PSO_ASYNC'}   # `recommend` settings that are one DM_ switch of the host: their recommend rows are ledgered as option rows
 OPTION_CLASSES, PATCH_CLASSES = ('choice', 'repair'), ('enhance', 'repair')
-_IMG_FLOAT = {'class': 'repair', 'what': "integer storage images the translator declared for a raw surface access, bound to float textures, read and written as float images in the texture's own format (vka_draw.c img_retype; off: the class twin views)",
-              'why': 'the translucency lighting volume compute shader bdb8115dd17093e7 wrote NaN into its RGBA16F volumes through integer images, so fire flashed blue-white (#489); the Switch hands the bits over',
-              'retire': 'translator and replay: storage images typed from the bound texture for every game (the float direction of img_retype on by default after the multi-game check); then the option and its recommend row go'}
 _PSO_ASYNC = "Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm"
 OPTION_LEDGER = [   # (title ID, row, entry)
-    ('0100606026F12000', 'DM_VK_IMG_FLOAT', _IMG_FLOAT),
-    ('0100B8A026F14000', 'DM_VK_IMG_FLOAT', _IMG_FLOAT),
     ('0100ACD0163D0000', 'DM_VK_ONE_LANE', {'class': 'repair', 'what': "the profile's subgroup_one_lane shaders run with one-invocation subgroups on any driver (vka_shader.c one_lane_env; by default only on Qualcomm's driver)",
      'why': 'the tile pass (752e5bf8b7496d94) and its helper (da62b52f4641ad83) give wrong per-tile results on Turnip with their subgroup operations: grey 16-pixel squares on the roads',
      'retire': "translator or replay: find whether the translated subgroup operations or Turnip's are wrong; a translator fix for every shader, or a driver-keyed default in the replay instead of a profile row"}),
