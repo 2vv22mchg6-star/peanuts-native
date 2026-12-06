@@ -181,9 +181,9 @@ class Verify(unittest.TestCase):
 
     def test_seven_columns_before_0_2(self):
         m = self.t.manifest()
-        self.assertEqual({len(line.split('\t')) for line in m.read_text().splitlines() if not line.startswith('#')}, {7}, 'what the kits.py of 0.1.x reads')
+        self.assertEqual({len(line.split('\t')) for line in m.read_text(encoding='utf-8').splitlines() if not line.startswith('#')}, {7}, 'what the kits.py of 0.1.x reads')
         head, rows = kits.read_manifest(m)
-        m.write_text(kits.manifest_text(head['line'], {g: dict(r, baseline=0) for g, r in rows.items()}))
+        m.write_bytes(kits.manifest_text(head['line'], {g: dict(r, baseline=0) for g, r in rows.items()}).encode())
         self.assertProblem(f'{A}: its manifest row has a baseline, which a manifest of {V} has not')
 
     def test_baseline_window(self):
@@ -445,12 +445,12 @@ class Baselines(unittest.TestCase):
 
     def test_right(self):
         self.assertEqual(kits.verify(self.t.root, self.t.d, complete=True), [])
-        self.assertEqual({len(line.split('\t')) for line in self.m.read_text().splitlines() if not line.startswith('#')}, {8})
+        self.assertEqual({len(line.split('\t')) for line in self.m.read_text(encoding='utf-8').splitlines() if not line.startswith('#')}, {8})
 
     def test_columns(self):
         head, rows = kits.read_manifest(self.m)
         self.assertEqual(rows[A]['baseline'], 0)
-        self.assertEqual(kits.manifest_text(head['line'], rows), self.m.read_text(), 'written back as nxKits writes it')
+        self.assertEqual(kits.manifest_text(head['line'], rows), self.m.read_text(encoding='utf-8'), 'written back as nxKits writes it')
         for bad in ('x', '-1', '', '07', '1000000', '1\tmore'):
             self.t.manifest({**self.t.rows, A: {**self.t.rows[A], 'baseline': bad}})
             with self.assertRaises(kits.Problem, msg=bad):
