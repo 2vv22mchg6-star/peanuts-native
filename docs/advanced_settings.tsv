@@ -93,6 +93,7 @@ DM_FPSLOCKER_INTERVAL	developer	Performance			text			both
 DM_FPSLOCKER_OWNED	developer	Performance			text			both						
 DM_FPSLOCKER_PLAN	developer	Performance			text			both						
 DM_FPS_DECOUPLE	developer	Performance			text			both						
+DM_FPS_ELAPSED_STEP	internal	Performance			text			both						Android: a profile's fps_step_elapsed
 DM_FPS_HOLD	developer	Performance			text			both						
 DM_FPS_HOLD60	developer	Performance			text			both						
 DM_FPS_LIMIT	advanced	Performance	Frame rate cap		toggle			game		Game settings > Frame rate cap				

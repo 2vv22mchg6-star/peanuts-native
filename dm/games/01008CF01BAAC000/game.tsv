@@ -9,6 +9,8 @@ program_id	01008CF01BAAC000
 name	The Legend of Zelda: Echoes of Wisdom
 ipa	TheLegendOfZeldaEchoesOfWisdom.ipa
 app_category	public.app-category.adventure-games
+# Stops at boot with Android's fallback font (it lacks U+25A1 and the game dereferences a null glyph): the launcher asks for the firmware first (dev.peanuts.ui.FontGate)
+needs_firmware_fonts	1
 # The right stick rotates the dungeon camera (checked on the Mac).
 pad_layout	full
 

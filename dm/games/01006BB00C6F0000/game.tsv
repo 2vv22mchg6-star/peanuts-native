@@ -13,6 +13,9 @@ program_id	01006BB00C6F0000
 name	The Legend of Zelda: Link's Awakening
 ipa	ZeldaLinksAwakening.ipa
 app_category	public.app-category.adventure-games
+# Console mode: handheld by default although the game starts docked: its 1920x1080 frame took the AYN Thor GPU 15 ms at the 90th percentile and play dipped to 50 fps; handheld holds 60
+screen_mode_handheld	always
+screen_mode_note	Docked is 1080p and dips below 60 fps on some devices.
 
 # ---- Versions ----
 # only the merged 1.1.0 copy is extracted; the base game's own build IDs are added when needed

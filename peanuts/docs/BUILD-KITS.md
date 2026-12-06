@@ -50,7 +50,7 @@ A signed index of the app's version may add games the APK does not list. Trust i
 and the history, a community kit is signed by the maintainer, and there is no unsigned way in. A kit is data only, so only a game whose profile has
 no `patches.py` can come this way; a game with profile code needs an app release.
 
-- **The row.** Each game's `NX_PROFILES` row ends with two columns: column 47 is `handheld` when the profile says `op_mode handheld`, column 48
+- **The row.** Each game's `NX_PROFILES` row has two columns for this: column 47 is `handheld` when the profile says `op_mode handheld`, column 48
   is `1` when the profile has a `patches.py` (`build.gradle` `opModeOf`, `codeOf`). `Kits.overlay` adds a game the APK lacks only from a row with
   as many columns as the APK's rows and an empty column 48. Any other row is skipped, and the build log names it and says why
   (`build kits: the index does not add <title ID>: ...`). The APK's own rows come first, in its order, then the added games in the index's order.
@@ -59,7 +59,8 @@ no `patches.py` can come this way; a game with profile code needs an app release
   `Upstream.profiles` (the library and `LibraryScanner`) and `FrontendFolder`. Only `Profile.kitAdded` reads the APK's own table, to tell the
   added games apart.
 - **What the APK compiles per game.** `ScreenMode` keeps `BuildConfig.NX_PEANUTS_HANDHELD` for the APK's games and reads column 47 for an
-  added game. Title-ID cases in the launcher (`ScreenMode`, `FontGate`, `GameEnv`) do not apply to an added game.
+  added game. The Console mode facts and the firmware-font check (`screen_mode_*`, `needs_firmware_fonts`: `Profile` columns 50-53) are columns of the
+  row too, so they apply to an added game as to the APK's.
 - **The build.** The game's kit comes through the manifest as for any game (`Kits.fetch`). `Kits.place` makes the game's folder in the unpacked
   tools, which a remote `tools.zip` lacks for it. The packer's steps take the kit's `profile.bin`, seed and programs (`GenericProfile`), and the
   pack's code check reads the kit's `game.tsv` (`PackCheck`, `Kits.gameTsv`). After the build, play uses what the pack keeps (`<pack>/kit/`).

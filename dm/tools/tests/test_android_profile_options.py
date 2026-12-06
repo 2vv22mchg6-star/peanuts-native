@@ -67,7 +67,7 @@ class OptionTsv(unittest.TestCase):
         self.assertIn("needs=", gradle)
         # PEANUTS: group= is written as a <key>=<value> token only when set, so an option without a group keeps the 7-field encoding
         self.assertIn("(group ? ['group=' + group] : [])", gradle)
-        self.assertIn("tsvRows(g, 'thermal_cap').isEmpty() ? '' : '1', optionGroupsOf(g), localPlayOf(g), androidThreadTuningOf(g), opModeOf(g), codeOf(g), ueMallocOf(g)].join", gradle)   # PEANUTS: local_play after option groups, op_mode and code (47, 48), ue_malloc (49)
+        self.assertIn("tsvRows(g, 'thermal_cap').isEmpty() ? '' : '1', optionGroupsOf(g), localPlayOf(g), androidThreadTuningOf(g), opModeOf(g), codeOf(g), ueMallocOf(g), screenModeFreeOf(g)", gradle)   # PEANUTS: local_play after option groups, op_mode and code (47, 48), ue_malloc (49); later columns follow: test_android_screen_mode_facts
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

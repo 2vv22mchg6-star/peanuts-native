@@ -13,6 +13,8 @@ program_id	01006B601380E000
 name	Kirby's Return to Dream Land Deluxe
 ipa	KirbysReturnToDreamLandDeluxe.ipa
 app_category	public.app-category.games
+# Crashed at boot with Android's fallback font: the launcher asks for the firmware first (dev.peanuts.ui.FontGate)
+needs_firmware_fonts	1
 
 # ---- Versions ----
 build	v0	1.0.0	main=fa24ea3c3a512c072a2062556c9c9692	subsdk0=d0f13015e5badf2243d60a2bc9b978dd	sdk=3644a6760469451cabc99f00c540acc2
