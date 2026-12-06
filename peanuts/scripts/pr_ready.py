@@ -707,8 +707,11 @@ def impact_analysis(base, head, vk_work=None):
     vk_impact.py measured (vk_work) or how to measure them"""
     status = dict(reversed(l.split('\t', 1)) for l in git('diff', '--no-renames', '--name-status', f'{base}...{head}').splitlines())
     paths = [p for p, st in status.items() if st != 'D']
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import vk_impact
+    vk = vk_impact.impact_lines(vk_work, base, head, paths)   # every changed path: the split's dm/tools/romfs.py or ios_metal.py is not every-game code
     shared = sorted(p for p in paths if EVERY_GAME.match(p) and not TESTS.search(p))
-    if not shared: return []
+    if not shared: return vk
     own = {PROFILE.match(p).group(1) for p in paths if PROFILE.match(p)}
     all_profs = load_profiles(head)
     areas, affected, narrowest = [], {}, None
@@ -736,9 +739,7 @@ def impact_analysis(base, head, vk_work=None):
         lines.append('suggested regression check (1 game): pick 1 unaffected release game that exercises the changed path')
     lines.append('follow your changes through that game (or another affected release game you have on hand) and post the regression findings in the PR'
                  ' (code path exercised, what you ran, and whether anything changed)')
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import vk_impact
-    return lines + vk_impact.impact_lines(vk_work, base, head, shared)
+    return lines + vk
 
 
 # The modular guardrails (peanuts/docs/ARCHITECTURE.md, "Guardrails"): warnings for one release, then must-fix
@@ -803,6 +804,15 @@ def code_form(text):
     return ast.dump(tree)
 
 
+def chain_test(rev):
+    """The chain guardrail's test of a path: named by a file list of CHAIN_LISTS at <rev>, or CHAIN_FALLBACK when <rev> has none"""
+    entries = []
+    for path, name in CHAIN_LISTS:
+        got = listed_files(rev, path, name, os.path.dirname(os.path.dirname(path)))
+        if got: entries += got
+    return (lambda p: in_list(p, entries)) if entries else (lambda p: bool(CHAIN_FALLBACK.match(p)))
+
+
 def guard_findings(base, head, body=None):
     """Warnings for the modular contract: game IDs added to shared code, switch keys without a user or a ledger row, shared runtime
     changes that need the maintainer's multi-game check, shader chain changes without a per-game impact table"""
@@ -842,12 +852,8 @@ def guard_findings(base, head, body=None):
                 warn.append(('key', f'new key {k}: no ledger row in dm/tools/docs_patches.py SWITCH_BINDING (what, now, goal, purpose, why);'
                                     ' goal host needs the condition that removes it and the owner\'s OK, goal game needs the game to boot'
                                     ' without it; or ask for a core fix with the "Core fix request" issue form'))
-    chain_entries = []
-    for path, name in CHAIN_LISTS:
-        got = listed_files(head, path, name, os.path.dirname(os.path.dirname(path)))
-        if got: chain_entries += got
     rewriter = listed_files(head, REWRITER_LIST[0], REWRITER_LIST[1], 'dm/tools') or []
-    is_chain = (lambda p: in_list(p, chain_entries)) if chain_entries else (lambda p: bool(CHAIN_FALLBACK.match(p)))
+    is_chain = chain_test(head)
     profiles = any(PROFILE.match(p) for p in paths)   # with a profile the split rule already sends the PR back
     def real_change(p):
         return any(t.strip() and not t.strip().startswith(('//', '/*', '*', '#')) for _, t in files[p][1]) or bool(files[p][2])
@@ -871,7 +877,8 @@ def guard_findings(base, head, body=None):
     chain = [p for p in paths if is_chain(p)]
     if chain and not (body and IMPACT_TABLE.search(body)):
         warn.append(('chain', f'shader chain change ({", ".join(chain[:3])}): the PR body needs a per-game impact table (which games\''
-                              ' shader entries change and how many; pr_ready.py --impact names the games the change reaches, add the counts)'))
+                              ' shader entries change and how many: peanuts/scripts/vk_impact.py counts them in each game you have, then'
+                              ' pr_ready.py --impact --vk-work <its --work folder> prints the table to paste; the impact analysis names the command)'))
     return warn
 
 

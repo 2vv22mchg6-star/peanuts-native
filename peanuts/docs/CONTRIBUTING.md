@@ -325,7 +325,9 @@ that), the capture boot collects them, and the second pass builds the full libra
   and commit authors not on a `users.noreply.github.com` address, and ends with the checks no script can make (device runs on both drivers, gameplay,
   fps). When a branch touches shared code, it also prints a separate non-blocking impact analysis (also runnable on its own with `--impact`) that
   counts affected release and source-built profiles, suggests 1 game to regression-check, and asks you to post the regression findings in the PR after
-  following through the changes. A PR stacked on another runs it with `--base` set to that PR's head (and `--body` for its description).
+  following through the changes; for a shader chain change, the per-game impact table of the games `peanuts/scripts/vk_impact.py` measured
+  (`--vk-work <its --work folder>`), or the command that measures them. A PR stacked on another runs it with `--base` set to that PR's head (and
+  `--body` for its description).
 
 ### Publishing rules (strict, checked before every push)
 

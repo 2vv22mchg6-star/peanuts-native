@@ -53,6 +53,7 @@ that L3 reaches zero and L1 shrinks as core gaps are fixed. L1 counts every ledg
 - `key`: a new `game.tsv` key without a profile that sets it, or without its ledger row.
 - `regress`: a change to shared runtime code: list in the pull request the games you ran it on; the maintainer adds the multi-game
   check before it lands (a warning, not yet a required check).
-- `chain`: a shader chain change without a per-game impact table in the pull request body (today a text check only).
+- `chain`: a shader chain change without a per-game impact table in the pull request body (today a text check only;
+  `peanuts/scripts/vk_impact.py` measures the games the author has and `pr_ready.py --impact --vk-work` prints the table).
 - `rewriter`: an edit of only comments, docstrings or formatting to a rewriter file without its `dm/tools/rewriter_equiv/` copy (whose
   output the author checks is the same), which would make every pack rewrite.

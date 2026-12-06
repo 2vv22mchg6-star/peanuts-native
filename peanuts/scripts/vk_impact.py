@@ -20,8 +20,9 @@ import argparse, collections, hashlib, json, os, re, subprocess, sys, tarfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-# what can change a game's library: the translator and the chain's tools (DMSH_CHAIN, DMSH_VK_CHAIN), the ABI headers, and the split that makes its package
-CHAIN = re.compile(r'^(dm/gfx/tools/(dmsh_|vk_android_|shader_split)|dm/gfx/nvn/dmsh_|dm/third_party/ryujinx/|dm/tools/(romfs|nup)\.py$)')
+# what can change a game's library: the translator and the chain's tools (DMSH_CHAIN, DMSH_VK_CHAIN: ios_metal.py is in its files, so it moves every library's
+# version), the ABI headers, and the split that makes its package. It holds every file pr_ready.py's chain guardrail counts (test_vk_impact checks it)
+CHAIN = re.compile(r'^(dm/gfx/tools/(dmsh_|vk_android_|shader_split)|dm/gfx/nvn/dmsh_|dm/third_party/ryujinx/|dm/tools/(romfs|nup)\.py$|dm/ios/tools/ios_metal\.py$)')
 TREE_PARTS = ('scripts', 'dm', 'peanuts/scripts')
 REPORT_HEAD = '# vk_impact.py: the Android shader library entries of the games built here, merge base against head (counts only)'
 
@@ -143,8 +144,8 @@ def impact_lines(work, base, head, paths, cwd=None):
     mb, h = revs(base, head, cwd)
     rp = report_path(work, mb, h) if work else None
     if not rp or not rp.is_file():
-        return [f'translator entries: not measured. For each game you have: peanuts/scripts/vk_impact.py {mb[:12]}..{h[:12]} --game <dump folder or .nup> --work <dir>, '
-                'then add --vk-work <dir> here (CONTRIBUTING.md, "The shader chain")']
+        return [f'translator entries: not measured. For each game you have: peanuts/scripts/vk_impact.py {mb[:12]}..{h[:12]} --game <dump folder or .nup> --work <dir> '
+                '--every 25 (a sample; without --every, the whole library), then add --vk-work <dir> here (CONTRIBUTING.md, "The shader chain")']
     vb, vh, rows = read_report(rp)
     show = lambda p: subprocess.run(['git', 'show', f'{h}:{p}'], cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace')
     release = set(show('peanuts/release-titles.txt').stdout.split())

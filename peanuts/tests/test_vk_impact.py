@@ -13,6 +13,7 @@ sys.path.insert(0, str(REPO / 'peanuts/scripts'))
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 import vk_android_delta as delta  # noqa: E402
 import vk_impact  # noqa: E402
+import pr_ready  # noqa: E402
 
 G, H = '0100000000000A00', '0100000000000B00'
 NOREPLY = '1+tester@users.noreply.github.com'
@@ -72,11 +73,21 @@ class ImpactLines(unittest.TestCase):
     def commit(self, msg):
         self.git('add', '-A'); self.git('commit', '-q', '-m', msg)
 
-    def impact(self, *extra):
-        r = subprocess.run([sys.executable, str(REPO / 'peanuts/scripts/pr_ready.py'), '--base', 'base', '--impact', *extra, 'HEAD'], cwd=self.repo,
+    def pr_ready(self, *args):
+        r = subprocess.run([sys.executable, str(REPO / 'peanuts/scripts/pr_ready.py'), '--base', 'base', *args, 'HEAD'], cwd=self.repo,
                            capture_output=True, text=True, encoding='utf-8')
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
         return r.stdout
+
+    def impact(self, *extra):
+        return self.pr_ready('--impact', *extra)
+
+    def measured(self, work):
+        """a report of two games in <work> for base..HEAD, as vk_impact.py writes it"""
+        mb, head = vk_impact.revs('base', 'HEAD', self.repo)
+        c = {'entries': 100, 'changed': 7, 'new': 0, 'gone': 0, 'failing': 1, 'stages': {'pixel': 5, 'vertex': 2}}
+        vk_impact.write_report(vk_impact.report_path(work, mb, head), mb, head, ('111111111111', '222222222222'),
+                               {G: (1, c), H: (25, {**c, 'changed': 0, 'failing': 0, 'stages': {}})})
 
     def test_not_measured_then_measured(self):
         self.write('dm/host/hle_x.c', 'int a;\n')
@@ -87,18 +98,51 @@ class ImpactLines(unittest.TestCase):
         mb, head = vk_impact.revs('base', 'HEAD', self.repo)
         self.assertIn(f'translator entries: not measured. For each game you have: peanuts/scripts/vk_impact.py {mb[:12]}..{head[:12]}', self.impact())
         with tempfile.TemporaryDirectory() as work:
-            c = {'entries': 100, 'changed': 7, 'new': 0, 'gone': 0, 'failing': 1, 'stages': {'pixel': 5, 'vertex': 2}}
-            vk_impact.write_report(vk_impact.report_path(work, mb, head), mb, head, ('111111111111', '222222222222'),
-                                   {G: (1, c), H: (25, {**c, 'changed': 0, 'failing': 0, 'stages': {}})})
+            self.measured(work)
             out = self.impact('--vk-work', work)
         self.assertIn('shader impact of the translator (vk_impact.py, library v-111111111111 against v-222222222222): 1 of 2 local game(s) change', out)
         self.assertIn('| game | title ID | kind | route | entries changed | stages | new | gone | no longer built | sample |', out)
         self.assertIn(f'| Release Game | {G} | release | yes | 7 of 100 | pixel 5, vertex 2 | 0 | 0 | 1 | all |', out)
         self.assertIn(f'| Source Game | {H} | source-built | no | 0 of 100 | - | 0 | 0 | 0 | every 25th |', out)
         self.assertIn(f'run their routes: {G}', out)
-        # pasted into a pull request body, it is a per-game impact table: the word impact, then table rows that start a line (indented as pr_ready prints them)
-        self.assertRegex(out, r'(?is)\bimpact\b.*\n\s*\|[^\n]*\|')
         self.assertRegex(out, r'\n\s*\n\s*\| game \|', 'an empty line before the table, so Markdown sees a table')
+
+    def test_pasted_table_answers_the_chain_guardrail(self):
+        # one path: the chain guardrail names the tool, and what pr_ready.py --impact --vk-work prints, pasted as the body, is the table it asks for
+        self.write('dm/gfx/tools/vk_android_spv.py', '# a pass, changed\n')
+        self.commit('a translator pass')
+        out = self.pr_ready()
+        self.assertIn('chain: shader chain change (dm/gfx/tools/vk_android_spv.py)', out)
+        self.assertIn('peanuts/scripts/vk_impact.py counts them', out)
+        self.assertIn('translator entries: not measured. For each game you have: peanuts/scripts/vk_impact.py', out)
+        with tempfile.TemporaryDirectory() as work:
+            self.measured(work)
+            table = self.impact('--vk-work', work)
+        self.assertRegex(table, pr_ready.IMPACT_TABLE)
+        body = self.repo.parent / f'{self.repo.name}-body.md'
+        self.addCleanup(lambda: body.unlink(missing_ok=True))
+        body.write_text('What and why: a translator pass.\n\n' + table, encoding='utf-8')
+        self.assertNotIn('chain: shader chain change', self.pr_ready('--body', str(body)))
+
+    def test_split_tools_reach_the_report(self):
+        # the split's romfs.py is not every-game code, yet it makes every package: the impact analysis still says how to measure it
+        self.write('dm/tools/romfs.py', '# a reader\n')
+        self.commit('the split')
+        self.assertIn('translator entries: not measured', self.impact())
+
+
+@unittest.skipUnless(shutil.which('git') and (REPO / '.git').exists(), 'needs git and this checkout')
+class GuardrailFiles(unittest.TestCase):
+    def test_chain_holds_every_file_the_guardrail_counts(self):
+        # a change pr_ready.py's chain guardrail asks a table for is one vk_impact.py measures and pr_ready.py --impact reports
+        cwd = os.getcwd()
+        os.chdir(REPO)   # pr_ready.py's git runs in the current folder
+        self.addCleanup(os.chdir, cwd)
+        is_chain = pr_ready.chain_test('HEAD')
+        files = subprocess.run(['git', 'ls-files', '-z'], capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\0')
+        counted = [p for p in files if is_chain(p)]
+        self.assertGreater(len(counted), 20)
+        self.assertEqual([p for p in counted if not vk_impact.CHAIN.match(p)], [])
 
 
 if __name__ == '__main__':
