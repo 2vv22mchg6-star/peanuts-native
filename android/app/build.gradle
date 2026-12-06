@@ -430,7 +430,7 @@ def cheatsOf = { String game -> tsvRows(game, 'cheats').isEmpty() ? '' : '1' }
 def timeOfDayOf = { String game -> tsvRows(game, 'time_of_day').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }   // the Game tab's Time of day row only for profiles whose day/night cycle follows the user clock
 // PEANUTS: the profile's op_mode handheld as a column ("handheld", or empty): handheldGames below is compiled for nxGames only, so a game a build kit adds
 // (Kits.overlay, not in the APK's table) says it in its index row (ScreenMode.handheld). And whether the profile has code ("1" with a patches.py): code comes only with
-// an APK, so the app refuses a build kit index row that would add such a game (Kits.overlay), and kits.py makes none
+// an APK, so the app refuses a build kit index row that would add such a game (Kits.overlay), and kits.py makes none. A patches.tsv is data (its kit carries it): not code
 def opModeOf = { String game -> tsvRows(game, 'op_mode').any { it.size() > 1 && it[1].trim() == 'handheld' } ? 'handheld' : '' }
 def codeOf = { String game -> new File(repo, "dm/games/$game/patches.py").isFile() ? '1' : '' }
 // PEANUTS: include each game's supported options in the launcher profile.
@@ -713,7 +713,7 @@ if (nxPackEngine == 'native') {
             // PEANUTS: the phone packer needs neither the development notes nor the host's prewarm seeds (assets/profiles or compiled into the host).
             exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin', 'dm/games/*/pc_build.tsv'   // PEANUTS: vk_programs.bin (the .programs asset, below)
             include 'dm/games/*/patches.py'   // every profile's rewriter patches: patch_nso.py lists them all in build_src.sha256, as on the Mac
-            include 'dm/games/*/patches.tsv'   // and their tables as data, which the rewrite key hashes (PackCheck reads both from tools.zip; a kit carries its game's copy too)
+            if (nxKits != 'remote') include 'dm/games/*/patches.tsv'   // and their tables as data, which the rewrite key hashes (PackCheck). PEANUTS: remote: the game's kit carries its patches.tsv (Kits.place puts it, PackCheck reads it there), never tools.zip: a copy here could differ from the kit's
             exclude 'dm/games/*/mod_ports/**'   // PEANUTS: a mod port comes as its mod kit (nxModKitsAssets below), never with the packer's tools
             include 'dm/gfx/tools/*.py', 'dm/gfx/tools/*.lock', 'dm/gfx/tools/*.metal', 'dm/gfx/tools/*.tsv', 'dm/gfx/tools/dmsh_xlate/Program.cs', 'dm/gfx/tools/dmsh_xlate/*.csproj'
             // the other files DMSH_CHAIN hashes (dmsh_chain.py FILES): vk_android_build.py recomputes the version on the phone
@@ -916,6 +916,8 @@ if (nxGenericHost) {
             project.delete(baked); baked.mkdirs()
             new File(baked, 'manifest.tsv').text = manifest
             new File(baked, 'index.tsv').setText(kitIndex, 'UTF-8')
+            // the SHA-256 of each game's patches.tsv (its patch tables), which a remote tools.zip lacks: a kit file no manifest names must have the app's own (Kits.uncheckedProblem)
+            new File(baked, 'patches-sha256.tsv').text = (['# patch tables\tformat 1'] + nxGames.findAll { new File(repo, "dm/games/$it/patches.tsv").isFile() }.collect { g -> "$g\t${sha(new File(repo, "dm/games/$g/patches.tsv").bytes)}" }).join('\n') + '\n'
             def history = new ProcessBuilder(['python3', new File(repo, 'peanuts/scripts/kits.py').path, 'history', new File(baked, 'history.tsv').path]).redirectErrorStream(true).start()
             def said = history.inputStream.text
             if (history.waitFor() != 0) throw new GradleException("build kit history: $said")

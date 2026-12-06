@@ -23,7 +23,8 @@ import java.util.zip.ZipInputStream;
  * <li>{@link #code} (slower: hashes the modules, so it runs off the main thread): the pack's code was rewritten by this APK's rewriter. The key
  *     scripts/pack_android.py writes as &lt;module&gt;.android.key (rewrite_key: the rewriter's files, the module, the profile's patches.py, patches.tsv and game.tsv's build rows) is
  *     computed here (RewriteKey, which also accepts a key made with an earlier rewriter file of identical output, dm/tools/rewriter_equiv, and one of the earlier
- *     formula over the whole game.tsv, the APK's or the pack's copy when its build rows are the APK's) from the tools in the APK (assets/pack/tools.zip) and the folder's module. Another key is not an error: a pack made by an earlier commit
+ *     formula over the whole game.tsv, the APK's or the pack's copy when its build rows are the APK's) from the tools in the APK (assets/pack/tools.zip) and the folder's module
+ *     (a remote APK: with the game's game.tsv and patches.tsv from its build kit on the phone, as Kits.place gave them to the build). Another key is not an error: a pack made by an earlier commit
  *     usually runs; the card says so and Prepare again brings the code up to date (the shaders are kept).</li>
  * </ul>
  */
@@ -92,6 +93,8 @@ final class PackCheck {
         }
         File gt = new File(p.dir, "game.tsv");   // the pack's copy: an earlier key may have been made with it (RewriteKey)
         id.append('|').append(gt.length()).append(':').append(gt.lastModified());
+        File kit = dev.peanuts.build.Kits.kit(c, p.titleId);   // PEANUTS: a remote APK makes the key from the game's kit (codeNow): another kit, another verdict
+        if (kit != null) id.append('|').append(kit.getName()).append(':').append(kit.length()).append(':').append(kit.lastModified());
         synchronized (codeCache) {
             if (codeCache.containsKey(id.toString())) return codeCache.get(id.toString());
         }
@@ -127,12 +130,14 @@ final class PackCheck {
         Map<String, byte[]> t = tools(c);
         if (t == null) return null;
         String gd = "dm/games/" + p.titleId + "/";
-        if (!t.containsKey(gd + "game.tsv")) {   // the APK carries the profiles of its own games only: another game's pack is not this APK's to judge
-            byte[] kitGt = dev.peanuts.build.Kits.gameTsv(c, p.titleId);   // PEANUTS: but a game a build kit added (Kits.overlay) has its game.tsv in its kit, the one its build placed
-            if (kitGt == null) return null;
-            t = new HashMap<>(t);
-            t.put(gd + "game.tsv", kitGt);
-        }
+        if (dev.peanuts.build.Kits.remote()) {
+            // PEANUTS: a remote APK's build hashed the game's folder as Kits.place left it: the kit's game.tsv and patches.tsv (a remote tools.zip has no patches.tsv,
+            // and a kit fix may change either), the APK's patches.py. So the key is made from the same kit (the unchecked one, the pinned one the build took, else the
+            // manifest's); without it on the phone the key cannot be told. This also covers a game a build kit added (Kits.overlay), whose game.tsv tools.zip lacks
+            Map<String, byte[]> kit = dev.peanuts.build.Kits.keyFiles(c, p.titleId);
+            if (kit == null || !kit.containsKey(gd + "game.tsv")) return null;
+            t = RewriteKey.placed(t, gd, kit);
+        } else if (!t.containsKey(gd + "game.tsv")) return null;   // the APK carries the profiles of its own games only: another game's pack is not this APK's to judge
         byte[] packGt = null;   // the game.tsv the pack was made with (pack_android.py copies it after the rewrite): an earlier formula's key counts with it (RewriteKey)
         File gf = new File(p.dir, "game.tsv");
         try { if (gf.isFile()) packGt = Files.readAllBytes(gf.toPath()); } catch (IOException e) { packGt = null; }
@@ -178,7 +183,10 @@ final class PackCheck {
         return out;
     }
 
-    /** dm/tools/*.py, dm/tools/rewriter_equiv/* and dm/games/&lt;id&gt;/{patches.py,patches.tsv,game.tsv} from assets/pack/tools.zip; null without it (-PnxPackEngine=fake) */
+    /**
+     * dm/tools/*.py, dm/tools/rewriter_equiv/* and dm/games/&lt;id&gt;/{patches.py,patches.tsv,game.tsv} from assets/pack/tools.zip; null without it (-PnxPackEngine=fake).
+     * A remote tools.zip has each game's game.tsv and patches.py only: codeNow takes the rest from the game's kit
+     */
     private static synchronized Map<String, byte[]> tools(Context c) {
         if (tools != null) return tools;
         Map<String, byte[]> out = new HashMap<>();

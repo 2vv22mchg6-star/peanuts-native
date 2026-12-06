@@ -4,7 +4,8 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
 
   kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]
       ./gradlew nxKits for the release's games (android/app/gradle.properties' nxGames, as the release APK) or these, with the fake pack engine (no stage).
-      --add: and these games, which the APK does not list: the signed index adds them (Kits.overlay). Only a data-only profile, without patches.py.
+      --add: and these games, which the APK does not list: the signed index adds them (Kits.overlay). Only a data-only profile, without patches.py
+      (its patch tables as data, patches.tsv, are in its kit).
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
       each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules; --twice runs
       nxKits twice first and wants the same bytes both times.
@@ -125,9 +126,13 @@ def rules(repo):
         tools, kits = block(g, "tasks.register('nxPackTools', Zip)"), block(g, "tasks.register('nxKits')")
     except ValueError as e:
         raise Problem(f'android/app/build.gradle: {e}')
-    for want in ('''nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }''', "include 'dm/games/*/patches.py'", "exclude 'dm/games/*/mod_ports/**'"):
+    for want in ('''nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }''', "include 'dm/games/*/patches.py'", "exclude 'dm/games/*/mod_ports/**'",
+                 TABLES_BUNDLED):
         if want not in tools:
             raise Problem(f"build.gradle's nxPackTools no longer has {want}: kits.py's tools_files models a game's includes after it")
+    # a game's patch tables (patches.tsv) are kit data: a remote tools.zip must not carry them, or the launcher's key (PackCheck) and the packer's could read two copies
+    if any("'dm/games/*/patches.tsv'" in line and TABLES_BUNDLED not in line for line in tools.splitlines()):
+        raise Problem("build.gradle's nxPackTools takes dm/games/*/patches.tsv into a remote tools.zip too: only its kit carries a game's patch tables")
     excludes = [p for line in tools.splitlines() if line.strip().startswith('exclude ') for p in re.findall(r"'([^']+)'", line.split('//')[0])]
     m = re.search(r"def skip = \{ String rel -> rel\.startsWith\('mod_ports/'\) \|\| rel in \[([^\]]*)\] \|\| rel\.split\('/'\)\.any \{ it in \[([^\]]*)\] \}", kits)
     if not excludes or not m:
@@ -143,9 +148,12 @@ def walk(repo, g):
     return {f.relative_to(d).as_posix(): f for f in sorted(d.rglob('*')) if f.is_file()}
 
 
+TABLES_BUNDLED = "if (nxKits != 'remote') include 'dm/games/*/patches.tsv'"   # nxPackTools: a game's patch tables go into a bundled tools.zip only
+
+
 def tools_files(repo, g, mode, r, files=None):
     """What tools.zip takes of dm/games/<g>/ (nxPackTools), by its path in the zip: every file in a bundled APK, game.tsv in a remote one, patches.py in both, a mod port in none
-    (it comes as a mod kit, mod_make)"""
+    (it comes as a mod kit, mod_make). A remote one has no patches.tsv: the patch tables are data, which the game's kit carries (kit_files)"""
     out = {}
     for sub, f in (files if files is not None else walk(repo, g)).items():
         path = f'dm/games/{g}/{sub}'
@@ -155,7 +163,7 @@ def tools_files(repo, g, mode, r, files=None):
 
 
 def kit_files(repo, g, r, files=None):
-    """What nxKits puts of dm/games/<g>/ into the game's kit: no code (patches.py comes with the APK's tools.zip)"""
+    """What nxKits puts of dm/games/<g>/ into the game's kit: its data, patches.tsv too, and no code (patches.py comes with the APK's tools.zip)"""
     return {f'dm/games/{g}/{sub}': f for sub, f in (files if files is not None else walk(repo, g)).items()
             if sub not in r['skip_top'] and not set(sub.split('/')) & r['skip_part'] and not sub.endswith('.py') and not sub.startswith('mod_ports/')}
 
@@ -175,7 +183,8 @@ def release_games(repo):
 
 
 def has_code(repo, g):
-    """Whether the game's profile has code (dm/games/<g>/patches.py): it comes only with an APK, so a kit cannot add the game (D1)"""
+    """Whether the game's profile has code (dm/games/<g>/patches.py): it comes only with an APK, so a kit cannot add the game (D1). Its patch tables as data rows
+    (patches.tsv) are no code: they come with the kit"""
     return (Path(repo) / 'dm/games' / g / 'patches.py').is_file()
 
 
@@ -347,6 +356,7 @@ def check_kit(repo, d, row, r, seeds, generated, allow_dev_seeds):
     prefix, play_names = f'dm/games/{g}/', {f'profiles/{g}.{x}' for x in PLAY}
     out += [f'{g}: {n} is neither in the game\'s folder nor one of its play files' for n in sorted(files) if not n.startswith(prefix) and n not in play_names]
     out += [f'{g}: {n} is code, which only the APK brings' for n in sorted(files) if n.endswith('.py')]
+    out += table_problems(g, files)
     # the game's folder: exactly what a bundled tools.zip takes of it from this tree, but its code
     bundled = {path: sha(f.read_bytes()) for path, f in tools_files(repo, g, 'bundled', r).items() if not path.endswith('.py')}
     out += [f'{g}: {x}' for x in compare(bundled, {n: sha(b) for n, b in files.items() if n.startswith(prefix)}, 'the tree (tools.zip)', 'the kit')]
@@ -366,6 +376,31 @@ def check_kit(repo, d, row, r, seeds, generated, allow_dev_seeds):
             if (f'profiles/{g}.{x}' in files) != f.is_file() or f.is_file() and files[f'profiles/{g}.{x}'] != f.read_bytes():
                 out.append(f'{g}: profiles/{g}.{x} is not the one the APK carries ({GENERATED})')
     return out
+
+
+REWRITER_DIR = Path(__file__).resolve().parents[2] / 'dm/tools'   # this checkout's rewriter, whose reader a remote app's packer runs on the kit's tables
+
+
+def table_problems(g, files):
+    """The kit's patch tables (dm/games/<g>/patches.tsv: data, a kit carries them; a fix may change them) read with the rewriter's own strict reader
+    (nso_match.read_patch_table) against the kit's game.tsv, as the phone's packer reads them after Kits.place: what it refuses, [] for none or a good one"""
+    tables, game = files.get(f'dm/games/{g}/patches.tsv'), files.get(f'dm/games/{g}/game.tsv')
+    if tables is None:
+        return []
+    if game is None:
+        return [f'{g}: its patches.tsv without its game.tsv, whose build rows it names']
+    if str(REWRITER_DIR) not in sys.path:
+        sys.path.insert(0, str(REWRITER_DIR))
+    import nso_match  # noqa: E402  (the rewriter's: no copy of its rules here)
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / 'game.tsv').write_bytes(game)
+        (Path(t) / 'patches.tsv').write_bytes(tables)
+        where = str(Path(t) / 'patches.tsv')
+        try:
+            nso_match.read_patch_table(where)
+        except (nso_match.TableError, UnicodeDecodeError) as e:
+            return [f'{g}: its patches.tsv is not one the rewriter reads ({str(e).replace(where, "patches.tsv")})']
+    return []
 
 
 def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):

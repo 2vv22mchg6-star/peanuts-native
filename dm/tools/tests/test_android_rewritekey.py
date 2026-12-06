@@ -4,7 +4,8 @@ the same keys, so Home shows no "other tools" chip); unrelated bytes are refused
 named <file>.<commit>.
 The key hashes game.tsv's build rows only (pack_android.py ROWS, build_rows: the part the rewriter reads); a key of the earlier formula (the whole game.tsv) counts
 with the profile's game.tsv or with the pack's copy when that copy's build rows are the profile's (Formula): a pack whose game.tsv differs only in other rows is
-accepted, a differing build row, rewriter file, module or patches.py is refused, a pack without game.tsv is judged as before. The JVM part is skipped without a JDK."""
+accepted, a differing build row, rewriter file, module or patches.py is refused, a pack without game.tsv is judged as before. A remote APK (KitPlaced) makes the key
+from the game's kit placed over its tools, as the packer did. The JVM part is skipped without a JDK."""
 import hashlib
 import re
 import shutil
@@ -33,10 +34,10 @@ def key_with(tree, files, src, gdir, game_tsv=None, v1=False):   # the key over 
     return h.hexdigest() + ' target=android'
 
 
-def java_keys(t, tree, mod, pack_game=None):   # RewriteKey.keys on the JVM (RewriteKeyJvmTest)
+def java_keys(t, tree, mod, pack_game=None, kit=None):   # RewriteKey.keys on the JVM (RewriteKeyJvmTest); kit: a folder standing for the game's build kit (remote APK)
     classes = t / 'classes'
     if not classes.is_dir(): subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(classes), str(SRC), str(TEST)], check=True, capture_output=True, text=True)
-    r = subprocess.run(['java', *([f'-Dpack.game={pack_game}'] if pack_game else []), '-cp', str(classes), 'dev.nxnative.android.RewriteKeyJvmTest', str(tree), str(mod),
+    r = subprocess.run(['java', *([f'-Dpack.game={pack_game}'] if pack_game else []), *([f'-Dkit.dir={kit}'] if kit else []), '-cp', str(classes), 'dev.nxnative.android.RewriteKeyJvmTest', str(tree), str(mod),
                         f'dm/games/{GAME}/', 'main', *pack_android.REWRITER], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return r.stdout.split('\n')[:-1]
@@ -117,6 +118,42 @@ class DataFile(Tree):
 
 
 PROFILE = 'name\tTest\nbuild\tv1\t1.0.0\tmain=aa\tsdk=bb\nmodules\tmain sdk\ngpu_timestamps\tsegment\n'
+
+
+class KitPlaced(Tree):
+    """A remote APK: its tools.zip has the game's game.tsv and patches.py only, and the build placed the game's kit over the folder (Kits.place: the kit's
+    game.tsv and patches.tsv, the APK's patches.py), which the packer hashed (pack_android.py rewrite_keys on g.dir). The launcher (RewriteKey.placed, which
+    PackCheck uses with the kit on the phone) must make the same key, also when the kit's tables are not the ones the APK was built with: else the pack shows
+    stale for ever"""
+    def setUp(self):
+        super().setUp()
+        (self.gdir / 'game.tsv').write_text(PROFILE)
+        self.kit = self.t / 'kit'; self.kdir = self.kit / 'dm/games' / GAME; self.kdir.mkdir(parents=True)
+        (self.kdir / 'game.tsv').write_text(PROFILE + 'build\tv2\t1.0.1\tmain=cc\n')   # a kit fix: a new build row
+        (self.kdir / 'patches.tsv').write_text('format\t1\n# the kit\'s tables\n')
+        (self.kdir / 'shader_map.tsv').write_text('k1\n')   # a table no key reads
+
+    def placed(self):   # the folder as Kits.place leaves it, and the packer's key over it
+        g = self.t / 'placed' / GAME
+        shutil.rmtree(g.parent, ignore_errors=True); shutil.copytree(self.kdir, g)
+        for p in self.gdir.glob('*.py'): shutil.copy(p, g / p.name)
+        return pack_android.rewrite_keys(self.mod, types.SimpleNamespace(dir=g))
+
+    def test_python_hashes_the_kit(self):
+        keys = self.placed()
+        self.assertEqual(keys[0], key_with(self.tree, self.cur, self.mod, self.t / 'placed' / GAME))
+        self.assertNotEqual(keys[0], pack_android.rewrite_key(self.mod, types.SimpleNamespace(dir=self.gdir)), 'the tools.zip copy would make another key')
+
+    @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+    def test_java_same_keys_as_the_placed_folder(self):
+        self.assertEqual(java_keys(self.t, self.tree, self.mod, kit=self.kit), self.placed())
+        self.assertNotEqual(java_keys(self.t, self.tree, self.mod)[0], self.placed()[0], 'without the kit the launcher would call the pack stale')
+        (self.gdir / 'patches.tsv').write_text('format\t1\n# an APK copy that differs\n')   # a tools.zip that still had one: the kit's wins
+        self.assertEqual(java_keys(self.t, self.tree, self.mod, kit=self.kit), self.placed())
+        (self.kdir / 'patches.tsv').unlink()   # a kit without tables: none in the placed folder, whatever tools.zip has
+        self.assertEqual(java_keys(self.t, self.tree, self.mod, kit=self.kit), self.placed())
+        (self.gdir / 'patches.tsv').unlink(); (self.gdir / 'patches.py').unlink()   # a data-only profile (no code at all)
+        self.assertEqual(java_keys(self.t, self.tree, self.mod, kit=self.kit), self.placed())
 
 
 class Formula(Tree):

@@ -197,6 +197,8 @@ def windows_job():
 # Packs made before (the v1 key) hash the whole game.tsv; one counts as current with this APK's game.tsv, or with the copy the pack keeps (<pack>/game.tsv,
 # written after the rewrite) when the copy's build rows are the profile's: the key proves the copy is the file it was made with, the rows that the rewrite read
 # the same. upgrade_keys rewrites such a key as the current one, before the pack's copy of game.tsv is replaced.
+# On a phone with a remote APK, g.dir is the game's folder as Kits.place left it: the kit's game.tsv and patches.tsv, the APK's patches.py; the launcher
+# (PackCheck, RewriteKey.placed) hashes the same kit's files, so the two keys agree when a kit's patches.tsv is not the one the APK was built with.
 ROWS = 'game.tsv build rows'
 
 

@@ -241,6 +241,49 @@ public final class KitsJvmTest {
         Kits.importFile(c, new ByteArrayInputStream(own), apk);
         check(Kits.importFile(c, new ByteArrayInputStream(kit)).checked && !Kits.isUnchecked(c, ID), "a checked kit file of the game ends the unchecked one");
 
+        // patch tables (patches.tsv) are data a kit carries, but a kit file no manifest names must have the app's own: their rows are the bytes the rewriter
+        // writes into the game's code. A remote APK knows them by SHA-256 (Kits.tablesKey, assets/kits/patches-sha256.tsv), as its tools.zip has none
+        String tables = "format\t1\n# the release's cuts\n", tablesSha = sha(tables.getBytes(StandardCharsets.UTF_8));
+        java.util.function.Function<String, Map<String, byte[]>> apkTables = id -> {
+            Map<String, byte[]> m2 = apk.apply(id);
+            m2.put(Kits.tablesKey(id), tablesSha.getBytes(StandardCharsets.UTF_8));
+            return m2;
+        };
+        java.util.function.Function<String, byte[]> withTables = rows -> {
+            try { return zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tThe APK's\n", "dm/games/" + ID + "/patches.tsv", rows, "profiles/" + ID + ".profile.bin", "PNRP"); }
+            catch (IOException e) { throw new RuntimeException(e); }
+        };
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(withTables.apply(tables)), apk), "patches.tsv is not the app's own"),
+                "a kit file that adds patch tables the app's profile has not");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(withTables.apply("format\t1\n# other cuts\n")), apkTables), "patches.tsv is not the app's own"),
+                "a kit file that changes the patch tables");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(own), apkTables), "lacks the app's patches.tsv"), "a kit file without the app's patch tables");
+        check(!Kits.importFile(c, new ByteArrayInputStream(withTables.apply(tables)), apkTables).checked && Kits.isUnchecked(c, ID), "the app's own patch tables: taken, not checked");
+        Map<String, byte[]> keyFiles = Kits.keyFiles(c, ID);
+        check(keyFiles.size() == 2 && new String(keyFiles.get("dm/games/" + ID + "/patches.tsv"), StandardCharsets.UTF_8).equals(tables)
+                && new String(keyFiles.get("dm/games/" + ID + "/game.tsv"), StandardCharsets.UTF_8).equals("name\tThe APK's\n"), "the key's files are the kit's on the phone (PackCheck)");
+        check(Kits.removeUnchecked(c) == 1, "removed again");
+        keyFiles = Kits.keyFiles(c, ID);
+        check(keyFiles.size() == 1 && keyFiles.containsKey("dm/games/" + ID + "/game.tsv"), "a kit without patch tables: game.tsv alone, so the key hashes none: " + keyFiles.keySet());
+        check(Kits.keyFiles(c, "0100FFFFFFFFF000") == null, "no kit on the phone: the key cannot be told");
+
+        // placing a kit with patch tables: the kit's patches.tsv in the folder, never a copy the unpacked tools had, and none when the kit has none
+        File tgame = new File(root, "trepo/dm/games/" + ID);
+        tgame.mkdirs();
+        Files.write(new File(tgame, "game.tsv").toPath(), "name\tThe APK's\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(tgame, "patches.py").toPath(), "# the APK's\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(tgame, "patches.tsv").toPath(), "format\t1\n# a stale copy\n".getBytes(StandardCharsets.UTF_8));
+        byte[] tkit = withTables.apply(tables);
+        Files.write(new File(Kits.dir(c), Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 8, tkit)).getBytes(StandardCharsets.UTF_8));
+        check(Kits.importFile(c, new ByteArrayInputStream(tkit)).checked, "a kit with patch tables a manifest names");
+        Kits.place(c, new File(root, "trepo"), ID);
+        check(new String(Files.readAllBytes(new File(tgame, "patches.tsv").toPath()), StandardCharsets.UTF_8).equals(tables)
+                && new String(Files.readAllBytes(new File(tgame, "patches.py").toPath()), StandardCharsets.UTF_8).equals("# the APK's\n"), "the kit's patch tables, the APK's code");
+        Files.write(new File(Kits.dir(c), Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 9, kit)).getBytes(StandardCharsets.UTF_8));
+        Kits.place(c, new File(root, "trepo"), ID);
+        check(!new File(tgame, "patches.tsv").exists() && new File(tgame, "patches.py").isFile(), "a kit without patch tables leaves none");
+        new File(Kits.dir(c), Kits.FETCHED).delete();
+
         // the build kit history (What's new): the fetched one before the APK's, a game's versions newest first, a damaged row left out, the pack's version
         String baked = "# build kit history\tformat 1\nversion\t" + ID + "\t-\t1.0.0\t2026-11-29\t0.1.10\nnote\t" + ID + "\t-\t1.0.0\tnew\tBuilds version 1.0.0.\tigawa6\n";
         String hist = baked + "version\t" + OTHER + "\t-\t1.0.0\t2026-11-29\t0.1.10\nnote\t" + OTHER + "\t-\t1.0.0\tnew\tBuilds version 1.0.0.\n"

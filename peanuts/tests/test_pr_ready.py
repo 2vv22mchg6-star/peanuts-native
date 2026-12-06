@@ -47,6 +47,7 @@ class PrReady(unittest.TestCase):
             tasks.register('nxPackTools', Zip) {{
                 nxGames.each {{ include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }}
                 include 'dm/games/*/patches.py'
+                if (nxKits != 'remote') include 'dm/games/*/patches.tsv'
                 exclude 'dm/games/*/mod_ports/**'
                 exclude '**/__pycache__/**'
             }}

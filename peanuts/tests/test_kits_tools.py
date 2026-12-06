@@ -173,6 +173,26 @@ class Verify(unittest.TestCase):
         self.t.manifest()
         self.assertProblem(f'dm/games/{A}/patches.py is code, which only the APK brings')
 
+    def test_patch_tables_ride_in_the_kit(self):
+        """A profile's patches.tsv is kit data: verify wants it in the kit, as the tree has it, and reads it with the rewriter's own reader"""
+        tables = {f'dm/games/{A}/patches.tsv': b'format\t1\n# cuts\n'}
+        self.t.profile(A, {**self.t.files[A], **tables})
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A, files=in_kit(A, self.t.files[A]))
+        self.t.manifest()
+        kits.stamp(self.t.root, self.t.d, again=True)
+        self.assertEqual(self.problems(), [], 'the kit carries the profile\'s patches.tsv')
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A, files={n: b for n, b in in_kit(A, self.t.files[A]).items() if n not in tables})
+        self.t.manifest()
+        self.assertProblem(f'dm/games/{A}/patches.tsv: only in the tree (tools.zip)')
+        bad = {f'dm/games/{A}/patches.tsv': b'format\t1\nbogus\trow\n'}
+        self.t.profile(A, {**self.t.files[A], **bad})
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A, files=in_kit(A, self.t.files[A]))
+        self.t.manifest()
+        self.assertProblem(f"{A}: its patches.tsv is not one the rewriter reads (patches.tsv:2: unknown row 'bogus')")
+
     def test_kit_without_row_and_row_without_kit(self):
         self.t.manifest({B: self.t.rows[B]})
         self.assertProblem('a kit no manifest row names')
@@ -351,6 +371,32 @@ class Equivalence(unittest.TestCase):
             self.assertNotIn(f'dm/games/{A}/patches.py', kits.kit_files(t.root, A, r))
             self.assertIn(f'dm/games/{A}/patches.py', kits.tools_files(t.root, A, 'remote', r))
             self.assertEqual(kits.equivalence(t.root, [A, B]), [])
+
+
+    def test_patch_tables_ride_in_the_kit(self):
+        """A profile's patches.tsv is data: in its kit, in a bundled tools.zip, never in a remote one (Kits.place puts the kit's, PackCheck reads it there), and
+        no code: the game stays one a kit can add"""
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            (t.root / f'dm/games/{A}/patches.tsv').write_text('format\t1\n')
+            r = kits.rules(t.root)
+            self.assertIn(f'dm/games/{A}/patches.tsv', kits.kit_files(t.root, A, r))
+            self.assertIn(f'dm/games/{A}/patches.tsv', kits.tools_files(t.root, A, 'bundled', r))
+            self.assertNotIn(f'dm/games/{A}/patches.tsv', kits.tools_files(t.root, A, 'remote', r))
+            self.assertEqual(kits.equivalence(t.root, [A, B]), [])
+            self.assertFalse(kits.has_code(t.root, A))
+            self.assertEqual(kits.added_problems(t.root, [A]), [])
+
+    def test_rules_refuse_tables_in_a_remote_tools_zip(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Tree(d)
+            g = t.root / 'android/app/build.gradle'
+            g.write_text(g.read_text(encoding='utf-8').replace(kits.TABLES_BUNDLED, kits.TABLES_BUNDLED + "\n            include 'dm/games/*/patches.tsv'"), encoding='utf-8')
+            with self.assertRaisesRegex(kits.Problem, 'remote tools.zip too'):
+                kits.rules(t.root)
+            g.write_text(g.read_text(encoding='utf-8').replace(kits.TABLES_BUNDLED + "\n", ''), encoding='utf-8')
+            with self.assertRaisesRegex(kits.Problem, 'no longer has'):
+                kits.rules(t.root)
 
 
 class Gradle(unittest.TestCase):
