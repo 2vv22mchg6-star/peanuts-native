@@ -30,7 +30,8 @@
 # tolerances), PASS, or ERROR (the runner could not check it). With the same APK as baseline and candidate the report gives the device's own spread.
 #
 # Output in --out (default ./device-smoke/<date-time>): report.json, report.md (its "Tested on:" block goes into a pull request body as the regress guardrail's
-# list of games), and per run its log, screenshots and last-exit.txt, which stay on this machine. Exit status: 0 no regression, 1 a regression, 2 a harness error.
+# list of games), and per run its log, screenshots, last-exit.txt and the save as the run left it (save/, a later route can start from it),
+# all of which stay on this machine (the save is game data). Exit status: 0 no regression, 1 a regression, 2 a harness error.
 import argparse, datetime, hashlib, json, re, shlex, statistics, subprocess, sys, tempfile, time
 from collections import Counter
 from pathlib import Path
@@ -547,6 +548,9 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
             prepared = prepare(dev, gid, a.prepare_minutes, a.min_free_gb, a.build_dir)
             put_save(dev, kept, gid, route, a.saves)
             r = one_run(dev, gid, route, rd, a.start_minutes)
+        for f in dev.app(f'cd {copy} && find . -type f').splitlines():   # the save as the run left it, beside its log (a later route's save can start from it)
+            b = dev.read(f'{copy}/{f[2:]}', True)
+            if b is not None and f.startswith('./'): (rd / 'save' / f[2:]).parent.mkdir(parents=True, exist_ok=True); (rd / 'save' / f[2:]).write_bytes(b)
         r.update(n=n, side=side, prepared_s=prepared, save_files=nfiles, battery_c=dev.battery_c())
         r.pop('timing', None); r.pop('pace', None)
         g['runs'].append(r)
