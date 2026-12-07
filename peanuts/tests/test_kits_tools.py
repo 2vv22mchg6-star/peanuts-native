@@ -568,7 +568,8 @@ class MinApp(unittest.TestCase):
         sys.path.insert(0, str(REPO / 'dm/peanuts/profile'))
         import gen_runtime_profile
         form = (0x504e5052).to_bytes(4, 'little').hex() + gen_runtime_profile.schema_version().to_bytes(4, 'little').hex()
-        self.assertIn(('profile_schema', form), firsts, 'a new profile schema has its first app version')
+        self.assertIn(('profile_schema', form), firsts, f'a new profile schema needs its row in {kits.FIRSTS}: profile_schema {form} and the first app version'
+                      ' that reads it (until the line\'s first release, it replaces the line\'s row)')
 
 
 class Equivalence(unittest.TestCase):

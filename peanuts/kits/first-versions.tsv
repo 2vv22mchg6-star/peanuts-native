@@ -3,7 +3,7 @@
 # patch_format, patch_row and binding_key for what the patch table reader takes (dm/tools/nso_match.py read_patch_table), profile_schema for the first 8
 # bytes of a profile.bin (its magic and schema: the host reads one schema only, profile_rt.c). A kit's min_app is the highest of its line's X.Y.0 and these
 # for what it holds. A new row kind, binding key or table format, or a new profile schema, gets a row here with the first app version that reads it:
-# kits.py verify fails without one.
+# kits.py verify fails without one. Until a line's first release, a new profile schema replaces its line's row: no app of the line reads the old one.
 patch_format	1	0.2.0
 patch_row	binding	0.2.0
 patch_row	capability	0.2.0
@@ -34,4 +34,4 @@ binding_key	now	0.2.0
 binding_key	purpose	0.2.0
 binding_key	what	0.2.0
 binding_key	why	0.2.0
-profile_schema	52504e50869c8390	0.2.0
+profile_schema	52504e506434e3b5	0.2.0

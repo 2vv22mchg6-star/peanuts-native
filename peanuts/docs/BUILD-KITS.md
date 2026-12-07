@@ -102,8 +102,9 @@ kit fix built on a 0.2.3 tree that holds nothing new still says 0.2.0, so every 
   has no limit.
 - **The tools.** `nxKits` writes the column from `kits.py min-app`. `kits.py verify` works it out again for each kit, and fails a kit that holds something the
   table lacks, a table that lacks something this tree's reader takes (`nso_match.read_patch_table`: its format, row kinds and binding keys), or names
-  something it does not. A new row kind, binding key or table format, or a new profile schema, so gets its row with the first app version that reads it. `kits.py
-  merge` refuses rows with and without the column.
+  something it does not. A new row kind, binding key or table format, or a new profile schema, so gets its row with the first app version that reads it; until
+  a line's first release, a new profile schema replaces the line's row, as no app of the line reads the old one. `test_kits_tools` fails a tree whose
+  generator writes a schema the table lacks. `kits.py merge` refuses rows with and without the column.
 - **0.1.x** is not touched: its manifests keep seven columns on the `kits` release, which no 0.2 file reaches ([One release a line](#one-release-a-line)).
 - `release-kits.sh` already refuses a fix whose tree differs from the release's outside `dm/games` and `peanuts/kits`; with `--allow`, `min_app` is what keeps
   such a kit from an app that cannot read it.
