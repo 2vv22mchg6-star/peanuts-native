@@ -840,8 +840,8 @@ NVN(nvnTextureBuilderGetSparseTileLayout, void, const NVNtextureBuilder *b, NVNt
 // textures with content 0, and the G-buffer's base colour came out black. Textures that can hold such data (not render targets, not linear, no packaged layout, in a pool
 // the CPU can write) are registered by address range; a flush that covers part of one marks it CPU-written (mtl_tex_cpu_written: uploaded from guest memory, re-uploaded
 // when its pages change). Off by default: in another game a flushed range could cover an image a shader writes, whose GPU content the upload would replace
-// Texture follow (Android vka_texfollow.h, DM_VK_TEX_FOLLOW): the registration below runs for every game while the rule is on, and a flush marks a texture through
-// mtl_tex_flushed (the rule's checks against GPU-written storage) unless the profile's tex_flush_upload is in force (tfu_key: mode 2 ignores it). Other hosts: mode 0
+// Texture follow (Android vka_texfollow.h, DM_VK_TEX_FOLLOW, on by default there): the registration below runs for every game while the rule is on, and a flush marks a texture
+// through mtl_tex_flushed (the rule's checks against GPU-written storage) unless the profile's tex_flush_upload is in force (tfu_key: mode 2 ignores it). Other hosts: mode 0
 __attribute__((weak)) int nvn_tex_follow(void) { return 0; }
 __attribute__((weak)) void mtl_tex_flushed(const tex_t *t) { mtl_tex_cpu_written(t); }
 static int tfu_key(void) { return DM_GAME_TEX_FLUSH_UPLOAD && nvn_tex_follow() < 2; }

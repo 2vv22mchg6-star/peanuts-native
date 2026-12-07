@@ -15,7 +15,8 @@ folder only. This page is the target; the Levels section shows how far the repos
   is in the core. A profile row may also work around the game's own defect, shown by evidence that does not depend on the host (an
   instruction replay, an unlocked write in the game's code, the game's own core masks): that is compat, not core repair.
 - **P3 A core gap is debt, not a feature.** A key the ledger in `dm/tools/docs_patches.py` marks `goal: host` (for example
-  `tex_flush_upload`) hides a core problem. It stays only with the condition that removes it. Ask for the core fix with the
+  `core_preempt`) hides a core problem. It stays only with the condition that removes it; once the core fix lands, the rows it covers
+  are retired (`tex_flush_upload` / `tex_dirty_upload`: the replay's texture follow, on for every game on Android). Ask for the core fix with the
   "Core fix request" issue form instead of adding a new one. A few ledger `goal: host` keys (for example `gpu_timestamps`) are game
   facts awaiting reclassification; those need no issue.
 - **P4 Versioned seams.** The pack format (`pack.tsv` `format 1`) is never bumped silently; new information goes in optional rows ([the pack contract](../../docs/reference/packing.md#the-pack-contract-a-new-fact-about-a-pack-would-have-needed-a-new-pack-format)).

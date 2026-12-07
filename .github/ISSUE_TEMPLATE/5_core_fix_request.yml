@@ -1,6 +1,6 @@
 # Written by peanuts/scripts/issue_forms.py: change that script, then run it.
 name: "Core fix request"
-description: "A game works only with a profile key or option (for example tex_flush_upload). Ask for the fix in the core so every game gets it"
+description: "A game works only with a profile key or option (for example core_preempt). Ask for the fix in the core so every game gets it"
 labels: ["host-gap"]
 body:
   - type: markdown
@@ -20,7 +20,7 @@ body:
     attributes:
       label: "Key or switch that makes it work"
       description: "The game.tsv key or DM_ switch, and its value."
-      placeholder: "tex_flush_upload on"
+      placeholder: "core_preempt lock"
     validations:
       required: true
   - type: textarea

@@ -524,7 +524,7 @@ def feature_request():
 def host_gap():
     return {
         'name': 'Core fix request',
-        'description': 'A game works only with a profile key or option (for example tex_flush_upload). Ask for the fix in the core so '
+        'description': 'A game works only with a profile key or option (for example core_preempt). Ask for the fix in the core so '
                        'every game gets it',
         'labels': ['host-gap'],
         'body': [
@@ -535,7 +535,7 @@ def host_gap():
                f'{LANGUAGE}\n'),
             line('game', 'Game', 'Its name, title ID and version, as its card or sheet shows them.', 'Super Mario Odyssey, 0100000000010000, 1.4.1',
                  required=True),
-            line('workaround', 'Key or switch that makes it work', 'The game.tsv key or DM_ switch, and its value.', 'tex_flush_upload on',
+            line('workaround', 'Key or switch that makes it work', 'The game.tsv key or DM_ switch, and its value.', 'core_preempt lock',
                  required=True),
             text('without', 'What happens without it', 'What you see or hear, and where in the game.', required=True),
             line('device', 'Device and GPU driver', 'Device, chip, Android version, and the driver (Turnip and its version, or the system driver).',
