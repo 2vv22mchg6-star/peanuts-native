@@ -78,6 +78,7 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	TMPDIR="$(abspath $(B))" $(B)/t_cheats $(QUIET)
 	$(B)/t_guest_layout
 	$(B)/t_nro
+	$(B)/t_eos_standin
 	$(B)/t_pack_modules
 	$(B)/t_game_args
 	$(B)/t_symbols
@@ -179,6 +180,13 @@ $(B)/t_system_event: t_system_event.c ../hle_thread.c ../hle_sdk16.c ../hle_misc
 .PHONY: system-event
 system-event: $(B)/t_system_event
 	$(B)/t_system_event
+# the offline EOS stand-in's answers (eos_standin.h alone: no host, no game profile)
+run: $(B)/t_eos_standin
+$(B)/t_eos_standin: t_eos_standin.c ../eos_standin.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -o $@ t_eos_standin.c
+.PHONY: eos-standin
+eos-standin: $(B)/t_eos_standin
+	$(B)/t_eos_standin
 $(B)/t_nro: t_nro.c ../loader.c ../hle_ro.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_nro.c
 .PHONY: nro
