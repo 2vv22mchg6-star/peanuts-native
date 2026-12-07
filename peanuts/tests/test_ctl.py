@@ -665,9 +665,13 @@ class CtlTest(unittest.TestCase):
         self.assertEqual([l.strip() for l in seen.splitlines()[1:]], ['if (armed) return;', 'arm(a);', 'write(true, 0);'])
 
     def test_pc_fields_in_status(self):
-        """save, picked, app.users and pc_requests go into status.json (Status runs only on Android: read from its source), and CONTROL.md names them"""
+        """save, picked, app.users, pc_requests and pc_ignored go into status.json (Status runs only on Android: read from its source), and CONTROL.md names them"""
         st = (CTL / 'Status.java').read_text(encoding='utf-8')
         self.assertIn('m.put("pc_requests", PcWatch.requestList(c));', st)
+        self.assertIn('m.put("pc_ignored", PcWatch.ignore(c));', st)   # the PC stops writing while Ignore PCs is on
+        watch = (CTL / 'PcWatch.java').read_text(encoding='utf-8')
+        toggle = watch[watch.index('public static void ignore(Context c, boolean on) {'):]; toggle = toggle[:toggle.index('\n    }')]
+        self.assertIn('reader.post(Ctl::pcRequests);', toggle)   # status.json says so at once
         self.assertIn('f.setReadable(true, false);', st)   # adb's cat reads it in a ctl/ folder adb made itself
         app = st[st.index('private static Map<String, Object> app(Context c)'):]; app = app[:app.index('\n    }')]
         for part in ('dev.peanuts.users.UsersPort.list(c)', 'one.put("id", u.uid);', 'one.put("name", u.name);', 'm.put("users", users);'):
@@ -684,6 +688,7 @@ class CtlTest(unittest.TestCase):
         self.assertIn('`users` (each `id`, `name`', rows['`app`'])
         for f in ('`save`', '`picked`'): self.assertIn(f, rows['`library`'])
         for f in ('`id`', '`title_id`', '`want`', '`copy`', '`update`', '`time`'): self.assertIn(f, rows['`pc_requests`'])
+        self.assertIn('Ignore PCs', rows['`pc_ignored`'])
         for part in ('## A file from the PC: `ctl/pc.json`', '### Requests: `pc_requests` in `status.json`', 'less than 60 s old', 'at most 20 requests',
                      '`kind`, and `progress` (0 to 1)', 'A file that counts starts `status.json`'):
             self.assertIn(part, doc)

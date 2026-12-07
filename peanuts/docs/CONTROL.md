@@ -302,6 +302,7 @@ is old (`written` says when). What the app cannot tell for sure is null or left 
 | `queue` | the build queue, kept in the app's own storage: `items` (each `id`, `title_id`, `name`, `state` (`waiting`, `running`, `ready`, `stopped`), `place` in the batch (0 for a stopped game of an earlier batch), `tries`, and for a stopped one `code`, `error`, `step`), `total` (the batch: the games since the queue last ran empty), `waiting_for` (`heat`, `battery`, `game`, `mods`, `pack`: a pack of the next game is being imported, `charger` and `night`: Settings › Library › Builds; for `night` the build service usually ends and an alarm starts it at the night's start, or null). Null until the launcher has read the queue |
 | `game` | from the game's own run record: `running`, `title_id`, `name`, `pid`, `since`, `log` (a file in `files/logs`), `ended_as` (the last state the game wrote, when it no longer runs); `pack` and `mods_pack` for a game Home's Play started |
 | `pc_requests` | the games the player asked the PC for (see [A file from the PC](#a-file-from-the-pc-ctlpcjson)): each `id`, `title_id`, `want` (`copy` for a new game, `update`), `time` (ms) |
+| `pc_ignored` | true while Settings › Library › Ignore PCs is on: the PC writes no `pc.json` then. `status.json` is written at once when it is turned on or off |
 | `last_result`, `results` | see Answers |
 
 `state` is `ready` only when the game's pack really starts it (the check Play makes), so a cover that says
@@ -345,6 +346,7 @@ readable for itself only, and the app then logs it as not read (seen on an AYN T
 - **A file that counts starts `status.json`** in an app process no command has reached yet (only adb can write the file), so
   the requests below reach the computer without a command first.
 - Settings › Library › Ignore PCs shows the computer whose file counted last and when ("Last PC: DESKTOP-4F2K, today 14:02").
+  While it is on, `status.json` says `"pc_ignored": true` and the computer writes nothing.
 
 ### Requests: `pc_requests` in `status.json`
 

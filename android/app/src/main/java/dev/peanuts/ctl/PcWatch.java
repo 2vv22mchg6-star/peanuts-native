@@ -190,6 +190,7 @@ public final class PcWatch {
     public static void ignore(Context c, boolean on) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("ignore", on).apply();
         read();
+        if (reader != null) reader.post(Ctl::pcRequests);   // status.json's pc_ignored at once, so the PC stops (or starts) writing
     }
 
     /** The PC whose file counted last and when it wrote it ({name, ms}), null before the first */

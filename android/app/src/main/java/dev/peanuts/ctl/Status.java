@@ -64,6 +64,7 @@ final class Status {
         m.put("queue", BuildPipeline.queueSnapshot());   // the build queue (issue #348): each game with its state and place, and what it waits for
         m.put("game", game);
         m.put("pc_requests", PcWatch.requestList(c));   // Get it and Get the update from the PC: what the PC is asked to bring (PcWatch)
+        m.put("pc_ignored", PcWatch.ignore(c));          // Settings › Library › Ignore PCs: the PC stops writing pc.json
         m.put("last_result", results.isEmpty() ? null : results.get(0));
         m.put("results", results);
         busy = build != null && Boolean.TRUE.equals(build.get("running")) || job != null && "running".equals(job.get("state")) && Boolean.TRUE.equals(job.get("process_alive"))
