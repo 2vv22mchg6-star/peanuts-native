@@ -30,7 +30,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | `build` → `game` | NieR's frame interval and dynamic-resolution floor at fixed addresses | frame rate | gap | checked: both releases' mains, where these rows were found | 2 | [NieR:Automata The End of YoRHa Edition (010056B015FE8000)](../../dm/games/010056B015FE8000/README.md); [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](../../dm/games/0100B8E016F76000/README.md) | the game's own display object; the Asian release's function is the global one's 0x13c0 further on, so the rewriter's function match could give the host both releases' addresses |
 | `game` → `host` | one core's guest threads take turns, a core's lock held in guest code and given up at SVCs, for the first 20 s (DM_CORE_LOCK; hle_thread.c) | runtime | gap | judgement | 1 | `core_preempt`: [Xenoblade Chronicles: Definitive Edition](../../dm/games/0100FF500E34A000/README.md) | Horizon's semantics (two threads of one core never run at the same moment), but the lock's waits cost hitches when held for good (Xenoblade: 2-3 of 70-100 ms in 5 min). Not a default yet: CreateThread gives every thread its ideal core alone, as Horizon does (hle_thread.c), so nearly every thread of every game would take a core's lock, and every SVC gives the core up and queues behind its peers even when Horizon keeps it (an unlock, a signal); a game's own core masks do not tell which games need it. A lock cheap enough for every game, checked with `regress.py check` on the games |
 | `game` → `host` | one vertex shader's visibility counter (VertexCounterLowering) | shaders | gap | judgement | — | [Program.cs:314](../../dm/gfx/tools/dmsh_xlate/Program.cs#L314) | a general lowering of subgroup ballots in vertex shaders would cover any shader that counts that way |
-| `build` → `engine` | RedpointEOS without an EOS platform: a null object's delegate registration skipped | runtime | gap | judgement | 1 | [Tetris Effect: Connected](../../dm/games/0100DE501433A000/README.md) | Redpoint's EOS online subsystem plugin for Unreal, which any game shipping it has: its registration function could be found by the plugin's L"RedpointEOS" name and a fingerprint |
 | `build` → `engine` | Unity QualitySettings.vSyncCount held at 1 | frame rate | gap | judgement | 1 | [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md) | an IL2CPP player registers the setter by its icall name, so the place can be found in any Unity game; holding it at 1 stays this profile's choice (its logic steps by the count) |
 | `build` → `game` | dress-up slots: an empty slot skips the call that reads its handle | race | gap | judgement | 1 | [Pokémon Shield](../../dm/games/01008DB008C2C000/README.md) | the game's own dress-up function: its four call sites can be found by the function's fingerprint in another build |
 | `build` → `game` | extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records | runtime | gap | judgement | 1 | [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) | the game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0 |
@@ -38,7 +37,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | `build` → `game` | frame limiter spin: its branch back cut | frame rate | gap | judgement | 1 | [Need For Speed™ Hot Pursuit Remastered](../../dm/games/010029B0118E8000/README.md) | the engine's own spin limiter; a function-matched rule could carry it over the game's updates |
 | `build` → `game` | interval controller: the lower bound and the GPU-time path | frame rate | gap | judgement | 1 | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | sead::GameFrameworkNx's interval controller in this build; Tears of the Kingdom shares sead but not this code |
 | `build` → `game` | job pool wake-up | race | gap | judgement | 1 | [FINAL FANTASY TACTICS - The Ivalice Chronicles](../../dm/games/010038B015560000/README.md) | a lost wake-up in the game's own job pool, not a host or SDK difference |
-| `build` → `game` | offline startup | runtime | gap | judgement | 1 | [FANTASY LIFE i: The Girl Who Steals Time](../../dm/games/0100755017EE0000/README.md) | the game assumes an EOS interface, which is not available on the offline host |
 | `build` → `game` | PhysX completion task release | race | gap | judgement | 1 | [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md) | a lifetime race in the game's own completion task (its release slot serves this one vtable) |
 | `build` → `game` | render intervals, the forced-interval flag and the render-wait timeout | frame rate | gap | judgement | 1 | [Fire Emblem: Three Houses](../../dm/games/010055D009F78000/README.md) | the game's own tables, flag and timeout |
 | `build` → `game` | task ring push and pop barriers | race | gap | judgement | 1 | [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) | a data race in the game's own task ring |
@@ -73,7 +71,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Digimon Story Time Stranger](#digimon-story-time-stranger) | 1 | 0 | 0 | 0 | 0 | `build` |
 | [DRAGON BALL: Sparking! ZERO](#dragon-ball-sparking-zero) | 11 | 0 | 0 | 0 | 0 | `build` → unreviewed |
 | [EA SPORTS FC 27](#ea-sports-fc-27) | 0 | 0 | 0 | 0 | 2 | `build` → `engine` |
-| [FANTASY LIFE i: The Girl Who Steals Time](#fantasy-life-i-the-girl-who-steals-time) | 8 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition](#final-fantasy-crystal-chronicles-remastered-edition) | 0 | 0 | 0 | 0 | 0 | `game` |
 | [FINAL FANTASY TACTICS - The Ivalice Chronicles](#final-fantasy-tactics---the-ivalice-chronicles) | 2 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Fire Emblem Engage](#fire-emblem-engage) | 1 | 0 | 0 | 0 | 0 | `build` → `engine` |
@@ -94,7 +91,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Pokémon Sword](#pokémon-sword) | 0 | 0 | 0 | 0 | 1 | `build` → `game` |
 | [Stray](#stray) | 1 | 0 | 0 | 0 | 0 | `build` → unreviewed |
 | [Taiko Risshiden V DX](#taiko-risshiden-v-dx) | 1 | 0 | 0 | 2 | 0 | `game` |
-| [Tetris Effect: Connected](#tetris-effect-connected) | 4 | 0 | 0 | 0 | 0 | `build` → `engine` |
 | [The Legend of Zelda: Breath of the Wild](#the-legend-of-zelda-breath-of-the-wild) | 7 | 0 | 5 | 0 | 0 | `build` → `game` ×2 |
 | [The Legend of Zelda: Echoes of Wisdom](#the-legend-of-zelda-echoes-of-wisdom) | 0 | 0 | 0 | 0 | 1 | `build` → `game` |
 | [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 1 | 0 | 0 | 0 | 1 | `build` → `game` ×2 |
@@ -299,23 +295,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - profile [game.tsv:52](../../dm/games/0100C49025D3E000/game.tsv#L52): engine frame limit set to fps_target (profile fps_lock row): FIFA frame regulator
 - **1.8d.6523 `main`** `570dc9f1…`
   - profile [game.tsv:51](../../dm/games/0100C49025D3E000/game.tsv#L51): engine frame limit set to fps_target (profile fps_lock row): FIFA frame regulator
-
-### FANTASY LIFE i: The Girl Who Steals Time
-
-[FANTASY LIFE i: The Girl Who Steals Time](../../dm/games/0100755017EE0000/README.md), `0100755017EE0000`, [patches.tsv](../../dm/games/0100755017EE0000/patches.tsv).
-
-- **`build` → `game`**, runtime, gap, judgement: offline startup. The game assumes an EOS interface, which is not available on the offline host
-
-- **1.5.0 `main`** `74bcac96…` ([patches.tsv:3](../../dm/games/0100755017EE0000/patches.tsv#L3))
-  - cut `+0x5a9f064`: offline: skip EOS_UI_AddNotifyDisplaySettingsUpdated; retain delegate cleanup
-  - cut `+0x5ad9288`: offline: do not subscribe to events on the absent online identity interface
-  - cut `+0x5a9f190`: offline: return no EOS platform handle
-  - cut `+0x5a9f680`: offline: return no Epic account ID
-- **2.2.0 `main`** `6e4502b8…` ([patches.tsv:10](../../dm/games/0100755017EE0000/patches.tsv#L10))
-  - cut `+0x5e1c984`: offline: skip EOS_UI_AddNotifyDisplaySettingsUpdated; retain delegate cleanup
-  - cut `+0x5e5bb50`: offline: do not subscribe to events on the absent online identity interface
-  - cut `+0x5e1cab0`: offline: return no EOS platform handle
-  - cut `+0x5e1cfa0`: offline: return no Epic account ID
 
 ### FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition
 
@@ -1090,18 +1069,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **function-matched** (`main` of builds without CUTS): frame limiter threshold: 0 when N = 1: 1 function, 1 cut
 - **function-matched** (`main` of builds without CUTS): frame limiter threshold: 0 when N = 1: 1 function, 1 cut
 
-### Tetris Effect: Connected
-
-[Tetris Effect: Connected](../../dm/games/0100DE501433A000/README.md), `0100DE501433A000`, [patches.tsv](../../dm/games/0100DE501433A000/patches.tsv).
-
-- **`build` → `engine`**, runtime, gap, judgement: RedpointEOS without an EOS platform: a null object's delegate registration skipped. Redpoint's EOS online subsystem plugin for Unreal, which any game shipping it has: its registration function could be found by the plugin's L"RedpointEOS" name and a fingerprint
-
-- **2.0.2.2 `main`** `8838095f…` ([patches.tsv:11](../../dm/games/0100DE501433A000/patches.tsv#L11))
-  - cut `+0xb64bdc`: adrp x8 + add x8, #0xc94 (the delegate callback main+0xb64c94) → adr x8, #0xb64c94
-  - cut `+0xb64be0`: mov x1, sp, one slot earlier
-  - cut `+0xb64be4`: stp x8, xzr, [x21, #0x20] (the delegate callback), one slot earlier
-  - cut `+0xb64be8`: RedpointEOS object null (no EOS platform): cbz x20 → main+0xb64bfc, past its delegate registration
-
 ### The Legend of Zelda: Breath of the Wild
 
 [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md), `01007EF00011E000`, [patches.tsv](../../dm/games/01007EF00011E000/patches.tsv).
@@ -1275,7 +1242,7 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [TRIANGLE STRATEGY](../../dm/games/0100CC80140F8000/README.md) | `pso_async=off` | choice | Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame | Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm: the opening map drawn white; the player may still turn them on | — |
 | [Luigi's Mansion 3](../../dm/games/0100DCA0064A6000/README.md) | `DM_LM3_FIXED_RES` | repair | option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398) | the option itself is a real trade-off (more GPU time, a steady size), but the profile turns it on for every player (recommend any) because without it the Vulkan replay's images grew to 8,094 MiB at the opening bus cutscene on Turnip and a lift or room change can show the doubled picture: the replay keeps a separate image for each live render size | image families are on by default since 0.1.11 (DM_VK_IMG_FAMILY), which covers the memory growth on drivers with VK_EXT_image_compression_control for colour images; the recommend row goes once a phone run shows the bus cutscene under 1,000 MiB and no doubled picture after a lift or room change (#398), which the option also repairs. Before: replay: live resolution variants sharing one physical image, as the Metal host's image_texture does (docs/reference/rendering.md, 'Live resolution variants share physical image storage'); then the recommend row goes and the option stays a choice |
 
-### Profile code: 20 enhance, 5 repair
+### Profile code: 20 enhance, 3 repair
 
 | Game | Patch | Class | Why | Retired by |
 |---|---|---|---|---|
@@ -1292,7 +1259,6 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md) | Animal Crossing: New Horizons' 60 fps variant (VARIANT_CUTS['60']: tmouh's ACNH 60 FPS + SpeedFix v1.4.5, speedfix60/main.tsv) | enhance | a 60 fps mod the player picks (a variant) | — |
 | [ASTRAL CHAIN](../../dm/games/01007300020FA000/README.md) | 60 fps frame step (112 sites) | enhance | 60 fps: the console runs it at 30 | — |
 | [Stray](../../dm/games/010075101EF84000/README.md) | rename bUseFixedFrameRate INI lookup key to xUseFixedFrameRate | enhance | 60 fps: the game's fixed 30 | — |
-| [FANTASY LIFE i: The Girl Who Steals Time](../../dm/games/0100755017EE0000/README.md) | offline startup | repair | the game assumes an EOS platform, which the offline host does not give | host: the offline stand-in for the Epic Online Services SDK (hle_eos.c, eos_standin.h, eos_exports.h), which answers as a console with no network: a platform and its interfaces, every async call completed by the next EOS_Platform_Tick with EOS_NoConnection, no one logged in. Since #2069 it existed behind DM_EOS_STANDIN=1 with null interfaces, which could not be the default: Hades, Hades II and Double Dragon Revive (release games, the same SDK NRO) play on the refused-load path, and a game waiting on a completion would wait for ever. It is now the default for every game whose modules include the SDK (DM_EOS_STANDIN=0 refuses it), and the profile change stacked on it retires this game's rows |
 | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | interval controller: the lower bound and the GPU-time path | enhance | sead's interval controller let to 60 fps: the console runs it at 30 | — |
 | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | 60 fps frame step and render scale (ksys::VFR) | enhance | 60 fps and a render scale choice | — |
 | [Metroid Dread](../../dm/games/010093801237C000/README.md) | cutscene frame time from the game clock at a 60 fps target | enhance | cutscenes at the 60 fps target | — |
@@ -1301,7 +1267,6 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) | UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c) | repair | UE3's allocator reserves 37 GB of pools the host cannot give | rewriter: UE3's allocator found by its GMalloc setup, as Unreal 4/5's is found by name, or host: guest regions of the Switch's sizes, reserved without commit where the device's address space holds them, so the allocator's reservation needs no cut; where it cannot (the iPhone's guest block), the rewriter's allocator rule for the engine instead of a build's offsets |
 | [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](../../dm/games/0100B8E016F76000/README.md) | 60 fps intervals and dynamic-resolution constants | enhance | 60 fps and its dynamic-resolution floor: the console runs it at 30 | — |
 | [FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition](../../dm/games/0100CE4010AAC000/README.md) | ThreadedStreamBuffer rule check: 8 loads | enhance | a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line (8 in main 1.0.3, as in 1.0.0) | — |
-| [Tetris Effect: Connected](../../dm/games/0100DE501433A000/README.md) | RedpointEOS without an EOS platform: a null object's delegate registration skipped | repair | Redpoint's EOS plugin registers a delegate on the null object it gets without an EOS platform: a crash 5 s in | host: the offline stand-in for the Epic Online Services SDK (hle_eos.c, eos_standin.h, eos_exports.h), which answers as a console with no network: a platform and its interfaces, every async call completed by the next EOS_Platform_Tick with EOS_NoConnection, no one logged in. Since #2069 it existed behind DM_EOS_STANDIN=1 with null interfaces, which could not be the default: Hades, Hades II and Double Dragon Revive (release games, the same SDK NRO) play on the refused-load path, and a game waiting on a completion would wait for ever. It is now the default for every game whose modules include the SDK (DM_EOS_STANDIN=0 refuses it), and the profile change stacked on it retires this game's rows |
 | [Paper Mario: The Thousand-Year Door](../../dm/games/0100ECD018EBE000/README.md) | frame step floor 2 → 1 vsync, and its frame step | enhance | 60 fps: the console runs it at 30 | — |
 | [The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md) | 60 fps frame step and render scale | enhance | 60 fps and a render scale choice | — |
 

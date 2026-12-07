@@ -14,14 +14,14 @@ Updates 1.5.0 (v524288) and 2.2.0 (v917504); Unreal Engine 4, NVN, SDK 18.3.7. T
 
 ## Offline New Game
 
-The offline host does not provide Epic Online Services. On startup the game subscribes to notifications through an absent interface; during New Game it asks for the platform handle and local Epic account ID. The [build-specific cuts](patches.tsv) skip the two subscriptions and make both getters return null. They do not create an account or enable network play.
+On startup the game subscribes to Epic Online Services notifications; during New Game it asks for the platform handle and local Epic account ID. The host never loads the EOS SDK; until the offline stand-in became the default, the game got no platform and no interfaces, and four build-specific cuts per build skipped the two subscriptions and made both getters return null (the `offline startup` repair; its ledger entry gave the cause as "the game assumes an EOS platform, which the offline host does not give" and its retirement as the host's offline stand-in). The host's [offline EOS stand-in](../../../docs/reference/services.md#online-sdks-in-nros-are-never-loaded) now answers as a console with no network for every game whose modules include the SDK: a platform and its interfaces, notifications that never fire, every async call completed with `EOS_NoConnection` on the next `EOS_Platform_Tick`, and no Epic account. So the cuts and `patches.tsv` are gone; the game's own offline path runs. Not yet run on a phone without the cuts.
 
 When the host reports dictionary version zero, the game's avatar form rejects ordinary names before running its two word checks. A fifth cut used to leave both checks reachable. The host now answers `nn::ngc::ProfanityFilter::GetContentVersion` with version 1 for every game ([#292](../../../docs/reference/services.md#ngcprofanityfiltergetcontentversion-reports-a-word-list), `hle_misc.c`), so the game's `cbz w0` there never branches and the cut is gone; the form runs both checks as before. On an Odin 2 with Turnip v27.0.0-R1, the 1.5.0 build accepted a name, started a new game, and allowed movement and conversations on the opening ship. Cold-loading the resulting save also reached the ship. Later quests, multiplayer, and the system GPU driver were not tested.
 
 <!-- PEANUTS: #800 -->
 ### 2.2.0
 
-`nso_fnmap.py` cannot carry these addresses: both `main` builds have unwind entries for only 18,414 functions, and none of the cut functions is among them. Each 1.5.0 site was located in 2.2.0 instead by its ±0x40-byte instruction window, with the address bits masked as `nso_fnmap.py` masks them; each window occurs once in each build. Each site was then compared by disassembly:
+The retired cuts, kept for the record. `nso_fnmap.py` could not carry their addresses: both `main` builds have unwind entries for only 18,414 functions, and none of the cut functions is among them. Each 1.5.0 site was located in 2.2.0 instead by its ±0x40-byte instruction window, with the address bits masked as `nso_fnmap.py` masks them; each window occurs once in each build. Each site was then compared by disassembly:
 
 | Cut | 1.5.0 | 2.2.0 | Check |
 |---|---|---|---|
@@ -31,7 +31,7 @@ When the host reports dictionary version zero, the game's avatar form rejects or
 | no Epic account ID | `+0x5a9f680` | `+0x5e1cfa0` | the getter's `sub sp, sp, #0x50` prologue; the 356-byte function is identical |
 | avatar name dictionary version (cut removed, see [Offline New Game](#offline-new-game)) | `+0x5b3bca0` | `+0x5ec5710` | the `cbz w0` after `nn::ngc::ProfanityFilter::GetContentVersion`, before `MaskProfanityWordsInText` |
 
-1.5.0's getters branch to the `mov x0, xzr; ret` at `+0x5a902a8`. That function changed in 2.2.0, so its tail no longer matches. 2.2.0's getters branch to the same two instructions at `+0x5e0cba0`, the tail of a function of the same shape (`tbnz w8, #0x1e` to them, else a tail call). The Android rewriter applied all five 2.2.0 cuts (`main.cuts.tsv`); four remain.
+1.5.0's getters branch to the `mov x0, xzr; ret` at `+0x5a902a8`. That function changed in 2.2.0, so its tail no longer matches. 2.2.0's getters branch to the same two instructions at `+0x5e0cba0`, the tail of a function of the same shape (`tbnz w8, #0x1e` to them, else a tail call). The Android rewriter applied all five 2.2.0 cuts (`main.cuts.tsv`); the avatar-name cut went first, the other four with the offline EOS stand-in.
 
 ## Shaders
 
