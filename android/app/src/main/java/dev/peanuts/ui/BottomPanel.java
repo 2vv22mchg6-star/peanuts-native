@@ -116,6 +116,7 @@ public final class BottomPanel extends Presentation {
         root = new FrameLayout(c);
         root.setBackgroundColor(PUi.col(c, R.color.bn_bg));
         bg = new BananaBackgroundView(c);
+        bg.stopWhenIdle();   // stands still with Home's while nobody uses the app (Ambient)
         bg.setOnPop(() -> { bg.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); BottomScreen.popped(); });   // counted as on the top screen
         root.addView(bg, fill());
         stage = new FrameLayout(c);
@@ -134,6 +135,7 @@ public final class BottomPanel extends Presentation {
 
     /** A tap where no card, button or bar is pops the peanut under it, as on the top screen (MainActivity.bananaTaps). Never takes the touch */
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        Ambient.poke(android.os.SystemClock.uptimeMillis());   // a touch here moves both screens' backgrounds again
         if (bg != null && root != null) {
             bg.getLocationInWindow(at);
             float x = e.getX() - at[0], y = e.getY() - at[1], slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
@@ -163,6 +165,7 @@ public final class BottomPanel extends Presentation {
     /** Off while hidden or the display is off: hide() keeps the window, and its animations would keep running */
     void setActive(boolean on) {
         active = on;
+        if (on) Ambient.poke(android.os.SystemClock.uptimeMillis());
         if (bg != null) bg.setRunning(on);
         if (start != null) start.setAnimating(on && page == LAUNCH);
     }

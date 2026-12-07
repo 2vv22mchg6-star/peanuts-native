@@ -83,6 +83,9 @@ background under it moved (followed at most 30 times a second; the background dr
 draw no frame, as in any theme. The gliding ring follows its control before each frame the window
 draws anyway, and asks for none of its own.
 
+Home's background, on both screens, moves while someone uses the app and stands still 15 s after the last touch, key, stick or focus change
+(`Ambient`); the next input starts it again from where it stopped, and its glass with it. With Home idle the app draws no frame.
+
 Under Motion: Reduced (the app's setting, battery saver, heat, a screen reader) or with Android's animations off, every background stands still, the
 spring is not used, the gliding ring and a picked mark jump and do not fade, a switch's pill is where the switch puts it and does not grow, notes,
 pages and dialogs only fade, and nothing dips or grows.

@@ -93,6 +93,8 @@ All of it off or a plain fade under reduced motion (`Motion.on`).
 | a game's page | its cover flies from Home into the page, 300 ms |
 | a build that ended in front of the player | the peanut cracks on its cover (1.2 s), then the check pops in |
 
+The background on both screens stands still 15 s after the last input and moves on from there at the next one (`Ambient`, `peanuts/docs/THEMES.md`).
+
 ## Feel
 
 Six feedback words (`Haptics`): TICK a step, CLICK a choice, HEAVY Play and a context menu, EDGE the end of a list, DONE a long job ended well,

@@ -15,7 +15,6 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.View;
-import android.view.animation.AnimationUtils;
 
 import dev.peanuts.PeanutsPrefs;
 
@@ -48,7 +47,7 @@ public final class Backdrop {
         float[] f = BackgroundFlow.place(v);
         float ox = 0, oy = 0, fw = w / d, fh = h / d, hz = fh * 0.56f;
         if (f != null) { ox = f[0]; oy = f[1]; fw = f[2]; fh = f[3]; hz = f[4] * HORIZON_ON_TOP; }
-        double t = AnimationUtils.currentAnimationTimeMillis() / 1000.0;
+        double t = BackgroundFlow.ms(v) / 1000.0;   // Home's backgrounds stand still while idle (Ambient)
         double[] at = DRAWN.get(v);
         if (at == null) { at = new double[2]; DRAWN.put(v, at); }
         at[0] = t;
