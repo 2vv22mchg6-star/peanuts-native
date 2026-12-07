@@ -39,6 +39,7 @@ DM_AV1_DAV1D_FP	developer	Game			text			both
 DM_AV1_MC_FAIL	developer	Diagnostics			text			both						
 DM_AV1_RGBA_EARLY	developer	Game			text			both						
 DM_AVC_LOW_LATENCY	developer	Game			text			both						
+DM_AVC_REORDER_AUTO	developer	Diagnostics			text			both						
 DM_BOOTPROF	internal	Diagnostics			text			both						Mac or iOS only
 DM_BUILD_COMMIT	developer	Diagnostics			text			both						
 DM_BUNDLE_ID	internal	Game			text			both						Mac or iOS only
