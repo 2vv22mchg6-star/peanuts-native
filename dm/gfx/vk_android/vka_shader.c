@@ -12,6 +12,7 @@
 #include "../nvn/dmsh_chain_vk.h"
 #include "game_profile.h"
 #include "vka_spvpatch.h"
+#include "vka_dynsrc.h"
 #include "plat/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -335,6 +336,44 @@ static void sh_put(uint64_t key, const vka_shlib *L, vka_shader *s) {
 }
 
 static const char *stage_name(int s) { static const char *n[] = {"vertex", "tess control", "tess evaluation", "geometry", "fragment", "compute", "task", "mesh"}; return s >= 0 && s < 8 ? n[s] : "?"; }
+// The fallback arrays of dynamic texture handles (DMSH_VK_KIND_TEX_DYN / SAMP_DYN) run only when their handles come from c2's tables, where the replay puts slot
+// indices (vka_bind.c), decided per shader from its module (vka_dynsrc.h vkds_prove): a handle from the game's own buffers would pick the wrong slot, so such a
+// shader stays refused, as every one was before. This replaces the profile key tex_dyn_slots, which loaded every such shader of the games that set it (the Metal
+// host still follows the key: nvn_mtl.m). DM_VK_TEX_DYN: unset = the proof, 1 = load every such shader without it (the key's old on, for every game), 0 = refuse every
+// one (the key's old off). The loaded ones are logged, the first 16 and then each power of two; the ctl stats line counts both
+static _Atomic unsigned g_dyn_ok, g_dyn_no;
+unsigned vka_shader_dyn_count(int proven) { return proven ? atomic_load(&g_dyn_ok) : atomic_load(&g_dyn_no); }
+static const char *dyn_refusal(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_bind *b) {
+    static _Thread_local char why[224];
+    uint32_t dyn[16]; int nd = 0, c2 = -1;
+    for (unsigned i = 0; i < e->bind_count; i++) {
+        if ((b[i].kind == DMSH_VK_KIND_TEX_DYN || b[i].kind == DMSH_VK_KIND_SAMP_DYN) && nd < 16) dyn[nd++] = b[i].binding;
+        if (b[i].kind == DMSH_VK_KIND_DRVCB && b[i].reg == 2 && b[i].set == DMSH_VK_SET_DRAW) c2 = b[i].binding;
+    }
+    if (!nd) return NULL;
+    int mode = VKA_ENV("DM_VK_TEX_DYN", -1);
+    if (mode == 0) return "dynamic texture handles (DM_VK_TEX_DYN=0)";
+    if (mode == 1) return NULL;
+    const dmsh_vk_module *m = vka_shlib_module(L, e, DMSH_VK_MOD_BASE);
+    size_t nb = 0; char err[96]; uint32_t *w = m ? vka_shlib_spirv(L, m, &nb, err, sizeof err) : NULL;
+    if (!w) return NULL;   // no module to read: refused for that below
+    int sites = 0, no = 0; uint32_t offs[16]; char r[160];
+    int ok = vkds_prove(w, nb / 4, c2, dyn, nd, &sites, offs, &no, r, sizeof r);
+    free(w);
+    if (ok == 1) {
+        unsigned k = atomic_fetch_add(&g_dyn_ok, 1) + 1;
+        if (k <= 16 || !(k & (k - 1))) {
+            char o[112] = ""; size_t n = 0;
+            for (int i = 0; i < no && n + 8 < sizeof o; i++) n += (size_t)snprintf(o + n, sizeof o - n, "%s%#x", i ? " " : "", offs[i]);
+            VLOG("tex_dyn: %s shader %016llx: its dynamic texture handles come from c2's tables (%d array reads, c2 bytes %s): loaded with slot indices (%u such shaders so far)",
+                 stage_name(e->stage), (unsigned long long)e->key, sites, no ? o : "none", k);
+        }
+        return NULL;
+    }
+    atomic_fetch_add(&g_dyn_no, 1);
+    snprintf(why, sizeof why, "dynamic texture handles not proven to come from c2's tables (%s)", r);
+    return why;
+}
 // What the replay cannot run yet, decided once per shader: refused shaders keep their entry, so the draws that use them are skipped and counted
 static const char *refusal(const vka_shlib *L, const dmsh_vk_entry *e) {
     if (e->flags & (DMSH_VK_F_NV_PASSTHROUGH | DMSH_VK_F_NV_VIEWPORT)) return "NV-only geometry passthrough / viewport mask (a library built before the gs_passthrough answer)";
@@ -350,9 +389,7 @@ static const char *refusal(const vka_shlib *L, const dmsh_vk_entry *e) {
     }
     const dmsh_vk_bind *b = vka_shlib_binds(L, e);
     for (unsigned i = 0; i < e->bind_count; i++) if (b[i].kind == DMSH_VK_KIND_UNKNOWN) return "a binding the build could not place";
-    for (unsigned i = 0; i < e->bind_count; i++)   // PEANUTS: the fallback arrays of dynamic texture handles (DMSH_VK_KIND_TEX_DYN) only where the profile says the handles come from c2's tables, as Metal's TEXD
-        if ((b[i].kind == DMSH_VK_KIND_TEX_DYN || b[i].kind == DMSH_VK_KIND_SAMP_DYN) && !DM_GAME_TEX_DYN_SLOTS) return "dynamic texture handles (profile key tex_dyn_slots is off)";
-    return NULL;
+    return dyn_refusal(L, e, b);
 }
 // A module of a stage sg_plan runs as one lane (no subgroup operations there on this device, or a subgroup size the library is not right for that cannot be pinned) has them
 // rewritten as subgroups of one invocation (vka_spv_subgroup_single; Qualcomm's Adreno 840 driver has them in fragment, compute, task and mesh shaders, not in the vertex pipeline's). Logged once per shader key; a module that cannot be rewritten is used as it is, with a red line

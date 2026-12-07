@@ -578,6 +578,7 @@ unsigned vka_shader_lib_differs(void);   // what the loaded library's modules do
 int vka_shader_lib_has(uint64_t key);       // key is an entry of the game's library
 int vka_shader_lib_stage_keys(int stage, uint64_t *out, int max);   // PEANUTS: the library's keys of one stage (count; -1 no library)
 unsigned vka_shader_imgdecl_count(void);   // PEANUTS: shaders made so far that declare a shader image's format (vka_shader.c; the ctl stats line)
+unsigned vka_shader_dyn_count(int proven);   // shaders with dynamic texture handle arrays made so far: 1 proven to read them from c2's tables, 0 not (vka_shader.c; the ctl stats line)
 unsigned vka_draw_imgdecl_fallbacks(void);   // PEANUTS: shader image bindings whose declared-format view could not be made and took the texture's own (vka_draw.c; the ctl stats line)
 void vka_shader_imgfloat_counts(unsigned *made, unsigned *refused);   // compute modules whose integer storage images were made float images, and refusals (vka_shader.c; the ctl stats line)
 int vka_shader_memu_key(uint64_t key);      // key is no library entry but a task / mesh shader's compute form or vertex shader (vka_memu.h VKA_MEMU_KEY_*: a run through compute)
