@@ -340,13 +340,16 @@ readable for itself only, and the app then logs it as not read (seen on an AYN T
   says "Version 1.2.0"), `bytes`, `kind`, and `progress` (0 to 1) while
   it builds or copies that game. Kind `new` shows in the "On your PC" shelf at the end of Home with **Get it**; kind `update`
   shows on that game's page as **Get the update from the PC**. Once asked, or while it has a `progress`, the card says "The PC
-  is getting it ready" with a progress line. An offer of another kind is left out.
+  is getting it ready" with a progress line. An offer of another kind, or one without a readable `title_id`, is left out;
+  the rest of the file still counts.
 - **`handled`.** The requests (below) the computer has taken: the app drops them from `pc_requests`.
 - **A file the app cannot read** (not JSON, not schema 1, no `written` or `pc`) is logged once (`peanuts-ctl`) and ignored.
 - **A file that counts starts `status.json`** in an app process no command has reached yet (only adb can write the file), so
   the requests below reach the computer without a command first.
 - Settings › Library › Ignore PCs shows the computer whose file counted last and when ("Last PC: DESKTOP-4F2K, today 14:02").
-  While it is on, `status.json` says `"pc_ignored": true` and the computer writes nothing.
+  While it is on, `status.json` says `"pc_ignored": true` and the computer writes nothing. That needs a `status.json` this
+  app process wrote: with Ignore PCs on, a file from the computer no longer starts it, so until a command comes, an older
+  `status.json` (see its `written`) still says what it said then.
 
 ### Requests: `pc_requests` in `status.json`
 

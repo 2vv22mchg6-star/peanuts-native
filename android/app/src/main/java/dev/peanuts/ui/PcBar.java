@@ -111,12 +111,21 @@ final class PcBar {
             box.setVisibility(sig.length() == 0 ? View.GONE : View.VISIBLE);
             if (!sig.toString().equals(shown[0])) {   // the same offers: the cards and their focus stay, only their progress moves
                 shown[0] = sig.toString();
+                View had = row.findFocus();   // Get it pressed with a controller: the focus goes on to the same card, not back to the top of Home
+                int at = -1;
+                for (int i = 0; i < row.getChildCount(); i++) if (inside(had, row.getChildAt(i))) at = i;
                 row.removeAllViews();
                 if (pc != null) for (PcLink.Offer o : pc.offers) if (o.kind.equals("new")) row.addView(offer(a, o), offerParams(a, row.getChildCount() > 0));
+                if (at >= 0 && row.getChildCount() > 0) row.getChildAt(Math.min(at, row.getChildCount() - 1)).requestFocus();
             }
             if (pc != null) for (PcLink.Offer o : pc.offers) if (o.kind.equals("new")) progress(row.findViewWithTag("progress " + o.titleId), o.progress);
         });
         return box;
+    }
+
+    private static boolean inside(View v, View group) {
+        for (; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) if (v == group) return true;
+        return false;
     }
 
     /** Get it was tapped on this game, or the PC already builds or copies it */
@@ -155,6 +164,8 @@ final class PcBar {
         if (waits(o, COPY)) {
             PUi.add(card, PUi.small(a, "The PC is getting it ready"), 10);
             PUi.add(card, progressLine(a, o.titleId), 8);
+            card.setFocusable(true);   // no button now: the controller's focus can still rest on the card
+            card.setContentDescription(o.name + ". The PC is getting it ready");
         } else {
             Button get = PUi.button(a, "Get it", PUi.Kind.TONAL, Haptics.on(Haptics.Word.CLICK, v -> PcWatch.request(a, o.titleId, COPY)));
             get.setContentDescription("Get " + o.name + " from the PC");

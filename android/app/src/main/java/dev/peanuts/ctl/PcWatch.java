@@ -33,7 +33,7 @@ public final class PcWatch {
     private static final String PREFS = "peanuts_pc", FILE = "pc.json", REQUESTS = "pc-requests.json";
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final List<Runnable> LISTENERS = new ArrayList<>();
-    private static final Set<String> ASKED = new HashSet<>();   // the games Get it was tapped on (the kept requests too): their card says the PC is getting them ready
+    private static final Set<String> ASKED = new HashSet<>();   // the kept requests (and a tap not kept yet), main thread only: their card says the PC is getting them ready
     private static final Object LOCK = new Object();
 
     private static Context app;
@@ -48,7 +48,7 @@ public final class PcWatch {
 
     /** Library.fill: watching from now on, once a process */
     public static void start(Activity a) {
-        if (app != null) return;
+        if (reader != null) return;   // its own mark: a command can reach status.json (requestList) before Home first fills
         app = a.getApplicationContext();
         HandlerThread t = new HandlerThread("peanuts-pc");
         t.start();
@@ -61,11 +61,7 @@ public final class PcWatch {
             };
             observer.startWatching();
         }
-        reader.post(() -> {   // a request kept from an earlier run of the app: its card goes on saying the PC is getting it ready
-            List<Map<String, Object>> kept;
-            synchronized (LOCK) { kept = requests().list(); }
-            UI.post(() -> { for (Map<String, Object> q : kept) ASKED.add(((String) q.get("title_id")).toUpperCase(java.util.Locale.ROOT) + q.get("want")); });
-        });
+        reader.post(() -> { synchronized (LOCK) { mirror(requests(app)); } });   // a request kept from an earlier run: its card goes on saying the PC is getting it ready
         a.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityResumed(Activity x) { if (Up.isMain(x)) read(); }
             @Override public void onActivityPaused(Activity x) {}
@@ -104,8 +100,8 @@ public final class PcWatch {
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("last_pc", got.name).putLong("last_at", got.written).apply();
                 UI.post(() -> Ctl.pcSeen((Application) app));   // the PC talks to the app over adb: status.json from now on, so it sees the requests
                 if (!got.handled.isEmpty()) synchronized (LOCK) {
-                    PcLink.Requests r = requests();
-                    if (r.drop(got.handled, now)) { save(r); Ctl.pcRequests(); }
+                    PcLink.Requests r = requests(app);
+                    if (r.drop(got.handled, now)) { save(app, r); mirror(r); Ctl.pcRequests(); }
                 }
             }
             UI.post(PcWatch::changed);
@@ -143,38 +139,44 @@ public final class PcWatch {
         if (reader == null) return;
         reader.post(() -> {
             synchronized (LOCK) {
-                PcLink.Requests r = requests();
+                PcLink.Requests r = requests(app);
                 String id = r.add(titleId, want, System.currentTimeMillis());
-                save(r);
+                save(app, r);
+                mirror(r);
                 Log.i(Ctl.TAG, "pc request " + id + " " + want + " " + titleId);
             }
             Ctl.pcRequests();
-            UI.post(PcWatch::changed);
         });
     }
 
-    /** Whether Get it (or the update's button) was tapped on this game in this process */
+    /** Whether a request for this game waits: Get it (or the update's button) was tapped and the PC has not listed it in handled yet */
     public static boolean asked(String titleId, String want) { return ASKED.contains(titleId.toUpperCase(java.util.Locale.ROOT) + want); }
+
+    /** The cards follow the kept requests: one the PC handled, or one dropped after a day or past the 20, gives its card Get it again */
+    private static void mirror(PcLink.Requests r) {
+        java.util.Set<String> kept = r.asked();
+        UI.post(() -> { ASKED.clear(); ASKED.addAll(kept); changed(); });
+    }
 
     /** status.json's pc_requests (Status, the control interface's thread): those older than a day are left out */
     static List<Map<String, Object>> requestList(Context c) {
-        if (app == null) app = c.getApplicationContext();
+        Context a = c.getApplicationContext();   // not kept: start() alone sets up the watching
         synchronized (LOCK) {
-            PcLink.Requests r = requests();
-            if (r.drop(java.util.Collections.<String>emptyList(), System.currentTimeMillis())) save(r);
+            PcLink.Requests r = requests(a);
+            if (r.drop(java.util.Collections.<String>emptyList(), System.currentTimeMillis())) { save(a, r); mirror(r); }
             return r.list();
         }
     }
 
-    private static PcLink.Requests requests() {
-        File f = new File(app.getFilesDir(), REQUESTS);
+    private static PcLink.Requests requests(Context c) {
+        File f = new File(c.getFilesDir(), REQUESTS);
         try { return PcLink.Requests.of(f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : null); }
         catch (IOException e) { return PcLink.Requests.of(null); }
     }
 
     /** Written whole, to a temporary file renamed over the old one */
-    private static void save(PcLink.Requests r) {
-        File f = new File(app.getFilesDir(), REQUESTS), tmp = new File(app.getFilesDir(), REQUESTS + ".tmp");
+    private static void save(Context c, PcLink.Requests r) {
+        File f = new File(c.getFilesDir(), REQUESTS), tmp = new File(c.getFilesDir(), REQUESTS + ".tmp");
         try {
             try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(r.text().getBytes(StandardCharsets.UTF_8)); o.getFD().sync(); }
             if (!tmp.renameTo(f)) throw new IOException("rename to " + f.getName());

@@ -53,7 +53,7 @@ public final class PcLink {
         }
     }
 
-    /** pc.json's text read; IllegalArgumentException for a file that is not JSON, not schema 1, or lacks written or pc */
+    /** pc.json's text read; IllegalArgumentException for a file that is not JSON, not schema 1, or lacks written or pc. An offer it cannot read is left out */
     public static Pc parse(String text) {
         Object root = Json.read(text);
         if (!(root instanceof Map)) throw new IllegalArgumentException("not an object");
@@ -71,10 +71,10 @@ public final class PcLink {
         } else if (bar != null) throw new IllegalArgumentException("bar is not an object");
         List<Offer> offers = new ArrayList<>();
         for (Object o : list(m.get("offers"), "offers")) {
-            if (!(o instanceof Map)) throw new IllegalArgumentException("an offer is not an object");
+            if (!(o instanceof Map)) continue;   // an offer it cannot read is left out, the rest of the file still counts
             Map<?, ?> x = (Map<?, ?>) o;
             Object id = x.get("title_id"), kind = x.get("kind");
-            if (!(id instanceof String) || !((String) id).matches("[0-9A-Fa-f]{16}")) throw new IllegalArgumentException("an offer without its title_id");
+            if (!(id instanceof String) || !((String) id).matches("[0-9A-Fa-f]{16}")) continue;
             if (!"new".equals(kind) && !"update".equals(kind)) continue;   // a kind this app does not know: left out
             offers.add(new Offer(((String) id).toUpperCase(java.util.Locale.ROOT), x.get("name") instanceof String ? (String) x.get("name") : (String) id,
                     x.get("version") instanceof String ? (String) x.get("version") : null, (String) kind, x.get("bytes") instanceof Number ? ((Number) x.get("bytes")).longValue() : -1,
@@ -161,6 +161,13 @@ public final class PcLink {
             int was = items.size();
             items.removeIf(q -> handled.contains(q.get("id")) || now - (Long) q.get("time") > KEEP_MS);
             return items.size() != was;
+        }
+
+        /** The games asked for, each its title ID (upper case) and want: what the cards say the PC is getting ready */
+        public java.util.Set<String> asked() {
+            java.util.Set<String> out = new java.util.HashSet<>();
+            for (Map<String, Object> q : items) if (q.get("title_id") instanceof String) out.add(((String) q.get("title_id")).toUpperCase(java.util.Locale.ROOT) + q.get("want"));
+            return out;
         }
 
         /** As status.json lists them, the oldest first */

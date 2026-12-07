@@ -147,6 +147,7 @@ public final class CtlTest {
                 m.put("ops", out);
                 m.put("kept", Json.read(r.text()));
                 m.put("list", r.list());
+                m.put("asked", new ArrayList<>(new java.util.TreeSet<>(r.asked())));
                 System.out.print(Json.write(m));
                 break;
             }
@@ -613,12 +614,13 @@ class CtlTest(unittest.TestCase):
         self.assertEqual((building['bar'], building['progress'], building['hold']), ('Building Zelda', 1.0, False))
         odd = self.pc(dict(self.PC, offers=[{'title_id': TITLE, 'kind': 'new', 'progress': -2}, {'title_id': TITLE, 'kind': 'update', 'progress': 'half'}]), w)
         self.assertEqual([o[5] for o in odd['offers']], [0.0, None])   # a progress that is not a number is none
+        bad = self.pc(dict(self.PC, offers=[{'title_id': 'zelda', 'kind': 'new'}, 'x', {'kind': 'new'}, {'title_id': TITLE, 'kind': 'new'}]), w)
+        self.assertEqual(([o[0] for o in bad['offers']], bad['bar']), ([TITLE], 'Copying Zelda (2 of 5)'))   # an offer it cannot read goes, the bar stays
 
     def test_pc_file_broken(self):
         w = self.PC['written']
         for text in ('{"schema": 1, "written": 17', '', 'null', '[]', json.dumps(dict(self.PC, schema=2)), json.dumps({'schema': 1, 'pc': 'X'}),
-                     json.dumps({'schema': 1, 'written': w}), json.dumps(dict(self.PC, offers={})), json.dumps(dict(self.PC, bar='text')),
-                     json.dumps(dict(self.PC, offers=[{'title_id': 'zelda', 'kind': 'new'}]))):
+                     json.dumps({'schema': 1, 'written': w}), json.dumps(dict(self.PC, offers={})), json.dumps(dict(self.PC, bar='text'))):
             self.assertTrue(self.pc(text, w).startswith('broken'), text)
         watch = (CTL / 'PcWatch.java').read_text(encoding='utf-8')
         self.assertIn('if (text == null || !text.equals(brokenLogged)) Log.w(Ctl.TAG, "pc.json not read, ignored: "', watch)   # logged once per broken file
@@ -642,6 +644,7 @@ class CtlTest(unittest.TestCase):
         m = self.requests(None, t, 'add:' + TITLE.lower() + ':copy', 'add:' + TITLE + ':copy', 'add:01006BB00C6F0000:update', 'drop:r-1')
         self.assertEqual(m['ops'], ['r-1', 'r-1', 'r-2', True])   # the same game twice is one request; handled ones go
         self.assertEqual(m['list'], [{'id': 'r-2', 'title_id': '01006BB00C6F0000', 'want': 'update', 'time': t}])
+        self.assertEqual(m['asked'], ['01006BB00C6F0000update'])   # the handled copy's card says Get it again, though the PC still offers it
         kept = json.dumps(m['kept'])
         m = self.requests(kept, t + 1000, 'add:' + TITLE + ':copy')
         self.assertEqual(m['ops'], ['r-3'])                       # ids are never used twice
@@ -653,10 +656,17 @@ class CtlTest(unittest.TestCase):
         self.assertEqual(m['list'][0]['id'], 'r-6')
         self.assertEqual(self.requests('{"next": 4, "requests": [{"id": 3}]}', t)['list'], [])   # a kept file it cannot read: none
         watch = (CTL / 'PcWatch.java').read_text(encoding='utf-8')
-        self.assertIn('if (r.drop(got.handled, now)) { save(r); Ctl.pcRequests(); }', watch)
-        self.assertIn('Ctl.pcRequests();', watch[watch.index('public static void request('):])
+        self.assertIn('if (r.drop(got.handled, now)) { save(app, r); mirror(r); Ctl.pcRequests(); }', watch)
+        req = watch[watch.index('public static void request('):]; req = req[:req.index('\n    }')]
+        for part in ('save(app, r);', 'mirror(r);', 'Ctl.pcRequests();'): self.assertIn(part, req)
+        mirror = watch[watch.index('private static void mirror('):]; mirror = mirror[:mirror.index('\n    }')]
+        self.assertIn('ASKED.clear(); ASKED.addAll(kept);', mirror)   # the cards follow the kept requests, so handled and dropped ones say Get it again
         start = watch[watch.index('public static void start('):]; start = start[:start.index('\n    }')]
-        self.assertIn('ASKED.add(', start)   # a request kept from an earlier run: its card still says the PC is getting it ready
+        self.assertIn('if (reader != null) return;', start)   # its own mark, not app: a command before Home's first fill must not turn the PC link off
+        self.assertIn('mirror(requests(app))', start)          # a request kept from an earlier run: its card still says the PC is getting it ready
+        listed = watch[watch.index('static List<Map<String, Object>> requestList(Context c) {'):]; listed = listed[:listed.index('\n    }')]
+        self.assertNotIn('app =', listed)
+        self.assertIn('mirror(r);', listed)
         counts = watch[watch.index('if (got != null && !ignore(app) && got.fresh(now)) {'):]; counts = counts[:counts.index('UI.post(PcWatch::changed);')]
         self.assertIn('Ctl.pcSeen((Application) app)', counts)   # a file that counts starts status.json, so the requests reach the PC
         ctl = (CTL / 'Ctl.java').read_text(encoding='utf-8')
@@ -708,6 +718,10 @@ class CtlTest(unittest.TestCase):
         self.assertIn('PcBar.shelf(a)', (REPO / 'android/app/src/main/java/dev/peanuts/ui/Library.java').read_text(encoding='utf-8'))
         self.assertIn('root.addView(PcBar.card(c), pcp);', (REPO / 'android/app/src/main/java/dev/peanuts/ui/BottomPanel.java').read_text(encoding='utf-8'))
         self.assertIn('bind(v, BottomScreen.twoScreens(a) ? null : PcWatch.now())', bar)   # two screens: the bar is the second screen's card, not Home's
+        for part in ('View had = row.findFocus();', 'row.getChildAt(Math.min(at, row.getChildCount() - 1)).requestFocus();'):
+            self.assertIn(part, shelf)   # Get it pressed with a controller: the focus stays on that card
+        card = bar[bar.index('private static View offer(Activity a, PcLink.Offer o) {'):]; card = card[:card.index('\n    }')]
+        self.assertIn('card.setFocusable(true);', card[card.index('if (waits(o, COPY)) {'):card.index('} else {')])   # a waiting card has no button, focus can still rest on it
 
 if __name__ == '__main__':
     unittest.main()
