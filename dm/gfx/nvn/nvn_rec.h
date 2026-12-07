@@ -74,7 +74,10 @@ typedef struct { uint32_t op, nobj; uint64_t a[15]; } rec_t;   // the first nobj
 enum { REC_BLK = 256 };
 typedef struct rec_blk { struct rec_blk *next; int n; rec_t r[REC_BLK]; } rec_blk;
 
-// On by default on iOS: Breath of the Wild on an iPhone 17 Pro Max (handheld, the Great Plateau) took about 8 ms of submit thread per frame without it and 3.3–4.5 ms with it
+// On by default on iOS: Breath of the Wild on an iPhone 17 Pro Max (handheld, the Great Plateau) took about 8 ms of submit thread per frame without it and 3.3 to 4.5 ms with it.
+// On by default on the Mac too, for every game (owner decision 2026-12-07): Need for Speed: Hot Pursuit Remastered waits on its fence each frame, so encoding on its thread took
+// its 60 fps frame from 18.1 to 16.7 ms (it was that profile's enc_thread on). The profile's enc_thread off (DM_GAME_ENC_THREAD 2) keeps the submit thread's encoding on the Mac;
+// DM_NVN_ENC_THREAD=0 / 1 wins over both on either platform
 static int g_rec = -1;
 static inline int rec_on(void) {
     if (__builtin_expect(g_rec >= 0, 1)) return g_rec;
@@ -82,7 +85,7 @@ static inline int rec_on(void) {
 #if TARGET_OS_IPHONE
     g_rec = !e || atoi(e) > 0;
 #else
-    g_rec = e ? atoi(e) > 0 : DM_GAME_ENC_THREAD;   // the profile's enc_thread: Need for Speed: Hot Pursuit Remastered waits on its fence each frame, so encoding on its thread took its 60 fps frame from 18.1 to 16.7 ms
+    g_rec = e ? atoi(e) > 0 : DM_GAME_ENC_THREAD != 2;   // game.py: 0 not set (the host's default, on), 1 on, 2 off
 #endif
     if (g_rec) MLOG("Metal encoding runs on its own thread (DM_NVN_ENC_THREAD=0 turns it off)");
     return g_rec;

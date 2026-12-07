@@ -83,6 +83,8 @@ def build(gid, patched, control):
             parts = d.split('|')
             if len(parts) != 2 or not all(parts): sys.exit(f'settings.tsv:{n}: platform default is <ios>|<mac>: {d}')
             d = parts[0] if platform == 'ios' else parts[1]
+        m = re.fullmatch(r'(DM_GAME_\w+)(!=|==)(.*)', d)   # a toggle's default from a profile value: 1 when the comparison holds, else 0
+        if m: return '1' if (macro(m[1], n) == m[3]) == (m[2] == '==') else '0'
         if d.startswith('DM_GAME_'): return macro(d, n)
         if d.startswith('build:'):
             v = os.environ.get(d[6:], '')

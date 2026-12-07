@@ -163,7 +163,7 @@ SWITCH_BINDING = [
     ('av1_decoder', '', {'what': 'frame-parallel dav1d for AV1 movies', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "the default decoder drops frames of this game's movies on the phone; frame-parallel dav1d for every game once it is checked on the other games' movies"}),
     ('vconv_range', '', {'what': 'CPU vertex conversion over the vertices a draw reads', 'now': 'game', 'goal': 'host', 'purpose': 'power',
-     'why': f'the same vertices as the whole range, for less work; DM_NVN_VCONV_CHECK checks it: {DEFAULT_SOON}'}),
+     'why': "the same vertices as the whole range, for less work (DM_NVN_VCONV_CHECK checks it), now the host's default for every game (nvn_mtl.m vc_on, since 0.1.11; DM_NVN_VCONV_RANGE=0 for one run): an `on` row repeats the default; an `off` row still converts the whole range"}),
     ('tex_flush_upload', '', {'what': 'CPU-written textures uploaded after a flush', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': 'unified memory semantics: on Android the replay now tracks GPU writes and takes these textures for every game (texture follow, DM_VK_TEX_FOLLOW, default since 0.1.11), so a row is redundant there and goes once the rule covers its game; the Metal host still reads only the key'}),
     ('tex_dirty_upload', '', {'what': 'CPU-written textures uploaded without a flush', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
@@ -181,7 +181,7 @@ SWITCH_BINDING = [
     ('sb_gw', 'on', {'what': "a sized storage buffer's stores counted as pending writes for buffer textures", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS: #936
      'why': "the replay's default for every game (DM_VK_SB_GW, default 1), so the key changes nothing and the profiles that set it drop it"}),
     ('tbuf_copy', 'off', {'what': 'aligned read-only texel buffers viewed in place instead of copied per submission', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',   # PEANUTS
-     'why': 'Hogwarts Legacy binds over 1,600 static UE4 skinning texel buffers a frame; copying them every submission burns 4-5 ms of replay CPU and bloats scratch memory, while other titles still need per-submission copies for CPU-refilled particle buffers'}),
+     'why': "Hogwarts Legacy binds over 1,600 static UE4 skinning texel buffers a frame; copying them every submission burns 4-5 ms of replay CPU and bloats scratch memory, while other titles still need per-submission copies for CPU-refilled particle buffers. The replay now tells them apart for every game (DM_VK_TBUF_STATIC, a buffer left alone for 8 submissions viewed in place, default 1 since 0.1.11): an `off` row is no longer needed for static buffers and still views every aligned buffer in place"}),
     ('tex_soft', '', {'what': 'large block-compressed textures kept without their finest level', 'now': 'game', 'goal': 'game', 'purpose': 'memory',
      'why': 'a loss of detail chosen for a game that does not fit a device otherwise'}),
     ('image_raw32', '', {'what': 'integer-class shader images over 4-byte textures viewed as raw R32', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
@@ -193,7 +193,7 @@ SWITCH_BINDING = [
     ('feedback_snap', '', {'what': 'draws that sample their own colour attachment read a snapshot', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': 'the replay could find such draws itself, at the cost of a pass split each'}),
     ('enc_thread', '', {'what': 'Metal encoding on its own thread on the Mac', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
-     'why': f'what iOS does for every game: {DEFAULT_SOON}'}),
+     'why': "what iOS does for every game, now the Mac's default too (nvn_rec.h rec_on, since 0.1.11; DM_NVN_ENC_THREAD=0 for one run): an `on` row repeats the default; an `off` row still encodes on the submit thread"}),
     ('present_snap', '', {'what': "present snapshots by default (the Apple launchers' Frame buffering)", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
      'why': "the default of a player setting (dm/games/settings.tsv DM_PRESENT_SNAP, Frame buffering: up to one frame more display latency for a game that may run a frame ahead): a trade-off, not a fault of the host, so no default serves every game; the Metal hosts only (nvn_mtl.m mtl_snap_on), the Vulkan replay does not read it"}),
     ('pso_mtl4', '', {'what': "MTL4Compiler pipelines on iOS by default, and the offline pipeline archive and pulling libraries in the game's IPA", 'now': 'game', 'goal': 'game', 'purpose': 'shaders',

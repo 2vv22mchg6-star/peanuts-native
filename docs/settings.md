@@ -147,9 +147,9 @@ Built in the background while playing instead, the stand-ins took an iPhone 17 P
 
 ### Encode thread
 
-The app turns the game's graphics commands into Metal commands on a thread of its own instead of the game's submitting thread, so the game's thread can go on sooner (in Breath of the Wild about 4 ms per frame instead of 8). Frame buffering needs it for games that present their frames from another thread than the one that draws them. It is on by default on the iPhone; on the Mac it is off, where it lowered the typical frame time but made the slowest frames slower.
+The app turns the game's graphics commands into Metal commands on a thread of its own instead of the game's submitting thread, so the game's thread can go on sooner (in Breath of the Wild about 4 ms per frame instead of 8). Frame buffering needs it for games that present their frames from another thread than the one that draws them. It is on by default on the iPhone and, since 0.1.11, on the Mac too (a game's profile can keep it off there). On the Mac it lowered the typical frame time but made the slowest frames slower in an earlier measurement.
 
-- **When to change it:** leave it on unless a game misbehaves with it; turning it off is a diagnostic step.
+- **When to change it:** leave it on unless a game misbehaves with it; turning it off is a diagnostic step, and on the Mac worth a try when a game's slowest frames stutter.
 
 ### Hold frames when late
 

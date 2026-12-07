@@ -112,7 +112,7 @@ class GameLevels(unittest.TestCase):
 
     def test_player_setting_defaults_are_not_core_gaps(self):
         # present_snap and pso_mtl4 only set the default of an Apple launcher setting (dm/games/settings.tsv), a trade-off per game: not core gaps.
-        # enc_thread and vconv_range stay core gaps: a default every game should get, waiting for a Mac check
+        # enc_thread and vconv_range stay in the gap list: the host's default for every game since 0.1.11, the keys still force the old path where a profile sets them off
         import game_levels
         gaps = game_levels.core_gap_keys()
         for k in ('present_snap', 'pso_mtl4'): self.assertNotIn(k, gaps)

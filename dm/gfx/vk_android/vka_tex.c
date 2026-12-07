@@ -460,10 +460,10 @@ uint64_t nvn_pool_live(const void *pool, unsigned *flags, int *sparse); void nvn
 uint64_t nvn_pool_fin(void);
 static int pool_sparse(const void *pool) { int sp = 0; return pool && nvn_pool_live(pool, NULL, &sp) && sp; }
 static unsigned pool_flags(const void *pool) { unsigned f = 0; nvn_pool_live(pool, &f, NULL); return f; }
-// Image families (vka_imgfam.h): DM_VK_IMG_FAMILY=1 (read once, restart; default 0) records the live descriptions of the family's shape (mtl_tex_init) and binds a
+// Image families (vka_imgfam.h): DM_VK_IMG_FAMILY=1 (read once, restart; default 1 for every game since the owner decision of 2026-12-07, 0 each image its own memory) records the live descriptions of the family's shape (mtl_tex_init) and binds a
 // family's images to one allocation (img_create_). g_ifam: under g_tmu
 static vkif_census g_ifam;
-static int ifam_on(void) { static int on = -1; if (on < 0) on = VKA_ENV("DM_VK_IMG_FAMILY", 0) != 0; return on; }
+static int ifam_on(void) { static int on = -1; if (on < 0) on = VKA_ENV("DM_VK_IMG_FAMILY", 1) != 0; return on; }
 static int ifam_shape(const tex_t *t) {
     const nvn_texdesc *d = &t->d;
     if (!t->pool || !vkif_shape(d->target, d->flags, d->depth, d->levels, d->samples, d->stride, t->has_layout, 1, 0xffffffffu, 0)) return 0;   // (the cheap checks first)

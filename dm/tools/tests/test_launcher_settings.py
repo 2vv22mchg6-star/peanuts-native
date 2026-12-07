@@ -69,12 +69,20 @@ class LauncherSettingsTests(unittest.TestCase):
         self.assertEqual((s['kind'], s['default'], s['options'], s['level']), ('choice', '0', [['0', 'Window'], ['1', 'Fullscreen']], 'basic'))
 
     def test_defaults_follow_each_platform_host(self):
-        # nvn_mtl.m pso4_on: Mac defaults on, iOS follows the profile. nvn_rec.h rec_on: iOS on, Mac off.
+        # nvn_mtl.m pso4_on: Mac defaults on, iOS follows the profile. nvn_rec.h rec_on: on for every game on both (the Mac since 2026-12-07), the profile's enc_thread off keeps it off on the Mac.
         for gid, ios_pso in ((BOTW, '1'), (WONDER, '0')):
             with self.subTest(game=gid):
                 ios, mac = build(gid, 'nvn', 'ios'), build(gid, 'nvn', 'mac')
                 self.assertEqual((ios['DM_PSO_MTL4']['default'], ios['DM_NVN_ENC_THREAD']['default']), (ios_pso, '1'))
-                self.assertEqual((mac['DM_PSO_MTL4']['default'], mac['DM_NVN_ENC_THREAD']['default']), ('1', '0'))
+                self.assertEqual((mac['DM_PSO_MTL4']['default'], mac['DM_NVN_ENC_THREAD']['default']), ('1', '1'))
+
+    def test_profile_off_keeps_the_mac_encode_thread_off(self):   # settings.tsv 1|DM_GAME_ENC_THREAD!=2: game.py writes 0 unset, 1 on, 2 off
+        real = settings.game.header
+        for value, mac_default in (('', '1'), ('on', '1'), ('off', '0')):
+            v = settings.game.HOST_ON_VALUE[value]
+            with self.subTest(enc_thread=value), patch.object(settings.game, 'header', lambda g: re.sub(r'(?m)^(#define DM_GAME_ENC_THREAD) \d+', rf'\g<1> {v}', real(g))):
+                self.assertEqual(build(WONDER, 'nvn', 'mac')['DM_NVN_ENC_THREAD']['default'], mac_default)
+                self.assertEqual(build(WONDER, 'nvn', 'ios')['DM_NVN_ENC_THREAD']['default'], '1')
 
     def test_unknown_platform_is_rejected(self):
         with self.assertRaisesRegex(SystemExit, 'SETTINGS_PLATFORM must be ios or mac'):

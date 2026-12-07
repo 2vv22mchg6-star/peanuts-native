@@ -1,4 +1,4 @@
-// Image families: live resolution variants of one image share one allocation (DM_VK_IMG_FAMILY, default 0; vka_tex.c img_create_, vka_imgmem.c vka_imem_bind_fam),
+// Image families: live resolution variants of one image share one allocation (DM_VK_IMG_FAMILY, default 1, 0 each image its own memory; vka_tex.c img_create_, vka_imgmem.c vka_imem_bind_fam),
 // as the Metal host's image_texture does (nvn_mtl.m; docs/reference/rendering.md "Live resolution variants share physical image storage"). Pure logic, free of Android
 // and Vulkan, so a unit test on Linux can check it (dm/host/tests/t_android_imgfam.c).
 // An NVN texture is a description of storage in a pool. A game with dynamic resolution (Luigi's Mansion 3) initializes one description per render size at the same
