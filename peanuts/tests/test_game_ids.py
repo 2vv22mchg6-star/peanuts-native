@@ -137,7 +137,16 @@ class GameLevels(unittest.TestCase):
             self.assertIn(r['level'], (0, 1, 2, 3))
             if r['named_in']: self.assertEqual(r['level'], 3, r)
             elif r['patches']: self.assertEqual(r['level'], 2, r)
-            elif r['core_gap'] or r['options']: self.assertEqual(r['level'], 1, r)
+            elif r['core_gap'] or r['option_repairs'] or r['unclassified']: self.assertEqual(r['level'], 1, r)
+            else: self.assertEqual(r['level'], 0, r)
+
+    def test_choice_option_row_is_l0(self):
+        # Trails in the Sky 2nd Chapter's only DM_ row is a player choice (OPTION_LEDGER choice, owner ruling): L0. Luigi's Mansion 3's recommend-any row is a repair: L1
+        import game_levels
+        rows = {r['tid']: r for r in game_levels.levels(REPO)[0]}
+        trails, lm3 = rows['01007A2027548000'], rows['0100DCA0064A6000']
+        self.assertEqual((trails['options'], trails['option_choices'], trails['option_repairs'], trails['level']), (['DM_VK_PRESENT_TL_NO_PREWAIT'], 1, 0, 0))
+        self.assertEqual((lm3['option_repairs'], lm3['level']), (1, 1))
 
 
 if __name__ == '__main__':

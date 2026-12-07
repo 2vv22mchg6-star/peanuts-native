@@ -46,7 +46,7 @@ folder only. This page is the target; the Levels section shows how far the repos
 ## Levels
 
 `python3 peanuts/scripts/game_levels.py` prints how deep each game reaches into shared code (CI prints it on every pull request):
-L0 data only (`patches.tsv` included), L1 a core-gap key or a `DM_` option row, L2 code in the profile (`patches.py`), L3 named in shared code. The aim is
+L0 data only (`patches.tsv` included), L1 a core-gap key or a `DM_` option row the ledger counts as a repair (a player-choice option row is an enhancement, L0), L2 code in the profile (`patches.py`), L3 named in shared code. The aim is
 that L3 reaches zero and L1 shrinks as core gaps are fixed. L1 counts every ledger `goal: host` key; a few of them may still be
 reclassified as game facts.
 
