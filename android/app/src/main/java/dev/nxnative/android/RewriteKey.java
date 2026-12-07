@@ -15,7 +15,10 @@ import java.util.Map;
  * RewriteKeyJvmTest): SHA-256 over name\0bytes of the REWRITER files, the module, the profile's patches.py and patches.tsv (each when there is one) and game.tsv's build and
  * fps_decouple rows, the only part of game.tsv the rewriter reads (buildRows, hashed under the name ROWS; the rest is the host's, and a change there must not make packs stale). The keys
  * that count as the current rewriter's are its own and those with an earlier equivalent file in place of a REWRITER file: dm/tools/rewriter_equiv/&lt;file&gt;.&lt;commit&gt;,
- * which holds a file there ONLY when the rewrite output with it was verified byte-identical (pack_android.py EQUIV). Each also in the earlier (v1) formula, which
+ * which holds a file there ONLY when the rewrite output with it was verified byte-identical (pack_android.py EQUIV). The SDK cuts are data (dm/tools/sdk_patches.tsv):
+ * after the module and the profile's files the key hashes only the rows of it the module's rewrite reads ({@link #sdkRows}, under the name SDK_ROWS), so a row for a new SDK
+ * build moves no other module's key; a key made while the rows were in sdk_patches.py counts while the module's rows are the ones it was made with (pack_android.py
+ * sdk_legacy: rewriter_equiv/sdk_patches.py.&lt;commit&gt; with its rows as rewriter_equiv/sdk_patches.tsv.&lt;commit&gt;). Each also in the earlier (v1) formula, which
  * hashed the whole game.tsv: with the APK's, and with the pack's copy (&lt;pack&gt;/game.tsv) when its build rows are the APK's: the key proves the copy is the file
  * it was made with, and the rows the rewrite read are the same. In a remote APK the game's game.tsv and patches.tsv are its build kit's, as placed for the packer
  * ({@link #placed}).
@@ -26,6 +29,41 @@ final class RewriteKey {
     static final String EQUIV = "dm/tools/rewriter_equiv/";
     /** The name the build rows are hashed under (pack_android.py ROWS) */
     static final String ROWS = "game.tsv build rows";
+    /** The SDK patches' code (a REWRITER file), their rows as data, and the name the module's rows are hashed under (pack_android.py SDK_CODE, SDK_DATA, SDK_ROWS) */
+    static final String SDK_CODE = "sdk_patches.py", SDK_DATA = "sdk_patches.tsv", SDK_ROWS = "sdk_patches.tsv rows";
+
+    /** A module's build ID as patch_nso.py keys it from its first bytes (16 bytes at 0x40 of an NSO or NRO, hex), null for other bytes (pack_android.py module_build_id) */
+    static String buildId(byte[] b) {
+        if (b.length < 0x50 || !(b[0] == 'N' && b[1] == 'S' && b[2] == 'O' && b[3] == '0' || b[0x10] == 'N' && b[0x11] == 'R' && b[0x12] == 'O' && b[0x13] == '0')) return null;
+        StringBuilder s = new StringBuilder();
+        for (int i = 0x40; i < 0x50; i++) s.append(String.format(Locale.ROOT, "%02x", b[i] & 0xff));
+        return s.toString();
+    }
+
+    /** The builds whose SDK rows the rewrite of module (build id, or null) reads: its own and each build of that module game.tsv's build rows name (pack_android.py sdk_builds) */
+    static java.util.Set<String> sdkBuilds(String module, String id, byte[] gameTsv) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (id != null) out.add(id);
+        for (String row : new String(buildRows(gameTsv), StandardCharsets.ISO_8859_1).split("\n", -1)) {
+            String[] c = row.split("\t", -1);
+            if (!c[0].equals("build")) continue;
+            for (int i = 3; i < c.length; i++) {
+                int eq = c[i].indexOf('=');
+                if (eq >= 0 && c[i].substring(0, eq).equals(module) && eq + 1 < c[i].length()) out.add(c[i].substring(eq + 1));
+            }
+        }
+        return out;
+    }
+
+    /** The cut and keep rows of an SDK_DATA file (empty without one) whose build is one of builds, one a line as they are, in the file's order (pack_android.py sdk_rows) */
+    static byte[] sdkRows(byte[] tsv, java.util.Set<String> builds) {
+        StringBuilder out = new StringBuilder();
+        for (String row : new String(tsv == null ? new byte[0] : tsv, StandardCharsets.ISO_8859_1).split("\n", -1)) {
+            String[] c = row.split("\t", -1);
+            if ((c[0].equals("cut") || c[0].equals("keep")) && c.length > 1 && builds.contains(c[1])) out.append(row).append('\n');
+        }
+        return out.toString().getBytes(StandardCharsets.ISO_8859_1);
+    }
 
     /**
      * game.tsv's build and fps_decouple rows as patch_nso.py reads them (rows split at tabs, each cell stripped, first cell "build" or "fps_decouple"), one a line (pack_android.py build_rows;
@@ -70,21 +108,51 @@ final class RewriteKey {
      * &lt;gameDir&gt;patches.py, patches.tsv and game.tsv); packGameTsv: the pack's copy of game.tsv, or null; the module is read once for all of them.
      */
     static List<String> keys(Map<String, byte[]> tools, String[] rewriter, String gameDir, String module, Module nso, byte[] packGameTsv) throws IOException {
-        List<List<Object[]>> variants = new ArrayList<>();
-        variants.add(new ArrayList<>());
+        Map<String, byte[]> sorted = new java.util.TreeMap<>(tools);
+        boolean sdk = Arrays.asList(rewriter).contains(SDK_CODE);
+        // the sdk_patches.py copies of the time the rows were in it (with their rows as data: legacy), which are no plain equivalent (pack_android.py sdk_legacy)
+        List<byte[]> legacyCode = new ArrayList<>(), legacyData = new ArrayList<>();
+        if (sdk) for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
+            String n = e.getKey(), pre = EQUIV + SDK_CODE + ".";
+            if (!n.startsWith(pre) || n.length() == pre.length() || n.indexOf('.', pre.length()) >= 0) continue;
+            byte[] d = tools.get(EQUIV + SDK_DATA + "." + n.substring(pre.length()));
+            if (d != null) { legacyCode.add(e.getValue()); legacyData.add(d); }
+        }
+        Map<String, List<byte[]>> files = new java.util.HashMap<>();
         for (String f : rewriter) {
             byte[] cur = tools.get("dm/tools/" + f);
             if (cur == null) throw new IOException("the APK's tools have no dm/tools/" + f);
             List<byte[]> alt = new ArrayList<>();
             alt.add(cur);
             String pre = EQUIV + f + ".";   // <file>.<commit>
-            for (Map.Entry<String, byte[]> e : new java.util.TreeMap<>(tools).entrySet()) {
+            for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
                 String n = e.getKey();
-                if (n.startsWith(pre) && n.length() > pre.length() && n.indexOf('.', pre.length()) < 0) alt.add(e.getValue());
+                if (n.startsWith(pre) && n.length() > pre.length() && n.indexOf('.', pre.length()) < 0
+                        && !(f.equals(SDK_CODE) && tools.containsKey(EQUIV + SDK_DATA + "." + n.substring(pre.length())))) alt.add(e.getValue());
             }
-            List<List<Object[]>> next = new ArrayList<>();
-            for (List<Object[]> v : variants) for (byte[] b : alt) { List<Object[]> w = new ArrayList<>(v); w.add(new Object[] {f, b}); next.add(w); }
-            variants = next;
+            files.put(f, alt);
+        }
+        List<List<Object[]>> variants = new ArrayList<>();
+        List<Integer> legacy = new ArrayList<>();   // the legacy copy each variant has in place of sdk_patches.py, -1 for none (such a key has no SDK_ROWS)
+        variants.add(new ArrayList<>());
+        for (String f : rewriter) variants = product(variants, f, files.get(f));
+        for (int i = 0; i < variants.size(); i++) legacy.add(-1);
+        Map<String, Map<String, byte[]>> shas = new java.util.HashMap<>();
+        if (!legacyCode.isEmpty()) for (String f : rewriter) {
+            Map<String, byte[]> m = new java.util.HashMap<>();
+            for (byte[] b : files.get(f)) m.putIfAbsent(hex(sha256().digest(b)), b);
+            shas.put(f, m);
+        }
+        for (int i = 0; i < legacyCode.size(); i++) {   // each with a tool set it was current with (its with rows), when every file of the set is still here
+            for (Map<String, String> set : withRows(legacyData.get(i))) {
+                List<Object[]> v = new ArrayList<>();
+                for (String f : rewriter) {
+                    byte[] b = f.equals(SDK_CODE) ? legacyCode.get(i) : shas.get(f).get(set.getOrDefault(f, ""));
+                    if (b == null) { v = null; break; }
+                    v.add(new Object[] {f, b});
+                }
+                if (v != null) { variants.add(v); legacy.add(i); }
+            }
         }
         List<MessageDigest> hs = new ArrayList<>();
         for (List<Object[]> v : variants) {
@@ -94,13 +162,25 @@ final class RewriteKey {
         }
         MessageDigest all = new Tee(hs);
         all.update((module + "\0").getBytes(StandardCharsets.UTF_8));
-        nso.hash(all);
+        Head head = new Head(0x60);
+        nso.hash(new Tee(Arrays.asList(all, head)));
         byte[] pp = tools.get(gameDir + "patches.py");
         if (pp != null) part(all, "patches.py", pp);
         byte[] pt = tools.get(gameDir + "patches.tsv");
         if (pt != null) part(all, "patches.tsv", pt);
         byte[] gt = tools.get(gameDir + "game.tsv");
         if (gt == null) throw new IOException("the APK's tools have no " + gameDir + "game.tsv");
+        if (sdk) {
+            java.util.Set<String> builds = sdkBuilds(module, buildId(head.bytes()), gt);
+            byte[] rows = sdkRows(tools.get("dm/tools/" + SDK_DATA), builds);
+            List<MessageDigest> kept = new ArrayList<>();
+            for (int i = 0; i < hs.size(); i++) {
+                int l = legacy.get(i);
+                if (l < 0) part(hs.get(i), SDK_ROWS, rows);
+                if (l < 0 || Arrays.equals(sdkRows(legacyData.get(l), builds), rows)) kept.add(hs.get(i));   // a legacy key while the module's rows are the same
+            }
+            hs = kept;
+        }
         List<Object[]> tails = new ArrayList<>();
         tails.add(new Object[] {ROWS, buildRows(gt)});
         tails.add(new Object[] {"game.tsv", gt});
@@ -110,15 +190,38 @@ final class RewriteKey {
             MessageDigest d;
             try { d = (MessageDigest) h.clone(); } catch (CloneNotSupportedException e) { throw new IOException(e); }
             part(d, (String) t[0], (byte[]) t[1]);
-            StringBuilder s = new StringBuilder();
-            for (byte b : d.digest()) s.append(String.format(Locale.ROOT, "%02x", b & 0xff));
-            out.add(s + " target=android");
+            out.add(hex(d.digest()) + " target=android");
         }
         return out;
     }
 
+    private static List<List<Object[]>> product(List<List<Object[]>> variants, String f, List<byte[]> alt) {
+        List<List<Object[]>> next = new ArrayList<>();
+        for (List<Object[]> v : variants) for (byte[] b : alt) { List<Object[]> w = new ArrayList<>(v); w.add(new Object[] {f, b}); next.add(w); }
+        return next;
+    }
+
+    /** The tool sets ({REWRITER file: SHA-256}) of a legacy rows copy's with rows (pack_android.py sdk_legacy) */
+    private static List<Map<String, String>> withRows(byte[] tsv) {
+        List<Map<String, String>> out = new ArrayList<>();
+        for (String row : new String(tsv, StandardCharsets.ISO_8859_1).split("\n", -1)) {
+            String[] c = row.split("\t", -1);
+            if (!c[0].equals("with")) continue;
+            Map<String, String> s = new java.util.HashMap<>();
+            for (int i = 1; i < c.length; i++) { int eq = c[i].indexOf('='); s.put(eq < 0 ? c[i] : c[i].substring(0, eq), eq < 0 ? "" : c[i].substring(eq + 1)); }
+            out.add(s);
+        }
+        return out;
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder s = new StringBuilder();
+        for (byte x : b) s.append(String.format(Locale.ROOT, "%02x", x & 0xff));
+        return s.toString();
+    }
+
     /** Raised when RewriteKey's formula changes: a kept key of the earlier formula is then never read (KeyCache) */
-    static final String FORMULA = "rewrite keys 1";
+    static final String FORMULA = "rewrite keys 2";
 
     /**
      * What {@link #keys} reads, as one SHA-256 (KeyCache's stamp): the formula, the REWRITER files and their earlier equivalents, the module's name, the
@@ -139,6 +242,13 @@ final class RewriteKey {
                 String n = e.getKey();
                 if (n.startsWith(pre) && n.length() > pre.length() && n.indexOf('.', pre.length()) < 0) part(h, n, e.getValue());
             }
+        }
+        if (Arrays.asList(rewriter).contains(SDK_CODE)) {   // the SDK rows (SDK_DATA) and the legacy rows copies (rewriter_equiv/sdk_patches.tsv.<commit>)
+            byte[] d = tools.get("dm/tools/" + SDK_DATA);
+            part(h, "dm/tools/" + SDK_DATA, d == null ? new byte[0] : d);
+            h.update((byte) (d == null ? 0 : 1));
+            String pre = EQUIV + SDK_DATA + ".";
+            for (Map.Entry<String, byte[]> e : sorted.entrySet()) if (e.getKey().startsWith(pre)) part(h, e.getKey(), e.getValue());
         }
         part(h, "module", module.getBytes(StandardCharsets.UTF_8));
         for (String n : new String[] {"patches.py", "patches.tsv", "game.tsv"}) {
@@ -208,6 +318,18 @@ final class RewriteKey {
     private static void part(MessageDigest h, String name, byte[] b) {
         h.update((name + "\0").getBytes(StandardCharsets.UTF_8));
         h.update(b);
+    }
+
+    /** The first n bytes of a stream (the module's header: its build ID), as a digest Tee feeds */
+    private static final class Head extends MessageDigest {
+        private final byte[] b;
+        private int len;
+        Head(int n) { super("head"); b = new byte[n]; }
+        byte[] bytes() { return Arrays.copyOf(b, len); }
+        @Override protected void engineUpdate(byte x) { if (len < b.length) b[len++] = x; }
+        @Override protected void engineUpdate(byte[] x, int off, int n) { int k = Math.min(n, b.length - len); if (k > 0) { System.arraycopy(x, off, b, len, k); len += k; } }
+        @Override protected byte[] engineDigest() { throw new UnsupportedOperationException(); }
+        @Override protected void engineReset() { len = 0; }
     }
 
     /** One stream into several digests (the module is read once) */

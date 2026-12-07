@@ -146,6 +146,8 @@ def part(name, src_bytes, g, rewriter_files):
     h.update(b'module\0' + name.encode() + b'\0' + hashlib.sha256(src_bytes).digest())
     for p in sorted(touching.values(), key=lambda p: (Path(p).parent.name, Path(p).name)):   # named by folder and file, not by path: the tools' folder moves with an app update
         h.update(b'patches\0' + f'{Path(p).parent.name}/{Path(p).name}'.encode() + b'\0' + Path(p).read_bytes() + b'\0')
+        if Path(p).name == 'sdk_patches.py':   # its rows are data it reads (sdk_patches.tsv): the build's rows, as the tables hold them
+            h.update(b'sdk rows\0' + repr(tables(p)['CUTS'].get(bid)).encode() + b'\0')
     if not touching: h.update(b'patches\0untouched\0')
     if not registered:
         ids = sorted({dict(x.split('=', 1) for x in r[2:] if '=' in x).get(name, '') for r in g.values('build')} - {''})

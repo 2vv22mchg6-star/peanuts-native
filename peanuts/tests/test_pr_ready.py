@@ -509,6 +509,29 @@ class PrReady(unittest.TestCase):
         self.assertNotIn('rewriter:', self.run_it()[2])   # same output: the copy, which test_rewriter_equiv.py proves
         self.assertIn('the body says the rewrite output changes', self.run_it(body=str(body))[2])   # both cannot hold
 
+    def test_guard_rewriter_companion(self):
+        # sdk_patches.tsv.<commit> is the data companion of sdk_patches.py.<commit>: added and deleted together, never one alone
+        self.write('scripts/pack_android.py', "REWRITER = ('patch_nso.py', 'sdk_patches.py')\n")
+        self.write('dm/tools/sdk_patches.py', 'CUTS = {}\n')
+        self.write('dm/tools/rewriter_equiv/patch_nso.py.0123456789ab', 'x\n')
+        self.commit('rewriter on the base'); self.git('branch', '-f', 'base')
+        self.write('dm/tools/rewriter_equiv/sdk_patches.tsv.0123456789ab', 'format\t1\n')
+        self.commit('a companion alone')
+        self.assertIn('rewriter: dm/tools/rewriter_equiv/sdk_patches.tsv.0123456789ab: sdk_patches.py.0123456789ab is its other half', self.run_it()[2])
+        self.write('dm/tools/rewriter_equiv/sdk_patches.py.0123456789ab', 'CUTS = {1: 2}\n')
+        self.commit('with its code copy')
+        self.assertNotIn('other half', self.run_it()[2])
+        self.git('branch', '-f', 'base')
+        self.git('rm', '-q', 'dm/tools/rewriter_equiv/sdk_patches.tsv.0123456789ab')
+        self.commit('the companion deleted, its code copy kept')
+        self.assertIn('rewriter: dm/tools/rewriter_equiv/sdk_patches.tsv.0123456789ab: sdk_patches.py.0123456789ab is its other half', self.run_it()[2])
+        self.git('rm', '-q', 'dm/tools/rewriter_equiv/sdk_patches.py.0123456789ab')
+        self.commit('both deleted')
+        self.assertNotIn('other half', self.run_it()[2])
+        self.git('rm', '-q', 'dm/tools/rewriter_equiv/patch_nso.py.0123456789ab')
+        self.commit('a plain copy deleted')
+        self.assertNotIn('other half', self.run_it()[2])
+
     def test_engine_change_beside_a_profile(self):
         self.profile_at_base()
         gid = 'dm/games/0100ACD0163D0000'

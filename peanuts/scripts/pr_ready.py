@@ -974,6 +974,19 @@ def guard_findings(base, head, body=None):
                                      f' bytes as dm/tools/rewriter_equiv/{name}.<12 hex of the commit they come from> (dm/tools/tests/test_rewriter_equiv.py'
                                      ' rewrites its synthetic modules with both and fails when they differ) and name in the body the game modules you'
                                      ' compared byte for byte'))
+    # sdk_patches.tsv.<commit> is the data companion of sdk_patches.py.<commit> (pack_android.py sdk_legacy): one copy, added and deleted together. A code copy
+    # left without it would count as a plain equivalent, with every SDK row; a companion alone is read by nothing
+    touched = {p for p, st in status.items() if p.startswith('dm/tools/rewriter_equiv/') and st in ('A', 'D')}
+    if touched:
+        kept = set(git('ls-tree', '--name-only', head, 'dm/tools/rewriter_equiv/').split())
+        for p in sorted(touched):
+            d, _, c = p.rpartition('.')
+            if d.endswith('/sdk_patches.tsv'): other = d[:-len('tsv')] + 'py.' + c
+            elif d.endswith('/sdk_patches.py'): other = d[:-len('py')] + 'tsv.' + c
+            else: continue
+            if other in kept and p not in kept or p in kept and other not in kept and '/sdk_patches.tsv.' in p:   # a half deleted, or a companion alone
+                warn.append(('rewriter', f'{p}: {os.path.basename(other)} is its other half (the SDK rows of the time they were in sdk_patches.py, and the'
+                                         ' tool sets their keys were made with): add or delete the two together (dm/tools/tests/test_rewriter_equiv.py, Companion)'))
     chain = [p for p in paths if is_chain(p)]
     if chain and not (body and IMPACT_TABLE.search(body)):
         warn.append(('chain', f'shader chain change ({", ".join(chain[:3])}): the PR body needs a per-game impact table (which games\''

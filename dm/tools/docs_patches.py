@@ -14,6 +14,7 @@ import game   # noqa: E402
 
 OUT = REPO / 'docs' / 'agents' / 'game-patches.md'
 SDK = REPO / 'dm/tools/sdk_patches.py'
+SDK_DATA = REPO / 'dm/tools/sdk_patches.tsv'   # its rows (CUTS, BINDING), which it reads
 HOST = ['dm/host', 'dm/gfx', 'dm/ios']   # tracked files only: dm/host/gen and other build output are git-ignored
 HOST_EXT = ('.c', '.m', '.mm', '.h', '.swift')
 # What a build-keyed host table does (the table's name in the source; a row of another table is listed under its own name)
@@ -501,7 +502,7 @@ def page():
     files = {}   # a game's patch files: its tables as data (patches.tsv), its code (patches.py)
     for p in sorted((REPO / 'dm/games').glob('*/patches.tsv')) + sorted((REPO / 'dm/games').glob('*/patches.py')): files.setdefault(p.parent.name, []).append(p)
     mods = {gid: merged(fs) for gid, fs in files.items()}
-    sdk = load(SDK, 'sdk'); sdk_text = SDK.read_text(encoding='utf-8')
+    sdk = load(SDK, 'sdk'); sdk_text = SDK.read_text(encoding='utf-8'); sdk_rows = SDK_DATA.read_text(encoding='utf-8')
     host_games = {}
     for bid, rows in host.items():
         for g, _, _ in builds.get(bid, []): host_games.setdefault(g.id, set()).add(bid)
@@ -562,10 +563,10 @@ def page():
                        f'{sum(len(v) for v in mc.values())} | {n_host} | {", ".join(k + (f" ×{n}" if n > 1 else "") for k, n in kinds.items())} |')
 
     orphans = [f'- {short(bid)}: {link(p, n)}: {what}' for bid, rows in host.items() if bid not in builds for p, n, what, _ in rows]
-    sdk_bind = bound(sdk, rel(SDK))
+    sdk_bind = bound(sdk, rel(SDK_DATA))
     for e in sdk_bind:   # the games that ship the builds an entry names (by their first 8 hex digits)
         if e['now'] == e['goal']: continue
-        _, where, ids = gap(e); where.append(link(SDK))
+        _, where, ids = gap(e); where.append(link(SDK_DATA))
         for b in re.findall(r'\b[0-9a-f]{8}\b', e['what']): ids.update(g.id for bid, rows in builds.items() if bid.startswith(b) for g, _, mod in rows if mod == 'sdk')
     shaders = shader_rules()
     for p, n, c, e in shaders:
@@ -587,7 +588,7 @@ def page():
     sdk_lines = []
     for bid, cuts in getattr(sdk, 'CUTS', {}).items():
         shipped = sorted({f'{name(g)} {disp}' for g, disp, mod in builds.get(bid, []) if mod == 'sdk'})
-        sdk_lines.append(f'- **sdk** {short(bid)} ({link(SDK, lineno(sdk_text, repr(bid)))}): ' + (', '.join(shipped) if shipped else 'no profile registers this build: see the comment above it'))
+        sdk_lines.append(f'- **sdk** {short(bid)} ({link(SDK_DATA, lineno(sdk_rows, chr(9) + bid + chr(9)))}): ' + (', '.join(shipped) if shipped else 'no profile registers this build: see the comment above it'))
         for off, ob, nb, why in cuts: sdk_lines.append(f'  - cut `+{off:#x}`: {why}')
     rule_lines, comment = [], ''
     block = sdk_text[sdk_text.find("MATCH_CUTS = {'sdk'"):]
@@ -629,7 +630,7 @@ def page():
          *summary, '',
          '## Games', '', *sections,
          '## SDK cuts', '',
-         f'Cuts of Nintendo SDK `sdk` builds ({link(SDK)}), applied to every game that ships the build. They fit the SDK\'s address-space layout into an iPhone\'s guest block. The '
+         f'Cuts of Nintendo SDK `sdk` builds ({link(SDK_DATA)}, read by {link(SDK)}), applied to every game that ships the build. They fit the SDK\'s address-space layout into an iPhone\'s guest block. The '
          'games listed are those whose profile registers the build.', '',
          *[f'- **{arrow(e)}**, {e["purpose"]}, {status(e)}, {checked(e)}: {e["what"]}. {reason(e)}' for e in sdk_bind], '',
          *sdk_lines, '',

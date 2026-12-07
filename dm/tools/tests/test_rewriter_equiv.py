@@ -10,7 +10,11 @@ Cap: a copy stays only while it completes a covered tool set of the window: the 
 every commit since the oldest of them. A copy no such tool set uses completes the key of no pack those tools made: it only makes the launcher and the
 packer hash each module once more per variant (RewriteKey.keys hashes the module into every combination of copies). After a release the test names
 the copies that left the window: delete them. Also at most MAX_PER_FILE copies of one file and MAX_VARIANTS combinations. Needs the git history;
-skipped in a shallow clone or without release tags."""
+skipped in a shallow clone or without release tags.
+
+Companion: sdk_patches.tsv.<commit> is no REWRITER file but the data of sdk_patches.py.<commit>, the same commit's whole file from the time the SDK rows were in
+it (pack_android.py sdk_legacy): the pair is one copy. It is counted once, kept and deleted together, and its key counts only with the tool sets its `with`
+rows name, so those rows are in the window too: each names a covered tool set of the window that has the copy, and each such tool set has its row."""
 import hashlib
 import os
 import re
@@ -46,12 +50,48 @@ def git(*a, inp=None):
 
 
 def copies():
-    """{blob id: copy name} of the folder's <REWRITER file>.<commit> files"""
+    """{blob id: copy name} of the folder's <REWRITER file>.<commit> files (a companion's code copy among them, not the companion)"""
     out = {}
     for p in sorted(EQUIV.iterdir()) if EQUIV.is_dir() else []:
         if p.name.rsplit('.', 1)[0] in pack_android.REWRITER:
             out[hashlib.sha1(b'blob %d\0' % p.stat().st_size + p.read_bytes()).hexdigest()] = p.name
     return out
+
+
+def companion(name):
+    """The data companion's name of copy name (sdk_patches.py.<commit>: sdk_patches.tsv.<commit>), None for a copy without one"""
+    f, _, c = name.rpartition('.')
+    if f != pack_android.SDK_CODE: return None
+    d = f'{pack_android.SDK_DATA}.{c}'
+    return d if (EQUIV / d).is_file() else None
+
+
+def code_of(name):
+    """The code copy a companion's name belongs to (sdk_patches.tsv.<commit>: sdk_patches.py.<commit>), None for any other name"""
+    f, _, c = name.rpartition('.')
+    return f'{pack_android.SDK_CODE}.{c}' if f == pack_android.SDK_DATA else None
+
+
+def with_rows(name):
+    """[{REWRITER file: SHA-256}] of the `with` rows of a code copy's companion"""
+    out = []
+    for row in (EQUIV / companion(name)).read_bytes().split(b'\n'):
+        c = row.split(b'\t')
+        if c[0] == b'with': out.append(dict(x.decode('latin-1').partition('=')[::2] for x in c[1:]))
+    return out
+
+
+def variants(names):
+    """How many tool sets the copies names (folder names) make the key hash: every combination of the plain copies, and one per `with` row of a companion
+    pair (pack_android.py rewrite_keys)"""
+    per, extra = {}, 0
+    for n in names:
+        if code_of(n): continue
+        if companion(n): extra += len(with_rows(n)); continue
+        per[n.rsplit('.', 1)[0]] = per.get(n.rsplit('.', 1)[0], 0) + 1
+    out = 1
+    for k in per.values(): out *= 1 + k
+    return out + extra
 
 
 _WINDOW = []
@@ -85,24 +125,63 @@ def window_sets():
 class Cap(unittest.TestCase):
     def test_count(self):
         per = {}
-        for name in copies().values(): per[name.rsplit('.', 1)[0]] = per.get(name.rsplit('.', 1)[0], 0) + 1
+        for name in copies().values(): per[name.rsplit('.', 1)[0]] = per.get(name.rsplit('.', 1)[0], 0) + 1   # a companion pair once, as its code copy
         for f, n in per.items(): self.assertLessEqual(n, MAX_PER_FILE, f'{n} copies of {f}: delete the oldest that left the window (test_every_copy_is_in_the_window)')
-        variants = 1
-        for n in per.values(): variants *= 1 + n
-        self.assertLessEqual(variants, MAX_VARIANTS, f'{variants} combinations of copies: every module is hashed once per combination')
+        v = variants(p.name for p in EQUIV.iterdir()) if EQUIV.is_dir() else 1
+        self.assertLessEqual(v, MAX_VARIANTS, f'{v} combinations of copies: every module is hashed once per combination')
 
     def test_every_copy_is_in_the_window(self):
         sets = window_sets()
         if isinstance(sets, str): self.skipTest(sets)
         used = {n for s, _ in sets for n in s.values() if n}
         stale = sorted(set(copies().values()) - used)
+        stale += sorted(d for d in map(companion, stale) if d)   # a companion goes with its code copy
         self.assertEqual(stale, [], f'kept copies that complete no tool set of the newest {WINDOW} releases or of a commit since: delete them'
                                     ' (no pack those tools made has a key they make count)')
+
+    def test_companion_with_rows_are_the_window(self):
+        sets = window_sets()
+        if isinstance(sets, str): self.skipTest(sets)
+        for name in filter(companion, copies().values()):
+            sha = {f: {hashlib.sha256((TOOLS / f).read_bytes()).hexdigest(): None} for f in pack_android.REWRITER}
+            for n in copies().values():
+                if n != name and not companion(n): sha[n.rsplit('.', 1)[0]][hashlib.sha256((EQUIV / n).read_bytes()).hexdigest()] = n
+            rows = [tuple(sha[f].get(r.get(f, ''), '?') if f != pack_android.SDK_CODE else name for f in pack_android.REWRITER) for r in with_rows(name)]
+            want = {tuple(s[f] for f in pack_android.REWRITER) for s, _ in sets if s[pack_android.SDK_CODE] == name}
+            self.assertEqual(sorted(set(rows) - want, key=str), [], f'{companion(name)}: `with` rows of no covered tool set of the window (a copy they'
+                                                                    ' name is gone, or the tools left the window): delete them')
+            self.assertEqual(sorted(want - set(rows), key=str), [], f'{companion(name)}: covered tool sets of the window with {name} and no `with` row:'
+                                                                    ' the keys their packs carry do not count; add the rows')
+            self.assertEqual(len(rows), len(set(rows)), f'{companion(name)}: a `with` row twice')
 
     def test_folder_names(self):
         for p in EQUIV.iterdir():
             self.assertRegex(p.name, r'^(.+)\.[0-9a-f]{12}$')
-            self.assertIn(p.name.rsplit('.', 1)[0], pack_android.REWRITER, p.name)
+            if code_of(p.name):   # a companion: only beside its code copy, which is a copy of a REWRITER file
+                self.assertTrue((EQUIV / code_of(p.name)).is_file(), f'{p.name} without {code_of(p.name)}: delete it with its code copy, never alone')
+                self.assertIn(pack_android.SDK_CODE, pack_android.REWRITER, p.name)
+            else: self.assertIn(p.name.rsplit('.', 1)[0], pack_android.REWRITER, p.name)
+
+    def test_companion_rule(self):   # the pairing on a scratch folder: one copy, counted once, its rows add tool sets, never multiply them
+        global EQUIV
+        saved, d = EQUIV, Path(tempfile.mkdtemp(prefix='rwequiv_cmp_'))
+        try:
+            EQUIV = d
+            (d / 'patch_nso.py.aaaaaaaaaaaa').write_text('a\n')
+            (d / 'patch_nso.py.bbbbbbbbbbbb').write_text('b\n')
+            (d / 'sdk_patches.py.cccccccccccc').write_text('c\n')
+            self.assertIsNone(companion('sdk_patches.py.cccccccccccc'))   # alone: a plain copy of sdk_patches.py
+            self.assertEqual(variants(p.name for p in d.iterdir()), 3 * 2)
+            (d / 'sdk_patches.tsv.cccccccccccc').write_text('format\t1\nwith\tpatch_nso.py=1\nwith\tpatch_nso.py=2\n')
+            self.assertEqual(companion('sdk_patches.py.cccccccccccc'), 'sdk_patches.tsv.cccccccccccc')
+            self.assertEqual(code_of('sdk_patches.tsv.cccccccccccc'), 'sdk_patches.py.cccccccccccc')
+            self.assertIsNone(companion('patch_nso.py.aaaaaaaaaaaa'))
+            self.assertNotIn('sdk_patches.tsv.cccccccccccc', copies().values())   # no copy of its own: no per-file count, no window entry
+            self.assertEqual(len(with_rows('sdk_patches.py.cccccccccccc')), 2)
+            self.assertEqual(variants(p.name for p in d.iterdir()), 3 + 2)
+        finally:
+            EQUIV = saved
+            shutil.rmtree(d, ignore_errors=True)
 
 
 # ---- the synthetic modules: each rewritten by the current files and by each covered tool set of the window ----
