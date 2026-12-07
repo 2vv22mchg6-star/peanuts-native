@@ -24,8 +24,10 @@ Must fix (exit 1):
               lock and headers, a game added to nxGames or a profile's readiness.tsv (both put the game in the default APK); an issue form changed together
               with peanuts/scripts/issue_forms.py, which writes it, is a warning
   split       a new env switch or [auto] rule together with a game profile; any engine change together with a game profile (engine: every file that is
-              not a game's own, game_lane.py, not docs (.md) and not a test; a shared per-game list such as peanuts/game-ids-allowlist.tsv counts as the
-              game's own when every changed row names only the pull request's games). Migration notes instead, with the label migration (above)
+              not a game's own, game_lane.py, not docs (.md, so the generated docs/agents/game-patches.md neither) and not a test; a shared per-game list
+              such as peanuts/game-ids-allowlist.tsv counts as the game's own when every changed row names only the pull request's games, and
+              dm/tools/docs_patches.py when the change is only OPTION_LEDGER / PATCH_LEDGER entries, and constants only they read, for those games).
+              Migration notes instead, with the label migration (above)
   profile     the rules a game profile is held to (CONTRIBUTING.md, "The profile rules"). A new profile meets all of them, a changed one those of what it
               changes. A recommend row without a comment above it citing README.md or docs/reference, a build row with an empty or '?' display version,
               iOS-only or unknown game.tsv keys (pad_layout, pso_mtl4, pso_gpu, present_snap, enc_thread, zip_store .metallib), a package that is not the
@@ -88,6 +90,8 @@ RUNTIME = re.compile(EVERY_GAME.pattern + r'|^android/app/src/main/|^dm/games/[0
 CODE = re.compile(r'\.(c|h|cc|cpp|hpp|m|mm|java|kt|py|sh|cs|glsl|comp|js|ps1|bat|cmd|command|cmake|gradle)$|(^|/)CMakeLists\.txt$')
 DOC = re.compile(r'\.(md|txt|html|rst)$|^wiki/|(^|/)LICEN[CS]E')
 AUTO_RULES = 'dm/gfx/vk_android/vka_auto.h'
+LEDGER_FILE = 'dm/tools/docs_patches.py'   # its P2 ledgers have an entry per profile option row and BINDING entry: a profile that changes those edits them
+LEDGERS = ('OPTION_LEDGER', 'PATCH_LEDGER')
 CHARS = {chr(0x2014): 'an em dash', chr(0x2013): 'an en dash', chr(0xB7): 'a middle dot', chr(0x2022): 'a bullet'}   # spelled out: this file stays clean
 BIG = 1000
 GENERATED_TABLE = re.compile(r'^dm/games/[^/]+/(?!game\.tsv$)[^/]+\.tsv$')   # shader tables the tools write: not counted in the size
@@ -456,12 +460,88 @@ def game_findings(mb, head, gid, paths, files, release):
     return fix, warn
 
 
-def engine_paths(paths, files, switches, profiles=()):
+def ledger_parts(text):
+    """docs_patches.py's ledgers as data: (rest, spans, consts, refs, entries) or None when the file has no OPTION_LEDGER and PATCH_LEDGER it can read.
+    rest: the module's other statements by name (None for one that is not a single-name assignment); spans: {name: (first, last line)} of each top-level
+    single-name assignment; consts: {name: value node}; refs: {name: set of the top-level names whose statements read it (None: another statement)};
+    entries: [(ledger, value node)]"""
+    import ast
+    try: tree = ast.parse(text)
+    except SyntaxError: return None
+    named = lambda s: s.targets[0].id if isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name) else None
+    count = {}
+    for s in tree.body:
+        if named(s): count[named(s)] = count.get(named(s), 0) + 1
+    owner = lambda s: named(s) if named(s) and count[named(s)] == 1 else None   # a name assigned twice is no constant
+    spans, consts, refs = {}, {}, {}
+    for s in tree.body:
+        o = owner(s)
+        if o: spans[o] = (s.lineno, s.end_lineno); consts[o] = s.value
+        for n in ast.walk(s):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load): refs.setdefault(n.id, set()).add(o)
+    if not all(isinstance(consts.get(k), ast.List) for k in LEDGERS): return None
+    entries = [(k, e) for k in LEDGERS for e in consts[k].elts]
+    return tree, spans, consts, refs, entries
+
+
+def ledger_only(names, refs):
+    """The constants among names that only the ledgers read, directly or through other such constants"""
+    keep = {n for n in names if n not in LEDGERS}
+    while True:
+        drop = {n for n in keep if not refs.get(n, set()) <= set(LEDGERS) | keep}
+        if not drop: return keep
+        keep -= drop
+
+
+def ledger_value(node, consts, seen=()):
+    """A ledger entry's value with its constants put in: strings, tuples and dicts (sorted), the + of strings. ValueError for anything else"""
+    import ast
+    if isinstance(node, ast.Constant): return node.value
+    if isinstance(node, ast.Name) and node.id in consts and node.id not in seen: return ledger_value(consts[node.id], consts, seen + (node.id,))
+    if isinstance(node, (ast.Tuple, ast.List)): return tuple(ledger_value(e, consts, seen) for e in node.elts)
+    if isinstance(node, ast.Dict) and None not in node.keys:
+        return tuple(sorted((ledger_value(k, consts, seen), ledger_value(v, consts, seen)) for k, v in zip(node.keys, node.values)))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add): return ledger_value(node.left, consts, seen) + ledger_value(node.right, consts, seen)
+    raise ValueError(ast.dump(node))
+
+
+def ledger_change_is_profile(mb, head, profiles):
+    """Whether the change to dm/tools/docs_patches.py is only its ledgers' entries for these games, the edit a profile that adds or takes out an option row or
+    a BINDING entry must make (ledger_errors() fails without it): every line the diff adds or takes out lies in OPTION_LEDGER, PATCH_LEDGER or a constant only
+    they read, the rest of the module is the same statement for statement, and every entry added, taken out or changed names one of these games"""
+    import ast
+    from collections import Counter
+    if not profiles or not blob_exists(mb, LEDGER_FILE) or not blob_exists(head, LEDGER_FILE): return False
+    sides = [ledger_parts(git('show', f'{rev}:{LEDGER_FILE}')) for rev in (mb, head)]
+    if None in sides: return False
+    (t0, sp0, c0, r0, e0), (t1, sp1, c1, r1, e1) = sides
+    l0, l1 = ledger_only(set(c0), r0), ledger_only(set(c1), r1)
+    # a constant is the ledgers' when only they read it on each side that has it, and something reads it on one side (a constant left unread is code)
+    strip = {n for n in set(c0) | set(c1) if (n not in c0 or n in l0) and (n not in c1 or n in l1) and (r0.get(n) or r1.get(n))} | set(LEDGERS)
+    rest = lambda t: ast.dump(ast.Module(body=[s for s in t.body if not (isinstance(s, ast.Assign) and len(s.targets) == 1
+                                                                          and isinstance(s.targets[0], ast.Name) and s.targets[0].id in strip)], type_ignores=[]))
+    if rest(t0) != rest(t1): return False
+    inside = lambda spans, a, n: all(any(spans[k][0] <= i <= spans[k][1] for k in strip if k in spans) for i in range(a, a + n))
+    hunks = re.findall(r'(?m)^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', git('diff', '-U0', '--no-color', '--no-ext-diff', mb, head, '--', f':(top){LEDGER_FILE}'))
+    if not hunks: return False
+    for a, b, c, d in hunks:
+        if not (inside(sp0, int(a), int(b or 1) if b != '0' else 0) and inside(sp1, int(c), int(d or 1) if d != '0' else 0)): return False
+    try:
+        was = Counter((k, ledger_value(e, c0)) for k, e in e0)
+        now = Counter((k, ledger_value(e, c1)) for k, e in e1)
+    except (ValueError, TypeError, RecursionError): return False
+    changed = list((was - now) + (now - was))
+    games = {g.upper() for g in profiles}
+    return bool(changed) and all(isinstance(v, tuple) and v and isinstance(v[0], str) and v[0].upper() in games for _, v in changed)
+
+
+def engine_paths(paths, files, switches, profiles=(), own=()):
     """The engine files a change touches, deleted ones too: every file that is not a game's own (game_lane.py), not docs and not a test. shader_split.py has its
     own warning, and the switch table and the [auto] rules their own finding when they add a switch. A shared per-game list (game_lane.GAME_LISTS) is the
-    games' own when every row the change adds or takes out names only games of this pull request (profiles)"""
+    games' own when every row the change adds or takes out names only games of this pull request (profiles); own: other files the caller found to be the
+    games' own (docs_patches.py when only its ledger entries for these games change, ledger_change_is_profile)"""
     game_lane = sibling('game_lane')
-    skip = {SPLIT_READER} | ({SWITCHES, AUTO_RULES} if switches else set())
+    skip = {SPLIT_READER} | set(own) | ({SWITCHES, AUTO_RULES} if switches else set())
     own_rows = lambda p: p in game_lane.GAME_LISTS and p in files and game_lane.rows_of(set(profiles), [t for _, t in files[p][1]] + files[p][2])
     return [p for p in dict.fromkeys(list(paths) + list(files)) if not game_lane.game_of(p) and not DOC.search(p) and not TESTS.search(p) and p not in skip
             and not own_rows(p)]
@@ -578,7 +658,8 @@ def diff_findings(base, head, index=None):
     if switches and profiles:
         fix.append(('split', f'new switch {", ".join(switches)} with the profile of {", ".join(profiles)}: the switch is its own PR (off by default, its docs rows'
                              ' and tests); the profile that sets it stacks on it'))
-    engine = engine_paths(paths, files, switches, profiles)
+    own = [LEDGER_FILE] if LEDGER_FILE in files and ledger_change_is_profile(mb, head, profiles) else []
+    engine = engine_paths(paths, files, switches, profiles, own)
     if engine and profiles:
         fix.append(('split', f'engine change ({", ".join(engine[:3])}{", ..." if len(engine) > 3 else ""}) with the profile of {", ".join(profiles)}: the engine'
                              ' change goes in its own PR first, off by default or behind a switch, and the profile that takes it stacks on it ("Depends on: #<n>")'))

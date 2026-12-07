@@ -506,6 +506,65 @@ class PrReady(unittest.TestCase):
                       ' profile of 0100ACD0163D0000', must)
         self.assertIn('stacks on it ("Depends on: #<n>")', must)
 
+    LEDGERS = textwrap.dedent('''\
+        import sys
+        _AS = "host: guest regions of the Switch's sizes"
+        _CUT = {'class': 'repair', 'why': 'the engine reserves more than the host gives', 'retire': _AS}
+        OPTION_SETTINGS = {'pso_async': 'DM_VK_PSO_ASYNC'}
+        OPTION_LEDGER = [   # (title ID, row, entry)
+            ('0100ACD0163D0000', 'DM_VK_ONE_LANE', {'class': 'repair', 'what': 'one-lane subgroups',
+             'why': 'grey squares on Turnip', 'retire': 'translator'}),
+            ('0100BBBB00000000', 'DM_VK_NO_OCCLUSION', {'class': 'choice', 'what': 'occlusion off', 'why': 'blinking'}),
+        ]
+        PATCH_LEDGER = [   # (title ID, what, entry)
+            ('0100ACD0163D0000', 'allocator cut', _CUT),
+            ('0100BBBB00000000', 'region cut', {'class': 'repair', 'why': 'a 62 GB region', 'retire': _AS}),
+        ]
+
+
+        def ledger_errors():
+            return []
+        ''')
+
+    def ledger_case(self, name, edit):
+        """a profile change of 0100ACD0163D0000 beside an edit of docs_patches.py (edit: the base text to the head text); the must fix text"""
+        self.git('checkout', '-q', '-B', name, 'base')
+        self.write('dm/games/0100ACD0163D0000/game.tsv', 'name\tGame\nbuild\tv0\t1.0.0\n')
+        self.write('dm/tools/docs_patches.py', edit(self.LEDGERS))
+        self.commit(name)
+        return self.run_it()[1]
+
+    def test_ledger_entries_of_the_games_profile(self):
+        self.write('dm/tools/docs_patches.py', self.LEDGERS)
+        self.write('docs/agents/game-patches.md', '# Game patches\n\nrow\n')
+        self.profile_at_base()
+        mine = lambda t: (t.replace("_CUT = {'class': 'repair', 'why': 'the engine reserves more than the host gives', 'retire': _AS}\n", '')
+                           .replace("    ('0100ACD0163D0000', 'allocator cut', _CUT),\n", '')
+                           .replace("    ('0100ACD0163D0000', 'DM_VK_ONE_LANE', {'class': 'repair', 'what': 'one-lane subgroups',\n"
+                                    "     'why': 'grey squares on Turnip', 'retire': 'translator'}),\n", ''))
+        self.assertNotEqual(mine(self.LEDGERS), self.LEDGERS)
+        self.assertNotIn('split', self.ledger_case('ledger-mine', mine))   # the rows' entries and a constant only they read go with the profile
+        added = lambda t: t.replace("    ('0100BBBB00000000', 'region cut'", "    ('0100ACD0163D0000', 'second cut', {'class': 'enhance', 'why': '60 fps'}),\n"
+                                                                         "    ('0100BBBB00000000', 'region cut'")
+        self.assertNotIn('split', self.ledger_case('ledger-added', added))
+        other = lambda t: t.replace("    ('0100BBBB00000000', 'region cut', {'class': 'repair', 'why': 'a 62 GB region', 'retire': _AS}),\n", '')
+        self.assertIn('split: engine change (dm/tools/docs_patches.py) with the profile of 0100ACD0163D0000', self.ledger_case('ledger-other', other))
+        shared = lambda t: mine(t).replace("guest regions of the Switch's sizes", "the Switch's 64 GB alias region")
+        self.assertIn('split: engine change (dm/tools/docs_patches.py)', self.ledger_case('ledger-shared', shared))   # the constant another game's entry reads
+        code = lambda t: mine(t).replace('return []', 'return [1]')
+        self.assertIn('split: engine change (dm/tools/docs_patches.py)', self.ledger_case('ledger-code', code))
+        settings = lambda t: mine(t).replace("{'pso_async': 'DM_VK_PSO_ASYNC'}", "{'pso_async': 'DM_VK_PSO_ASYNC', 'x': 'DM_X'}")
+        self.assertIn('split: engine change (dm/tools/docs_patches.py)', self.ledger_case('ledger-settings', settings))
+        comment = lambda t: mine(t).replace('# (title ID, row, entry)', '# (title ID, the row, its entry)')
+        self.assertNotIn('split', self.ledger_case('ledger-comment', comment))   # a comment inside a ledger is part of it
+        outside = lambda t: mine(t).replace('import sys\n', 'import sys  # the check exits nonzero on a fault\n')
+        self.assertIn('split: engine change (dm/tools/docs_patches.py)', self.ledger_case('ledger-outside', outside))   # a line outside them is code
+        self.git('checkout', '-q', '-B', 'page-only', 'base')
+        self.write('dm/games/0100ACD0163D0000/game.tsv', 'name\tGame\nbuild\tv0\t1.0.0\n')
+        self.write('docs/agents/game-patches.md', '# Game patches\n')
+        self.commit('the generated page alone beside the profile')
+        self.assertNotIn('split', self.run_it()[1])
+
     def new_game(self, gid='0100ACD0163D0000', **leave):
         """every file a new game's pull request brings, each one left out when named (README, table, game, shader_files, smoke)"""
         d = f'dm/games/{gid}'
