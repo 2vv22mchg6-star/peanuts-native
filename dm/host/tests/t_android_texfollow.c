@@ -1,5 +1,5 @@
 // Texture follow (dm/gfx/vk_android/vka_texfollow.h; vka_tex.c storage_mode, mtl_tex_flushed, the prepare's scan): the modes and which profile key keeps its old path,
-// the first-use shape tex_dirty_upload tracked, the GPU-written range set (overlap, edges, owners moving and leaving, owners that do not count) and the re-upload decision.
+// the first-use shape tex_dirty_upload tracked, the GPU-written range set (overlap, edges, owners moving and leaving, owners that do not count), the re-upload decision, and the block-linear write-back of rendered mips, the same in every mode.
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_texfollow.h"
 
@@ -10,6 +10,30 @@ typedef struct { uint64_t epoch; int dead; } own;   // an image as the callback 
 static uint64_t ep(const void *o, void *ctx) { const own *w = o; return (o == ctx || w->dead) ? 0 : w->epoch; }
 
 #define CP (NVN_MEMORY_POOL_FLAGS_CPU_CACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED)
+
+// An image as vka_tex.c keeps it, through the decisions that use the header: its first use (vka_tex_get / storage_mode), a flush over it once it exists
+// (mtl_tex_flushed), a CPU write the prepare re-uploads or declines (tf_skip_locked) and the block-linear write-back of a GPU write into it (tiled_wb_kind)
+typedef struct { int track, tf, tf_key; } img_m;
+// first use. base: the mode-0 decisions track it (data in the storage, a key in force: tex_dirty_upload's first use, tex_flush_upload's mark); first / mark: the rule's first-use
+// track or its flush mark before the first use; key: the profile key the rule stands in for is set (mode 2)
+static img_m first_use(int base, int first, int mark, int key) {
+    img_m im = {0};
+    im.track = base || first || mark;
+    im.tf = vka_tf_takes(im.track, base, first, mark);
+    im.tf_key = im.tf && key;
+    return im;
+}
+static void flushed(img_m *im, int mode, int key) {   // a flush over a texture with an image (no GPU content over it)
+    if (vka_tf_key(mode, key)) { im->track = 1; im->tf = 0; return; }   // mtl_tex_cpu_written: uploaded again, then followed through mode 0's path
+    if (!vka_tf_follow(mode, key)) return;                   // mode 0, no key: nothing
+    if (vka_tf_flush_takes(im->track)) im->tf = 1;
+    if (im->tf && key) im->tf_key = 1;
+    im->track = 1;
+}
+static void cpu_write_after_gpu_over(img_m *im, uint64_t gpu_over, uint64_t up) {   // the prepare: a GPU write over its storage, then the CPU's
+    if (im->tf && !vka_tf_reupload_ok(gpu_over, up)) { im->track = 0; im->tf = 0; }
+}
+static int wb(const img_m *im) { return vka_tf_wb_tracked(im->track, im->tf, im->tf_key); }
 
 int main(void) {
     // modes: unset / 0 off, 1 on with keys in force, 2 on with keys ignored; out-of-range values clamp
@@ -73,6 +97,37 @@ int main(void) {
     CHECK(vka_tf_reupload_ok(g_before, up), "a GPU write before the last upload: upload");
     uint64_t g_after = ++epoch;                   // a GPU write over it after the upload, then a CPU write
     CHECK(!vka_tf_reupload_ok(g_after, up), "a GPU write after the last upload: declined");
+
+    // The block-linear write-back of GPU-rendered mips is the same in every mode: the rule never adds one mode 0 does not make, nor takes away one it makes
+    // (Breath of the Wild on the AYN Thor, DM_VK_TEX_FOLLOW=1: a 96x96 render target flushed before its first use was taken by the rule's flush mark, its rendered mip was then
+    // queued for a write-back mode 0 never makes, and the write-back failed on storage not placed in guest RAM: "rendered mips 0x1 not written back into its storage")
+    for (int mode = 0; mode <= 2; mode++) {
+        // no profile key: flushed before its first use, first used as a render target (the rule's flush mark; mode 0: a zero image)
+        img_m rt = first_use(0, 0, vka_tf_follow(mode, 0), 0);
+        CHECK(rt.track == (mode > 0), "mode %d: the rule's flush mark tracks the render target only with follow on", mode);
+        CHECK(!wb(&rt), "mode %d: a render target the rule alone tracks is not written back (mode 0: untracked, no write-back)", mode);
+        // no profile key: empty at its first sample, tracked by the rule's first-use path, rendered into later
+        img_m ef = first_use(0, mode > 0, 0, 0);
+        CHECK(ef.tf == (mode > 0) && !wb(&ef), "mode %d: an empty first sample the rule follows is not written back", mode);
+        // no profile key: tracked by mode 0's own decisions (data at an NVN1 first sample), flushed after its first use, a GPU write over its storage after its upload, a CPU write,
+        // then rendered into: mode 0 kept it tracked and writes it back
+        img_m bt = first_use(1, 0, 0, 0);
+        flushed(&bt, mode, 0);
+        CHECK(!bt.tf, "mode %d: the flush does not make an image mode 0 tracks a follower of the rule", mode);
+        cpu_write_after_gpu_over(&bt, 5, 3);
+        CHECK(bt.track && wb(&bt), "mode %d: an image mode 0 tracks keeps its tracking and its write-back", mode);
+        // tex_flush_upload set (Tears of the Kingdom): flushed before its first use as a render target. Mode 0 and 1: the key's mark; mode 2: the rule's mark in its place.
+        // A GPU write over its storage, a CPU write: the key never stops following, so the write-back stays where mode 2 declines the re-upload
+        img_m kt = first_use(vka_tf_key(mode, 1), 0, vka_tf_follow(mode, 1), 1);
+        cpu_write_after_gpu_over(&kt, 5, 3);
+        CHECK(wb(&kt), "mode %d: a render target tex_flush_upload tracks is written back, the rule standing in for the key or not", mode);
+        // tex_flush_upload set, tex_dirty_upload not: empty at its first sample (the rule's first-use track in modes 1 and 2), flushed later, then rendered into.
+        // Mode 0 and 1: the key's flush makes it tracked through mode 0's path; mode 2: the rule's flush over its own follower, in place of the key. Written back in every mode
+        img_m fk = first_use(0, mode > 0, 0, 0);
+        flushed(&fk, mode, 1);
+        cpu_write_after_gpu_over(&fk, 5, 3);
+        CHECK(wb(&fk), "mode %d: a texture tex_flush_upload marked after its first use is written back, as mode 0 with the key", mode);
+    }
 
     printf("t_android_texfollow: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

@@ -37,6 +37,18 @@ static inline int vka_tf_first_shape(unsigned texflags, unsigned poolflags, int 
 // its storage, 0 none; up: the epoch counter at its last upload)
 static inline int vka_tf_reupload_ok(uint64_t gpu_over, uint64_t up) { return gpu_over <= up; }
 
+// What the rule changes is whether a texture follows its storage, never what is written back into it: the block-linear write-back of rendered mips (vka_tex.c tiled_wb_kind)
+// takes tracked images, so an image the rule alone tracks would gain a write-back mode 0 never makes (and can fail: Breath of the Wild, a render target flushed before its
+// first use), and an image mode 0 tracks that the rule stops following would lose one. So:
+//   - vka_tf_takes: a first use is the rule's (vka_img.tf) only when the rule's first-use track or flush mark tracked an image the mode-0 decisions would not track
+//     (tracked: the final decision; base_tracked: the same without the rule's two paths);
+//   - vka_tf_flush_takes: a flush over a live image makes it a follower of the rule only when it does not follow its storage already;
+//   - vka_tf_wb_tracked: the write-back counts an image as tracked the way mode 0 does: tracked and not the rule's alone, or the rule's in place of a profile key set in the
+//     profile (key: mode 2), which stays so after its following ends (a key never ends it)
+static inline int vka_tf_takes(int tracked, int base_tracked, int rule_first, int rule_mark) { return tracked && !base_tracked && (rule_first || rule_mark); }
+static inline int vka_tf_flush_takes(int tracked) { return !tracked; }
+static inline int vka_tf_wb_tracked(int track, int tf, int tf_key) { return (track && !tf) || tf_key; }
+
 // GPU-written ranges: [lo, hi) per owner (an image), sorted by lo. The epoch of an owner is asked through a callback at each query, so a write updates only the image's own
 // counter (a draw's cost), and the callback says 0 for an owner that does not count (the image asking about itself, a finalized pool's image). maxlen bounds the scan back
 // from the query's end (the longest range ever added; it does not shrink on a drop, which keeps it a bound)
