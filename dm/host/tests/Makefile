@@ -195,7 +195,7 @@ system-event: $(B)/t_system_event
 	$(B)/t_system_event
 # the offline EOS stand-in's answers (eos_standin.h alone: no host, no game profile)
 run: $(B)/t_eos_standin
-$(B)/t_eos_standin: t_eos_standin.c ../eos_standin.h | $(B)
+$(B)/t_eos_standin: t_eos_standin.c ../eos_standin.h ../eos_exports.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -o $@ t_eos_standin.c
 .PHONY: eos-standin
 eos-standin: $(B)/t_eos_standin
@@ -959,6 +959,13 @@ peanuts-host: peanuts-sync
 peanuts-nro: $(B)/t_peanuts_nroarena
 	$(B)/t_peanuts_nroarena "$(abspath $(B))" 2> $(B)/t_peanuts_nroarena.log
 peanuts-host: peanuts-nro
+# t_peanuts_eoswire: the offline EOS stand-in in the host (hle.c's stubs, loader.c, hle_ro.c, hle_eos.c): asked at the call, DM_EOS_STANDIN=0 and =1, a reused lookup name, an unknown name
+.PHONY: peanuts-eoswire
+peanuts-eoswire: $(B)/t_peanuts_eoswire
+	$(B)/t_peanuts_eoswire 2> $(B)/t_peanuts_eoswire.log
+peanuts-host: peanuts-eoswire
+$(B)/t_peanuts_eoswire: t_peanuts_eoswire.c ../hle.c ../loader.c ../hle_ro.c ../hle_eos.c ../eos_standin.h ../eos_exports.h ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Wno-format -Wno-unused-function -Wno-unused-variable $(PN_ASIF) -Istub_android -I.. $(GINC) -o $@ t_peanuts_eoswire.c ../hle_eos.c -lpthread -lm
 # PEANUTS: t_peanuts_time: hle_time.c's steady and user clocks on a phone that sleeps and restarts (GitHub issue #329): no user clock change from sleep or a restart, spans of
 # the real time that passed, a custom time as the one user change, the old monotonic steady clock's time points as another clock
 .PHONY: peanuts-time

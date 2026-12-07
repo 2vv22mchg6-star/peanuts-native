@@ -465,6 +465,10 @@ static void relocate(module_t *m) {
 // imports are stubs until then. Only data is written, so the same works with code embedded in the iOS executable. An unload binds every relocation that pointed into the NRO again
 static void map_image(module_t *m, const char *dir);
 static uint8_t g_refused[16][32]; static int g_nrefused;   // NROs the pack refused (online SDKs, nro.tsv rows named "refused")
+static int g_eos_sdk;   // the game's modules include the Epic Online Services SDK (eos_sdk_in_modules), known once preload_nros has read nro.tsv
+// The game's modules include the EOS SDK: nro.tsv has a refused row that names it ("(Epic Online Services SDK)", nro_collect.py ONLINE_SDKS; a refused row of another online SDK
+// does not count) or an NRO that exports EOS_Platform_Create (an older nro.tsv, written before the refusal). The offline EOS stand-in is on for such a game (hle_eos.c)
+int eos_sdk_in_modules(void) { return g_eos_sdk; }
 static int g_no_nro_tsv;   // the pack has no nro.tsv (preload_nros): 1 until the ro service first asks, then 2 (one line)
 int nro_refused(const uint8_t sha256[32]) {   // asked by ro::RegisterModuleInfo and ro::LoadModule (hle_ro.c)
     if (g_no_nro_tsv == 1 && __atomic_exchange_n(&g_no_nro_tsv, 2, __ATOMIC_RELAXED) == 1)
@@ -505,6 +509,7 @@ static void preload_nros(const char *dir, FILE *f) {
         char name[16], hex[65]; unsigned size;
         if (sscanf(line, "%15s %64s %u", name, hex, &size) != 3 || strlen(hex) != 64) die("%s: bad row %s", path, line);
         if (!strcmp(name, "refused")) {   // an online SDK the pack left out (dm/tools/nro_collect.py ONLINE_SDKS): LoadModule refuses its hash
+            if (strstr(line, "(Epic Online Services SDK)")) g_eos_sdk = 1;   // the row's last column names the SDK (nro_collect.py ONLINE_SDKS)
             if (g_nrefused < (int)(sizeof g_refused / sizeof *g_refused)) for (int k = 0; k < 32; k++) sscanf(hex + 2 * k, "%2hhx", &g_refused[g_nrefused][k]);
             g_nrefused++; continue;
         }
@@ -520,6 +525,9 @@ static void preload_nros(const char *dir, FILE *f) {
         g_nmod++;
     }
     fclose(f);
+    int by_row = g_eos_sdk;
+    for (int i = n0; i < g_nmod && !g_eos_sdk; i++) g_eos_sdk = module_sym(&g_mod[i], "EOS_Platform_Create") != NULL;
+    if (g_eos_sdk) LOG("NRO: the modules include the Epic Online Services SDK (%s): the offline EOS stand-in answers it unless DM_EOS_STANDIN=0", by_row ? "a refused row of it" : "an NRO exporting EOS_Platform_Create");
     LOG("NRO: %d modules mapped (%s), loaded when the game asks; initialized data %.1f MB, snapshotted on first load", g_nmod - n0, path, data / 1048576.0);
 }
 

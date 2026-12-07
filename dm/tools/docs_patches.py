@@ -279,10 +279,10 @@ OPTION_LEDGER = [   # (title ID, row, entry)
      'why': _PSO_ASYNC + ': the whole first level lit green and white; off it stalls up to 3.4 s on the first run instead'}),
 ]
 _AS = "host: guest regions of the Switch's sizes, reserved without commit where the device's address space holds them, so the allocator's reservation needs no cut; where it cannot (the iPhone's guest block), the rewriter's allocator rule for the engine instead of a build's offsets"
-_EOS = ("host: an offline stand-in for the Epic Online Services SDK whose platform and interface getters fail cleanly, so the game's and its plugins' own offline paths run; it exists since #2069 "
-        "(DM_EOS_STANDIN=1, hle_eos.c), off by default: on for every game that ships the SDK it would also move Hades, Hades II and Double Dragon Revive (release games, the same SDK NRO) "
-        "off the refused-load path they play on, and its interfaces are null where a console's are real and fail by callback, so it becomes the default once those games run with it "
-        "and this game runs with it and without its rows")
+_EOS = ("host: the offline stand-in for the Epic Online Services SDK (hle_eos.c, eos_standin.h, eos_exports.h), which answers as a console with no network: a platform and its interfaces, every async call "
+        "completed by the next EOS_Platform_Tick with EOS_NoConnection, no one logged in. Since #2069 it existed behind DM_EOS_STANDIN=1 with null interfaces, which could not be the default: Hades, Hades II and "
+        "Double Dragon Revive (release games, the same SDK NRO) play on the refused-load path, and a game waiting on a completion would wait for ever. It is now the default for every game whose modules include "
+        "the SDK (DM_EOS_STANDIN=0 refuses it), and the profile change stacked on it retires this game's rows")
 _ORDER = "rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not"
 _TSB_CHECK = ("a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), "
               "and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line")
