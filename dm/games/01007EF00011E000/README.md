@@ -17,7 +17,7 @@ On AYN Thor, Turnip Gen8 v39 (Mesa 27.0.0-devel, `2648b2059f`) reached the title
 | Frame step, `fps_target 60` | [`patches.tsv`](patches.tsv) `FRAME_STEP` (`main` `cd57b23f…`), [`game.tsv`](game.tsv) | 60 fps at normal speed; see [Frame rate](#frame-rate) |
 | Interval controller floor 2 → 1 (five cuts) and GPU-time path (two cuts) | `patches.tsv` `CUTS` | the game's own controller at `DM_FPS_TARGET=0` and while its VFR override holds; see [The game's own interval controller](#the-games-own-interval-controller) |
 | Render scale stubs | `patches.tsv` step rows (`main+0x1266880`, `main+0x126686c`) | `DM_RENDER_SCALE`; see [Render scale](#render-scale) |
-| `gpu_timestamps segment` | `game.tsv` | the interval controller and the dynamic resolution read the GPU time between the frame's two timestamp reports |
+| [GPU timestamps per segment](../../../docs/reference/frame-rate.md#gpu-timestamps-per-submission-segment) (host default since 0.1.11) | none | the interval controller and the dynamic resolution read the GPU time between the frame's two timestamp reports. The profile set `gpu_timestamps segment` until then |
 | Integer output rows `8e2cc2671cae6020`, `93aa5e22a8202409` | [`shader_facts_manual.tsv`](shader_facts_manual.tsv) | agl's BC4 block encoder (3D and 2D source) writes `uint`; no PC version gives output types |
 | `pad_layout full` | `game.tsv` | the 3D gamepad layout: the right stick turns the camera |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | no system resource in the NPDM: the game uses `SetHeapSize`. 13 Sentinels' partition (256 MB in front + 256 MB alias + 256 MB stack + 3.25 GB heap) |

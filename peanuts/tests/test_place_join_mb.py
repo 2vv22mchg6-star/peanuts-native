@@ -1,6 +1,6 @@
 """The profile key place_join_mb (dm/games/README.md): the largest run of a memory pool's placed parts the Android replay joins into one, as the default of
 DM_VK_PLACE_JOIN_MB (dm/gfx/vk_android/vka_mem.c join_cap). Without a row the cap is measured: half of what MemAvailable holds past the texture cache's reserve
-when the join is decided, 256 to 2048 MiB, and 256 MiB while memory is under pressure (vka_place.h vkp_join_cap_auto, vka_tex.c vka_tex_join_mem). NieR:Automata's two profiles set 512 (GitHub issues #394, #651: parts of 288 to 368 MiB were not joined past the old fixed 256 MiB
+when the join is decided, 256 to 2048 MiB, and 256 MiB while memory is under pressure (vka_place.h vkp_join_cap_auto, vka_tex.c vka_tex_join_mem). NieR:Automata's two profiles set 512 until then (GitHub issues #394, #651: parts of 288 to 368 MiB were not joined past the old fixed 256 MiB
 and their draws skipped); a row still fixes the cap. The player's own DM_VK_PLACE_JOIN_MB line (env.txt,
 Extra environment: the process environment the switch reads) still wins.
 
@@ -53,13 +53,13 @@ class GameKey(unittest.TestCase):
             self.assertNotEqual(rc, 0, v)
             self.assertIn('place_join_mb must be 0 (not set) or 64 to 2048 MiB', out, v)
 
-    def test_real_profiles(self):   # 512 for both NieR:Automata releases, nothing (0, the host's 256) for every other game
+    def test_real_profiles(self):   # no row in any profile (NieR:Automata's 512 went with the measured cap)
         titles = sorted(p.name for p in (ROOT / 'dm/games').iterdir() if re.fullmatch(r'[0-9A-F]{16}', p.name) and (p / 'game.tsv').exists())
         self.assertGreater(len(titles), 100)
         for t in titles:
             rc, out, lines = header(None, t)
             self.assertEqual(rc, 0, f'{t}: {out}')
-            self.assertEqual(lines, [f'#define DM_GAME_PLACE_JOIN_MB {512 if t in NIER else 0}'], t)
+            self.assertEqual(lines, ['#define DM_GAME_PLACE_JOIN_MB 0'], t)   # no profile sets it since the measured cap
 
 
 READ = r'''
@@ -79,7 +79,7 @@ class RuntimeProfile(unittest.TestCase):   # the generic host's profile.bin carr
         with tempfile.TemporaryDirectory() as d:
             c = Path(d, 'read.c'); c.write_text(READ)
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-I', str(GEN.parent), '-o', str(Path(d, 'read')), str(c)], check=True)
-            for title, want in ((NIER[0], 512), (NIER[1], 512), ('01007EF00011E000', 0)):   # (Breath of the Wild: no row)
+            for title, want in ((NIER[0], 0), (NIER[1], 0), ('01007EF00011E000', 0)):   # (no profile sets the key)
                 out = Path(d, title + '.bin')
                 subprocess.run([sys.executable, str(GEN), 'profile', title, str(out)], check=True, capture_output=True)
                 got = subprocess.run([str(Path(d, 'read')), str(out)], check=True, capture_output=True, text=True).stdout

@@ -14,7 +14,7 @@ GAME = ROOT / 'dm/games/game.py'
 ID = '0100000000F0F000'
 TSV = ('title_id\t' + ID + '\nname\tTest\nprogram_id\t' + ID + '\nmodules\tmain\nromfs_marker\tromfs.img\n'
        'mem_reserve\t0x100000\nmem_alias\t0x100000\nmem_stack\t0x100000\napp_pool\t0x100000\n')
-SEGMENT_ROWS = ('01002C9022770000', '010056B015FE8000', '01007EF00011E000', '0100B8E016F76000', '0100EB100AB42000')
+SEGMENT_ROWS = ()   # the five profiles that set segment dropped the row once it was the host's default
 
 
 def header(rows=None, title=ID):
