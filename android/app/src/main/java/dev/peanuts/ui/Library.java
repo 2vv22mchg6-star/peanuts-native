@@ -628,7 +628,7 @@ public final class Library {
 
     /**
      * The lightweight half of {@link #scan()}, run on its own by {@link #staleTick} (round 5): only reads upstream's own Game list
-     * ({@link Upstream#games}, no filesystem walk of the whole library) and runs {@link #staleGames} on it, which itself stats only a handful of
+     * ({@link Upstream#list}: the list file alone, no Game.ready and no filesystem walk of the whole library) and runs {@link #staleGames} on it, which itself stats only a handful of
      * paths per entry whose file does not plainly {@code exists()}. Cheap enough to run on a timer; a full {@link #scan()} already does this too, so
      * this is skipped while one is running rather than duplicating the work
      */
@@ -636,13 +636,17 @@ public final class Library {
         if (scanning || staleChecking) return;
         staleChecking = true;
         new Thread(() -> {
+            boolean changed = false;
             try {
-                List<Upstream.Entry> list = Upstream.games(a);
-                staleGames(list, a);
+                // where each game is, not whether it starts (Upstream.list, no Game.ready): staleGames reads only gameDir. Game.ready opened and parsed every
+                // built game's .nup every 30 s (a phone with 68 built games: 73 % of a core idle on Home, 67 % of it this thread)
+                List<Upstream.Entry> list = Upstream.list(a);
+                changed = staleGames(list, a);
             } catch (RuntimeException e) { /* the flag below is reset either way */ }
+            boolean redraw = changed;
             UI.post(() -> {
                 staleChecking = false;
-                if (current == this && box != null && box.isAttachedToWindow()) render();
+                if (redraw && current == this && box != null && box.isAttachedToWindow()) render();   // only when a card was hidden or came back
             });
         }, "peanuts-stale").start();
     }
@@ -683,8 +687,8 @@ public final class Library {
      * The unmounted-volume branch is unchanged from round 3 (already correct per review), aside from fixing a path-prefix bug in
      * {@link #volumeMounted}: it hides immediately (no 60-second gate — a volume being absent is itself the positive proof) and never removes.
      */
-    private static void staleGames(List<Upstream.Entry> list, Activity act) {
-        if (act == null) return;   // nothing to ask the StorageManager/reflection with right now: leave every record exactly as it is, try again next scan
+    private static boolean staleGames(List<Upstream.Entry> list, Activity act) {
+        if (act == null) return false;   // nothing to ask the StorageManager/reflection with right now: leave every record exactly as it is, try again next scan
         Set<String> hiddenNow = new HashSet<>();
         Set<String> seenThisPass = new HashSet<>();
         int candidates = 0;
@@ -706,9 +710,14 @@ public final class Library {
             if (since != null && now - since >= 60_000L) { missingSince.remove(gameDir); removeEntry(act, gameDir); }   // confirmed absent on two scans at least 60 s apart: its list entry goes (owner's choice, 2026-11-13)
         }
         missingSince.keySet().retainAll(seenThisPass);   // an entry gone from upstream's list some other way (the user removed it themselves, etc.) drops its bookkeeping too
-        hiddenUnmounted.clear();
-        hiddenUnmounted.addAll(hiddenNow);
-        Log.i("peanuts", "[library] stale check: " + candidates + " candidates, " + hiddenNow.size() + " hidden (volume not mounted)");
+        boolean changed;
+        synchronized (hiddenUnmounted) {
+            changed = !hiddenUnmounted.equals(hiddenNow);
+            hiddenUnmounted.clear();
+            hiddenUnmounted.addAll(hiddenNow);
+        }
+        if (changed || candidates > 0) Log.i("peanuts", "[library] stale check: " + candidates + " candidates, " + hiddenNow.size() + " hidden (volume not mounted)");
+        return changed;   // a removed entry redraws on its own (removeEntry → rescan)
     }
 
     /**
@@ -1090,6 +1099,7 @@ public final class Library {
     // Build all's built games: pack folder → whether it fits this app as it is (BuildPipeline.upToDate, read off the main thread once, again after a build)
     private static final Map<String, Boolean> packFits = new HashMap<>();   // the main thread's only
     private static final Set<String> packsBuilt = new HashSet<>();   // queued or built while a check read them: that answer is of the old pack
+    private static final Set<String> fitsForgotten = new HashSet<>();   // packs whose kept answer this process forgot when their build was queued
     private static boolean checkingPacks;
 
     /**
@@ -1099,16 +1109,21 @@ public final class Library {
     private boolean offersBuildAll(List<Row> rows) {
         boolean offer = false;
         List<LibraryScanner.Title> unknown = new ArrayList<>();
+        List<String> forget = new ArrayList<>();
         for (Row r : rows) {
             LibraryScanner.Title t = r.title;
             if (t == null || t.base == null || r.status() == NO_PROFILE) continue;
-            if (isQueuedOrRunning(r)) { if (t.packDir != null) { packFits.remove(t.packDir.getPath()); packsBuilt.add(t.packDir.getPath()); } continue; }   // its build makes the pack anew: checked again after it
+            if (isQueuedOrRunning(r)) {   // its build makes the pack anew: checked again after it
+                if (t.packDir != null) { packFits.remove(t.packDir.getPath()); packsBuilt.add(t.packDir.getPath()); if (fitsForgotten.add(t.packDir.getPath())) forget.add(t.packDir.getPath()); }
+                continue;
+            }
             if (r.status() != READY) { if (!offer && !asksFirst(t)) offer = true; continue; }
             if (t.launch == null || t.packDir == null) continue;
             Boolean fits = packFits.get(t.packDir.getPath());
             if (fits == null) unknown.add(t);
             else offer |= !fits;
         }
+        if (!forget.isEmpty()) BuildPipeline.forgetFits(a, forget);   // the kept answer (PackFits) too: the stamp would tell, this is sooner
         if (!unknown.isEmpty()) checkPacks(unknown);
         return offer;
     }
@@ -1125,8 +1140,10 @@ public final class Library {
         packsBuilt.clear();
         Context app = a.getApplicationContext();
         new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);   // after an app update every pack is read once: not against Home's own work
             Map<String, Boolean> read = new HashMap<>();
-            try { for (LibraryScanner.Title t : ts) read.put(t.packDir.getPath(), BuildPipeline.upToDate(app, t.launch, t.titleId, t.packDir)); }
+            // kept across starts (PackFits): a cold start with the same APK, packs, games and kits reads no pack (it read every game's code for 20 minutes and more)
+            try { for (LibraryScanner.Title t : ts) read.put(t.packDir.getPath(), BuildPipeline.upToDateKept(app, t.launch, t.titleId, t.packDir)); }
             finally {
                 UI.post(() -> {
                     checkingPacks = false;
@@ -1172,51 +1189,85 @@ public final class Library {
                     .setPositiveButton("OK", null).show();
             return;
         }
-        List<LibraryScanner.Title> need = new ArrayList<>(), ready = new ArrayList<>();
-        List<String> asks = new ArrayList<>();
+        // Only what the rows already hold here (the main thread): what reads files or settings (asksFirst, the packs) is read off it, with the sheet shown
+        List<LibraryScanner.Title> other = new ArrayList<>(), ready = new ArrayList<>();
+        Map<String, Boolean> known = new HashMap<>();   // packFits as this process has it (a pack whose build was queued meanwhile is not in it)
         for (Row r : rows()) {
             LibraryScanner.Title t = r.title;
             if (t == null || t.base == null || isQueuedOrRunning(r) || r.status() == NO_PROFILE) continue;
-            if (r.status() == READY) { if (t.launch != null && t.packDir != null) ready.add(t); continue; }
-            if (asksFirst(t)) asks.add(t.name);
-            else need.add(t);
+            if (r.status() == READY) {
+                if (t.launch == null || t.packDir == null) continue;
+                ready.add(t);
+                Boolean f = packFits.get(t.packDir.getPath());
+                if (f != null) known.put(t.packDir.getPath(), f);
+            } else other.add(t);
         }
         Haptics.play(anchor(), Haptics.Word.TICK);
         Context app = a.getApplicationContext();
         Object run = new Object();
         buildAllRun = run;
-        // every built game's pack is read (seconds on an SD card): when that takes more than a moment, its progress shows, with Cancel
+        // The sheet shows at once (it waited 400 ms, then said nothing of how far it was: the button seemed to hang), with Cancel. Each game whose pack this
+        // app does not know yet is read (seconds each on an SD card); one known from Home's check or an earlier start (PackFits) is not read again
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(box, PUi.body(a, "Checking your built games."), 0);
+        TextView what = PUi.body(a, "Checking your games.");
+        PUi.add(box, what, 0);
         ProgressBar bar = PUi.progress(a);
-        bar.setMax(Math.max(1, ready.size()));
+        bar.setIndeterminate(true);
         PUi.add(box, bar, 14, PUi.fill());
         Runnable stop = () -> { if (buildAllRun == run) buildAllRun = null; };   // Cancel or Back: the reading stops, nothing is asked
         AlertDialog wait = PUi.sheet(a, "Build all", box).setNegativeButton("Cancel", (d, w) -> stop.run()).create();
         wait.setOnCancelListener(d -> stop.run());
         Runnable show = () -> { if (buildAllRun == run && !a.isFinishing() && !a.isDestroyed()) wait.show(); };
-        UI.postDelayed(show, 400);
+        UI.postDelayed(show, BUILD_ALL_SHEET_MS);
         new Thread(() -> {
-            List<LibraryScanner.Title> stale = new ArrayList<>();
+            List<LibraryScanner.Title> need = new ArrayList<>(), stale = new ArrayList<>(), unknown = new ArrayList<>();
+            List<String> asks = new ArrayList<>();
+            Map<String, Boolean> read = new HashMap<>(), answers = new HashMap<>();   // read: by this check; answers: every ready game's
             try {
-                int n = 0;
-                for (LibraryScanner.Title t : ready) {
+                for (LibraryScanner.Title t : other) {
                     if (buildAllRun != run) return;   // cancelled: nothing is asked
-                    if (!BuildPipeline.upToDate(app, t.launch, t.titleId, t.packDir)) stale.add(t);
-                    int done = ++n;
-                    UI.post(() -> bar.setProgress(done));
+                    if (asksFirst(t)) asks.add(t.name);
+                    else need.add(t);
                 }
+                for (LibraryScanner.Title t : ready) {
+                    if (buildAllRun != run) return;
+                    Boolean f = known.get(t.packDir.getPath());
+                    if (f == null) f = BuildPipeline.fitsKnown(app, t.launch, t.titleId, t.packDir);   // file times only
+                    if (f == null) unknown.add(t);
+                    else answers.put(t.packDir.getPath(), f);
+                }
+                int n = 0, total = unknown.size();
+                for (LibraryScanner.Title t : unknown) {
+                    if (buildAllRun != run) return;
+                    String line = checkingText(n, total, t.name);
+                    int done = n;
+                    UI.post(() -> { what.setText(line); bar.setIndeterminate(false); bar.setMax(total); bar.setProgress(done); });
+                    boolean fits = BuildPipeline.upToDateKept(app, t.launch, t.titleId, t.packDir);
+                    read.put(t.packDir.getPath(), fits);
+                    answers.put(t.packDir.getPath(), fits);
+                    n++;
+                }
+                for (LibraryScanner.Title t : ready) if (Boolean.FALSE.equals(answers.get(t.packDir.getPath()))) stale.add(t);   // in Home's order, as before
             } finally {
                 UI.post(() -> {
                     UI.removeCallbacks(show);
                     if (wait.isShowing()) wait.dismiss();
+                    for (Map.Entry<String, Boolean> e : read.entrySet()) if (!packsBuilt.contains(e.getKey())) packFits.put(e.getKey(), e.getValue());   // Home's offer knows them too
                     if (buildAllRun != run) return;   // cancelled (a check started after a Cancel is another one's)
                     if (a.isFinishing() || a.isDestroyed()) buildAllRun = null;
                     else buildAllAnswer(need, stale, asks);   // its question frees the next Build all when it closes: a tap before it shows starts nothing
                 });
             }
         }, "peanuts-build-all").start();
+    }
+
+    /** Build all's sheet comes this soon after the tap (a check that ends sooner shows none: the question comes at once) */
+    static final long BUILD_ALL_SHEET_MS = 100;
+
+    /** The sheet's line while it reads a pack: "Checking your built games: 12 of 68, Name" (done: the packs read before this one) */
+    static String checkingText(int done, int total, String name) {
+        return "Checking your built games: " + (done + 1) + " of " + total + (name == null || name.isEmpty() ? "" : ", " + name);
     }
 
     private void buildAllAnswer(List<LibraryScanner.Title> need, List<LibraryScanner.Title> stale, List<String> asks) {

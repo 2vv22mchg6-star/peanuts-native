@@ -151,6 +151,22 @@ final class Upstream {
         } catch (Throwable t) { Log.w("peanuts", "add to list " + game + ": " + cause(t)); return false; }
     }
 
+    /**
+     * Upstream's game list without the readiness check (every entry's ready is false): Game.load alone, which reads the list file and no pack or game file.
+     * For what needs only where each game is (Library.staleCheck every 30 s: Game.ready opened and parsed every built game's .nup each tick)
+     */
+    static List<Entry> list(Context c) {
+        List<Entry> out = new ArrayList<>();
+        try {
+            Class<?> game = Class.forName(P + "Game");
+            Method load = game.getDeclaredMethod("load", Context.class); load.setAccessible(true);
+            Field titleId = field(game, "titleId"), name = field(game, "name"), gameDir = field(game, "gameDir"), packDir = field(game, "packDir");
+            for (Object g : (List<?>) load.invoke(null, c))
+                out.add(new Entry(str(titleId.get(g)).toUpperCase(Locale.ROOT), str(name.get(g)), str(gameDir.get(g)), str(packDir.get(g)), false));
+        } catch (Throwable t) { Log.w("peanuts", "game list unreadable: " + cause(t)); }
+        return out;
+    }
+
     /** Upstream's game list with each entry's readiness (reads packs: off the main thread) */
     static List<Entry> games(Context c) {
         List<Entry> out = new ArrayList<>();

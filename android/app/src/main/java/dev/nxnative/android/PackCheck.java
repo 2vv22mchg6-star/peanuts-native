@@ -126,6 +126,14 @@ final class PackCheck {
         } catch (Exception e) { return null; }   // unknown APK: nothing is read from or kept in the store
     }
 
+    private static KeyCache keyCache;
+
+    /** RewriteKey.Accepts's answers, kept in the app's files (KeyCache): a cold start does not decompress and hash every built game's code again */
+    private static synchronized KeyCache keyCache(Context c) {
+        if (keyCache == null) keyCache = new KeyCache(new File(c.getApplicationContext().getFilesDir(), "rewrite-keys.tsv"));
+        return keyCache;
+    }
+
     private static Boolean codeNow(Context c, Pack p, File game) {
         Map<String, byte[]> t = tools(c);
         if (t == null) return null;
@@ -148,8 +156,8 @@ final class PackCheck {
             if (!nso.exists()) return null;
             try {
                 String have = new String(Files.readAllBytes(kf.toPath()), StandardCharsets.UTF_8).trim();
-                List<String> ok = RewriteKey.keys(t, BuildConfig.NX_REWRITER.split(" "), gd, m, nso::hash, packGt);
-                if (!ok.contains(have)) return false;   // this rewriter's key, an equivalent one's, an earlier formula's (RewriteKey)
+                RewriteKey.Accepts ok = new RewriteKey.Accepts(keyCache(c), nso::source, t, BuildConfig.NX_REWRITER.split(" "), gd, m, nso::hash, packGt);   // answers kept across starts (KeyCache)
+                if (!ok.test(have)) return false;   // this rewriter's key, an equivalent one's, an earlier formula's (RewriteKey)
                 // The profile's variants of this module (game.tsv variant rows: a native 4:3 mod), rewritten into <pack>/<variant>/ and keyed "<module key> variant=<name>"
                 // (pack_android.py rewrite_variants): a pack from before the variant, or with a stale one, is out of date too (Prepare again adds it)
                 Profile prof = Profile.of(p.titleId);
@@ -160,7 +168,7 @@ final class PackCheck {
                     File vk = new File(new File(p.dir, name), m + ".android.key");
                     if (!vk.isFile()) return false;
                     String vh = new String(Files.readAllBytes(vk.toPath()), StandardCharsets.UTF_8).trim(), suffix = " variant=" + name;
-                    if (!vh.endsWith(suffix) || !ok.contains(vh.substring(0, vh.length() - suffix.length()))) return false;
+                    if (!vh.endsWith(suffix) || !ok.test(vh.substring(0, vh.length() - suffix.length()))) return false;
                 }
             } catch (IOException e) {
                 return null;

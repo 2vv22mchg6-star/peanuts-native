@@ -117,6 +117,90 @@ final class RewriteKey {
         return out;
     }
 
+    /** Raised when RewriteKey's formula changes: a kept key of the earlier formula is then never read (KeyCache) */
+    static final String FORMULA = "rewrite keys 1";
+
+    /**
+     * What {@link #keys} reads, as one SHA-256 (KeyCache's stamp): the formula, the REWRITER files and their earlier equivalents, the module's name, the
+     * profile's patches.py, patches.tsv and game.tsv, the pack's game.tsv, and source: the module's file by path, size and time (BuildCheck.Mod.source).
+     * null without a source (nothing kept)
+     */
+    static String stamp(Map<String, byte[]> tools, String[] rewriter, String gameDir, String module, String source, byte[] packGameTsv) throws IOException {
+        if (source == null) return null;
+        MessageDigest h = sha256();
+        part(h, "formula", FORMULA.getBytes(StandardCharsets.UTF_8));
+        Map<String, byte[]> sorted = new java.util.TreeMap<>(tools);
+        for (String f : rewriter) {
+            byte[] cur = tools.get("dm/tools/" + f);
+            if (cur == null) throw new IOException("the APK's tools have no dm/tools/" + f);
+            part(h, "dm/tools/" + f, cur);
+            String pre = EQUIV + f + ".";
+            for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
+                String n = e.getKey();
+                if (n.startsWith(pre) && n.length() > pre.length() && n.indexOf('.', pre.length()) < 0) part(h, n, e.getValue());
+            }
+        }
+        part(h, "module", module.getBytes(StandardCharsets.UTF_8));
+        for (String n : new String[] {"patches.py", "patches.tsv", "game.tsv"}) {
+            byte[] b = tools.get(gameDir + n);
+            part(h, n, b == null ? new byte[0] : b);
+            h.update((byte) (b == null ? 0 : 1));
+        }
+        part(h, "pack game.tsv", packGameTsv == null ? new byte[0] : packGameTsv);
+        h.update((byte) (packGameTsv == null ? 0 : 1));
+        part(h, "source", source.getBytes(StandardCharsets.UTF_8));
+        StringBuilder s = new StringBuilder();
+        for (byte b : h.digest()) s.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return s.toString();
+    }
+
+    /**
+     * Whether a pack's key is one of {@link #keys} (this rewriter's, an equivalent one's, an earlier formula's), answered from cache when this module, these
+     * tools and that key were answered before (KeyCache, by {@link #stamp} and the key), else from the keys, made once for every question about this module.
+     * source: the module's source now (BuildCheck.Mod.source), asked before and after the module is read; answers are kept only when it stayed the same,
+     * never when it is null
+     */
+    static final class Accepts {
+        private final KeyCache cache;
+        private final java.util.function.Supplier<String> source;
+        private final Map<String, byte[]> tools;
+        private final String[] rewriter;
+        private final String gameDir, module;
+        private final Module nso;
+        private final byte[] packGameTsv;
+        private String src, stamp;
+        private boolean stamped, steady;
+        private List<String> ok;
+
+        Accepts(KeyCache cache, java.util.function.Supplier<String> source, Map<String, byte[]> tools, String[] rewriter, String gameDir, String module, Module nso, byte[] packGameTsv) {
+            this.cache = cache; this.source = source; this.tools = tools; this.rewriter = rewriter; this.gameDir = gameDir; this.module = module; this.nso = nso; this.packGameTsv = packGameTsv;
+        }
+
+        boolean test(String key) throws IOException {
+            if (!stamped) {
+                stamped = true;
+                src = cache == null ? null : source.get();
+                stamp = stamp(tools, rewriter, gameDir, module, src, packGameTsv);
+            }
+            String id = stamp == null ? null : sha256Hex(stamp + "\0" + key);
+            Boolean kept = id == null ? null : cache.get(id);
+            if (kept != null) return kept;
+            if (ok == null) {
+                ok = keys(tools, rewriter, gameDir, module, nso, packGameTsv);
+                steady = src != null && src.equals(source.get());
+            }
+            boolean r = ok.contains(key);
+            if (id != null && steady) cache.put(id, r);
+            return r;
+        }
+    }
+
+    private static String sha256Hex(String s) throws IOException {
+        StringBuilder out = new StringBuilder();
+        for (byte b : sha256().digest(s.getBytes(StandardCharsets.UTF_8))) out.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return out.toString();
+    }
+
     private static MessageDigest sha256() throws IOException {
         try { return MessageDigest.getInstance("SHA-256"); } catch (NoSuchAlgorithmException e) { throw new IOException(e); }
     }

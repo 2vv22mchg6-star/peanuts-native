@@ -21,6 +21,8 @@ sys.path.insert(0, str(REPO / 'scripts'))
 import pack_android  # noqa: E402
 
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/RewriteKey.java'
+CACHE = REPO / 'android/app/src/main/java/dev/nxnative/android/KeyCache.java'
+CACHE_TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/KeyCacheJvmTest.java'
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/RewriteKeyJvmTest.java'
 GAME = '0100000000000000'
 
@@ -36,7 +38,7 @@ def key_with(tree, files, src, gdir, game_tsv=None, v1=False):   # the key over 
 
 def java_keys(t, tree, mod, pack_game=None, kit=None):   # RewriteKey.keys on the JVM (RewriteKeyJvmTest); kit: a folder standing for the game's build kit (remote APK)
     classes = t / 'classes'
-    if not classes.is_dir(): subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(classes), str(SRC), str(TEST)], check=True, capture_output=True, text=True)
+    if not classes.is_dir(): subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(classes), str(SRC), str(CACHE), str(TEST)], check=True, capture_output=True, text=True)
     r = subprocess.run(['java', *([f'-Dpack.game={pack_game}'] if pack_game else []), *([f'-Dkit.dir={kit}'] if kit else []), '-cp', str(classes), 'dev.nxnative.android.RewriteKeyJvmTest', str(tree), str(mod),
                         f'dm/games/{GAME}/', 'main', *pack_android.REWRITER], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -234,6 +236,30 @@ class Folder(unittest.TestCase):
             self.assertNotEqual(p.read_bytes(), (REPO / 'dm/tools' / m.group(1)).read_bytes(), f'{p.name} is the current file')
             r = subprocess.run(['git', '-C', str(REPO), 'show', f'{m.group(2)}:dm/tools/{m.group(1)}'], capture_output=True)
             if r.returncode == 0: self.assertEqual(r.stdout, p.read_bytes(), f'{p.name} is not that commit\'s {m.group(1)}')
+
+
+@unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+class Kept(unittest.TestCase):
+    """The launcher's answers kept across starts (KeyCache, RewriteKey.Accepts): every cold start decompressed and hashed each built game's code again for
+    the same answer. KeyCacheJvmTest: the answers of RewriteKey.keys, a kept answer reads no module byte (a new start too), a new size, time, tool byte or
+    pack key reads the module again, a module that changed while it was read is not kept, a damaged file is ignored and written anew, at most MAX kept."""
+    def test_jvm(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', d + '/classes', str(SRC), str(CACHE), str(CACHE_TEST)], check=True, capture_output=True, text=True)
+            (Path(d) / 'w').mkdir()
+            r = subprocess.run(['java', '-cp', d + '/classes', 'dev.nxnative.android.KeyCacheJvmTest', d + '/w'], capture_output=True, text=True, timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+            self.assertEqual(r.stdout.strip(), 'ok')
+
+    def test_wiring(self):
+        src = (REPO / 'android/app/src/main/java/dev/nxnative/android/PackCheck.java').read_text(encoding='utf-8')
+        self.assertIn('new RewriteKey.Accepts(keyCache(c), nso::source, t, BuildConfig.NX_REWRITER.split(" "), gd, m, nso::hash, packGt)', src)
+        self.assertIn('if (!ok.test(have)) return false;', src)
+        self.assertNotIn('ok.contains(', src, 'every question goes through the kept answers')
+        self.assertIn('new File(c.getApplicationContext().getFilesDir(), "rewrite-keys.tsv")', src, "the app's own files")
+        mod = (REPO / 'android/app/src/main/java/dev/nxnative/android/BuildCheck.java').read_text(encoding='utf-8')
+        self.assertIn('"file|" + file.getCanonicalPath() + "|" + file.length() + "|" + file.lastModified()', mod, 'a folder module by path, size and time')
+        self.assertIn('try (Nup.Source s = Nup.source(nup.file))', mod, "a .nup module by its file's size and time now, not as it was opened")
 
 
 if __name__ == '__main__':
