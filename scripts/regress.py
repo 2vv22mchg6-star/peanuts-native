@@ -290,6 +290,7 @@ def read_route(f):
     for ln in f.read_text().splitlines():
         if not ln.strip() or ln.startswith('#'): continue
         c = ln.split('\t'); k, v = c[0].strip(), [x.strip() for x in c[1:]]
+        if k.startswith('android_'): continue   # a phone's own values (peanuts/scripts/device_smoke.py; pr_ready.py checks them)
         if not v: raise HarnessError(f'{f}: {k} has no value')
         if k in ('secs', 'quick', 'hang'): r[k] = float(v[0])
         elif k == 'reach': n, _, t = v[0].partition('@'); r[k] = (int(n), float(t))

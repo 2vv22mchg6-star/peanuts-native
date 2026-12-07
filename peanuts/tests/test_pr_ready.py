@@ -810,9 +810,24 @@ class PrReady(unittest.TestCase):
         import pr_ready
         src = (REPO / 'scripts/regress.py').read_text(encoding='utf-8')
         read_route = src.split('def read_route(', 1)[1].split('\ndef ', 1)[0]
-        self.assertEqual(set(re.findall(r"'(\w+)':", read_route.split('}', 1)[0])), set(pr_ready.ROUTE_KEYS))
+        mac = set(re.findall(r"'(\w+)':", read_route.split('}', 1)[0]))
+        self.assertEqual(mac, {k for k in pr_ready.ROUTE_KEYS if not k.startswith('android_')})
+        self.assertEqual({k for k in pr_ready.ROUTE_KEYS if k.startswith('android_')}, {f'android_{k}' for k in pr_ready.ANDROID_ROUTE})
+        self.assertLessEqual(set(pr_ready.ANDROID_ROUTE), mac)
+        self.assertIn("if k.startswith('android_'): continue", read_route)   # the Mac harness reads a route with phone rows as it read it before
         for route in sorted((REPO / 'dm/games').glob('*/smoke.tsv')):
             self.assertEqual(pr_ready.route_problems(route.read_text(encoding='utf-8')), [], route)
+
+    def test_route_android_rows(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import pr_ready
+        mac = 'save\tsaves/title\nkeys\tf1000:A\nreach\t2400@60\n'
+        self.assertEqual(pr_ready.route_problems(mac + 'android_keys\tf1500:A,f1900:A\nandroid_reach\t2400@90\nandroid_save\tmenu\n'), [])
+        bad = pr_ready.route_problems(mac + 'android_reach\t90\nandroid_capture\t3000\n')
+        self.assertEqual(len(bad), 2, bad)
+        self.assertIn('android_reach <TAB> 2400@60', bad[0])
+        self.assertIn("unknown key 'android_capture'", bad[1])   # only the rows a phone run plays
+        self.assertIn('no reach row', pr_ready.route_problems('save\tnew\nandroid_reach\t100@30\n')[0])   # the Mac's rows stay required
 
 
 if __name__ == '__main__':

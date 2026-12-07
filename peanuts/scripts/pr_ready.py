@@ -85,6 +85,8 @@ ROUTE_KEYS = {'save': (r'\S.*', 'new, run or a folder beside the game'), 'keys':
               'window': (r'\d+(\.\d+)?\t\d+(\.\d+)?', '60<TAB>40, the start and length of the measured window in seconds'),
               'shots': (r'\d+(\.\d+)?(,\d+(\.\d+)?)*', '70,95, the seconds of the screenshots'), 'prebuild': (r'on|off', 'on or off'),
               'capture': (r'\d+', 'a frame number')}
+ANDROID_ROUTE = ('save', 'keys', 'secs', 'reach', 'window', 'shots', 'hang')   # android_<key>: the value peanuts/scripts/device_smoke.py plays on a phone instead
+ROUTE_KEYS |= {f'android_{k}': ROUTE_KEYS[k] for k in ANDROID_ROUTE}           # (Android loads later than the Mac); regress.py skips these rows
 ROUTE_NEEDS = ('save', 'reach')   # where the run starts, and the frame it must have presented by when: without them a route checks nothing
 RUNTIME = re.compile(EVERY_GAME.pattern + r'|^android/app/src/main/|^dm/games/[0-9A-Fa-f]{16}/')
 CODE = re.compile(r'\.(c|h|cc|cpp|hpp|m|mm|java|kt|py|sh|cs|glsl|comp|js|ps1|bat|cmd|command|cmake|gradle)$|(^|/)CMakeLists\.txt$')
