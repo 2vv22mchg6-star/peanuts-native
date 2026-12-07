@@ -72,7 +72,7 @@ The profile
 - `game.tsv`: `name`, a `build` row per version with its display version filled in, `package` equal to the highest build, `shader_note`. Only keys Android reads: no `pad_layout`, no `zip_store .metallib`.
 - Shader tables exactly as the current `shader_split.py` wrote them, with LF line endings.
 - A `recommend` row needs a comment above it naming the note section or `docs/reference` page where the fact was measured.
-- The note from the template: Status, Tested on, Builds, Open. Status says only what you ran, Open lists what you did not, and they must not disagree. Memory values you did not measure are marked as the survey's guess.
+- The note from the template: Status, Tested on, Builds, Open. Status says only what you ran, Open lists what you did not, and they must not disagree. Memory values you did not measure keep the `# guess` line the NSP script writes above them in `game.tsv` until you measure them (heap check or a device run); `pr_ready.py` warns while one is left.
 
 Frame rate
 - Give the game the frame rates it can hold, with the method that fits its engine. The methods, cheapest first, with their profile rows and an example game each, are in `FPS-METHODS.md` (`sh peanuts/scripts/fps-survey.sh` lists every profile's rows by method). In short: test whether the game steps by elapsed time (at caps of 30 and 60, a 3-second walk lands in the same place). If it does, display pacing is enough. If movement halves at 30, it counts frames, and you need an engine limiter found by name, an FPSLocker Warehouse row for the exact build, a community timing plan, or a frame step. If nothing works safely, leave the game's own pacing (Game owned) and say why in the note.
