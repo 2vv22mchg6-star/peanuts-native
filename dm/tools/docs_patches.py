@@ -277,36 +277,25 @@ _AS = "host: guest regions of the Switch's sizes, reserved without commit where 
 _EOS = "host: an offline stand-in for the Epic Online Services SDK (hle_ro.c refuses it today) whose platform and interface getters fail cleanly, so the game's and its plugins' own offline paths run"
 _SCHED = "host: Horizon's thread timing, same-core threads taking turns (core_preempt lock as every game's default, its SWITCH_BINDING goal), checked against this race; if the game still loses it, a rewriter fingerprint rule of the game's function"
 _ORDER = "rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not"
-_UNITY_BUCKET = {'class': 'repair', 'why': "Unity 2019's BucketAllocator reserves 1 GB at once, more than the iPhone's alias region holds", 'retire': _AS + " (Unity 2019's BucketAllocator constructor)"}
-_MONOLITH = {'class': 'repair', 'why': "Monolith's allocator reserves a 60 GB malloc region the host cannot give", 'retire': _AS + " (Monolith's allocator, a multi-function rule)"}
-_SNOWDROP = {'class': 'repair', 'why': "Snowdrop's three-pool allocator reserves 12 GB of ranges the host cannot give", 'retire': _AS}
 _NIER = {'class': 'enhance', 'why': '60 fps and its dynamic-resolution floor: the console runs it at 30'}
 PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire']})
-    ('010014C011146000', 'Unity BucketAllocator ALLOC_BUCKET: 255 blocks of 4 MB → 63', _UNITY_BUCKET),
-    ('0100429011144000', 'Unity BucketAllocator ALLOC_BUCKET: 255 blocks of 4 MB → 63', _UNITY_BUCKET),
     ('0100152000022000', 'extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records',
      {'class': 'enhance', 'why': "a mod's content (extra cups and tracks), not a repair, although its purpose says runtime; it is to move to a mod library (P5)"}),
     ('010029B0118E8000', 'frame limiter spin: its branch back cut', {'class': 'enhance', 'why': "the engine's 30 fps spin cut so the host's pacing and its 60 fps frame time hold"}),
     ('01002B00111A2000', '60 fps frame step: the KIDS frame task and frame-rate block', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
-    ('0100317013770000', 'Snowdrop three-pool allocator: 12 GB of ranges → 3 GB', _SNOWDROP),
-    ('0100317013770000', 'unused 272-byte slot pool: 4,194,304 → 65,536 slots', {'class': 'repair', 'why': "an unused pool's reservation the host's address space cannot give", 'retire': _AS}),
     ('0100346017304000', 'KTGL frame limiter threshold: 0 at one vsync a frame', {'class': 'enhance', 'why': 'the frame limiter let through at one vsync a frame: a higher frame rate than the console'}),
     ('010035F022078000', '60 fps: bypass UEngine::bUseFixedFrameRate (bit 6 of [GEngine+0x9c4]) in engine tick and battle step', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
     ('010038B015560000', 'job pool wake-up', {'class': 'repair', 'why': "a lost wake-up in the game's job pool hangs boot in 4 of 6 Mac runs; the console's timing hides it", 'retire': _SCHED}),
     ('01003D200BAA2000', 'ThreadedStreamBuffer load-acquires', {'class': 'repair', 'why': "a memory-order race in Unity 2018's ThreadedStreamBuffer", 'retire': _ORDER + " (the binding's goal: engine)"}),
-    ('0100453019AA8000', 'malloc region 60 GB → 4 GB and its first arena', _MONOLITH),
     ('01004AB00A260000', 'frame limiter 30 → 60 fps and the 1/60 update step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('010055D009F78000', 'render intervals, the forced-interval flag and the render-wait timeout', {'class': 'enhance', 'why': 'every update shown: 60 fps where the console presents 30'}),
     ('010056B015FE8000', '60 fps intervals and dynamic-resolution constants', _NIER),
     ('010062E01FE0C000', 'animation job pool: the wait no longer tidies the job vectors it may empty under running workers (crash at main+0xb7f958 / +0xb7f980, the picture stopping)',
      {'class': 'repair', 'why': "the game's pool tidies its job vectors holding neither mutex: a crash or a stopped picture where the console's timing hides it", 'retire': _SCHED}),
-    ('010067300059A000', 'Snowdrop three-pool allocator: 12 GB of ranges → 3 GB', _SNOWDROP),
-    ('01006A800016E000', 'engine region 62 GB → 4 GB (11 cuts in four functions)', {'class': 'repair', 'why': "the nu:: engine reserves a 62 GB region the host cannot give", 'retire': _AS}),
     ('01006BB00C6F0000', 'PhysX completion task release', {'class': 'repair', 'why': "a lifetime race in the game's PhysX completion task: a crash under CPU load where the console's timing hides it", 'retire': _SCHED}),
     ('01006F8002326000', "Animal Crossing: New Horizons' 60 fps variant (VARIANT_CUTS['60']: tmouh's ACNH 60 FPS + SpeedFix v1.4.5, speedfix60/main.tsv)",
      {'class': 'enhance', 'why': "a 60 fps mod the player picks (a variant)"}),
     ('01007300020FA000', '60 fps frame step (112 sites)', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
-    ('010074F013262000', 'malloc region 60 GB → 4 GB and its first arena', _MONOLITH),
     ('010075101EF84000', 'rename bUseFixedFrameRate INI lookup key to xUseFixedFrameRate', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
     ('0100755017EE0000', 'offline startup and avatar naming', {'class': 'repair', 'why': 'the game assumes an EOS platform and a nonzero name dictionary version, neither of which the offline host gives',
      'retire': _EOS + ', and a nonzero name dictionary version from the host'}),

@@ -25,14 +25,16 @@ romfs_marker	sts.ard
 zip_store	.ard:.arh:.pck:.webm:.metallib
 
 # ---- Memory ----
-# A 5 GB reservation, with 4.375 GB alias memory for Monolith's page allocator.
-# patches.py adapts its outer region and first arena to this layout.
+# A 5 GB reservation, with 4.375 GB alias memory (the iPhone's layout); with address_space 39 below the alias region is the Switch's 64 GB,
+# where Monolith's allocator takes its own 60 GB region and 4 GB first arena.
 mem_reserve	0x140000000
 mem_alias	0x118000000
 mem_stack	0x10000000
 app_pool	0xCD500000
 # the NPDM declares 32 MB of system resource
 sys_resource	0x2000000
+# the NPDM's address space type, 39-bit: read from update 1.0.2's main.npdm (META +0xc = 0x37, type 3). The Switch's 64 GB alias region, reserved without commit, holds the game's own reservations without a cut (dm/host/guest_layout.h)
+address_space	39
 # Observed at boot: nvnDeviceSetDepthMode near=-w.
 depth_mode	gl
 

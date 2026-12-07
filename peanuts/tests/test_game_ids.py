@@ -73,7 +73,7 @@ class GameLevels(unittest.TestCase):
             errs = docs_patches.ledger_errors(d)   # an unlisted row fails; so does every entry whose row is not in this tree
             self.assertIn("dm/games/0100ABCD00010000: option row 'DM_X' has no docs_patches.py OPTION_LEDGER entry (choice/enhance or repair)", errs)
             self.assertIn("dm/games/0100ABCD00010000: BINDING entry 'a' has no docs_patches.py PATCH_LEDGER entry (choice/enhance or repair)", errs)
-            self.assertTrue(any('PATCH_LEDGER: dm/games/0100317013770000 has no BINDING entry' in e for e in errs))
+            self.assertTrue(any('PATCH_LEDGER: dm/games/0100ACD0163D0000 has no BINDING entry' in e for e in errs))
 
 
     def test_every_profile_has_one_level(self):
