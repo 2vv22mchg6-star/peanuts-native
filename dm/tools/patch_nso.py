@@ -2003,6 +2003,7 @@ FRAME_STEP = PATCHES['FRAME_STEP']
 FS_STATE_OFF = 0
 RENDER_SCALE = 0   # 1 = the build has a render-scale stub (state +0x10): the fixups table says so (RENDER_SCALE), and the iOS launcher offers the setting (dm/games/settings.tsv)
 OOT_PATCHES = 0
+LIMIT_STATE = 0    # expose the selected host limit without enabling whole-vsync pacing
 if BUILD_ID in FRAME_STEP and NAME == 'main':
     FS_STATE_OFF = KEY_PAGE_OFF + 0x4000
     if FAR:
@@ -2022,8 +2023,8 @@ if BUILD_ID in FRAME_STEP and NAME == 'main':
 if FS_STATE_OFF:   # the build's stubs (FRAME_STEP of its patch file)
     use_area(0); fs = types.SimpleNamespace(here=here, emit=emit, site=fs_site, put=fs_put, state=FS_STATE_OFF, render_scale=0,
                                            counter=lambda reg, off: emit_registered_gate('cntpct', reg, off),
-                                           build_id=MOD.build_id.hex(), oot_patches=0)
-    FRAME_STEP[BUILD_ID](fs); RENDER_SCALE = fs.render_scale; OOT_PATCHES = fs.oot_patches
+                                           build_id=MOD.build_id.hex(), oot_patches=0, limit_only=0)
+    FRAME_STEP[BUILD_ID](fs); RENDER_SCALE = fs.render_scale; OOT_PATCHES = fs.oot_patches; LIMIT_STATE = fs.limit_only
 
 # ---- Spin waits (every module) ----
 # A guest loop that polls memory until another thread changes it fills only its own core on the Switch, where any higher-priority thread pinned there preempts it, so the
@@ -2592,7 +2593,9 @@ with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     if TWO: f.write(f'# BACK_OFF\t{BACK_OFF:#x}\n# BACK_LEN\t{BACK_LEN:#x}\n')   # the back patch area (TWO): its offset in the image, and its length, the last bytes of the file
     for k in KEY_INDEX: f.write(f'# KEY_{k}_IDX\t{KEY_INDEX[k]}\n')
     if TARGET == 'android': f.write('# TARGET_ANDROID\t1\n')   # the slot base of Targets above: an Apple host refuses this module, an Android host every other
-    if FS_STATE_OFF: f.write(f'# FPS_STATE_OFF\t{FS_STATE_OFF:#x}\n')   # frame step state page (FRAME_STEP): the loader writes the target fps there
+    if FS_STATE_OFF:
+        key = 'FPS_LIMIT_STATE_OFF' if LIMIT_STATE else 'FPS_STATE_OFF'
+        f.write(f'# {key}\t{FS_STATE_OFF:#x}\n')
     if OOT_PATCHES: f.write('# OOT_PATCHES\t1\n')
     if UE_CALLS: f.write(f'# UE_MALLOC_VT\t{UE_VT:#x}\n# UE_MALLOC_SLOT\t{UE_SLOT:#x}\n')   # PEANUTS: UE_CALLS. Unreal's FMallocBinned3 (ue_malloc.py): its vtable and the slot of its name getter, which names the slot layout
     if FPS_TARGET_PTR is not None: f.write(f'# FPS_TARGET_PTR\t{FPS_TARGET_PTR:#x}\n# FPS_TARGET_FIELD\t{FPS_TARGET_FIELD:#x}\n')   # a target frame rate the game steps by (fps_target.py)

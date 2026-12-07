@@ -57,6 +57,7 @@ typedef struct {
     struct { char name[32]; uint64_t off; } ue_cvar[8];   // Unreal console variables found by their registered names (patch_nso.py, ue_cvar.py; UE_CVAR:<name>): each one's TAutoConsoleVariable
     int n_ue_cvar;
     uint64_t fps_state_off;    // frame step state page (patch_nso.py FRAME_STEP: Tears of the Kingdom 1.4.3 and Breath of the Wild 1.9.0 main); 0 = none
+    uint64_t fps_limit_state_off;   // selected host limit without an engine frame step
     uint64_t fpslocker_code_off, fpslocker_data_off;   // reviewed loader code/data pages; no on-disk ABI
     unsigned fpslocker_active, fpslocker_clock;
     void *fpslocker_plan;

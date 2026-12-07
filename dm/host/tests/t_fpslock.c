@@ -288,6 +288,24 @@ static void thermal_check(void) {
     dm_fps_state = NULL;
 }
 
+static void limit_state_check(void) {
+    uint32_t selected = 0;
+    dm_fps_limit_state = &selected;
+    setenv("DM_FPS_LIMIT", "30", 1);
+    dm_fps_step_fold();
+    assert(selected == 30 && !dm_fps_limit_step() && nxhost_fps_limit_get() == 30);
+    nxhost_fps_limit_set(60);
+    assert(selected == 60 && !dm_fps_limit_step() && nxhost_fps_limit_get() == 60);
+    g_hot = 1;
+    assert(selected == 60 && nxhost_fps_limit_get() == 30);   // not a user-selected 30
+    g_hot = 0;
+    nxhost_fps_limit_set(30);
+    assert(selected == 30 && !dm_fps_limit_step() && nxhost_fps_limit_get() == 30);
+    nxhost_fps_limit_set(0);
+    assert(selected == 0 && !dm_fps_limit_step() && nxhost_fps_limit_get() == 0);
+    dm_fps_limit_state = NULL;
+}
+
 // A framework's fixed steps per frame (steps_tick): the cap is the steps a frame through its mode, the game's own mode comes back, the frame limit folds in, presentation follows the game
 static void steps_check(int which) {
     size_t len = 0x200000; uint8_t *base = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); assert(base != MAP_FAILED);
@@ -334,6 +352,7 @@ int main(void) {
     sead_rate_check();
     { pid_t p = fork(); assert(p >= 0); if (!p) { thermal_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }   // PEANUTS: thermal_check
     { pid_t p = fork(); assert(p >= 0); if (!p) { step_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
+    { pid_t p = fork(); assert(p >= 0); if (!p) { limit_state_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     // Each process starts the production one-time initialization with a fresh build and target.
     for (int i = 0; i < 25; i++) {   // PEANUTS: 25 (case 22, FC 27 1.8d.f570; 23, a malformed fps_lock row; 24, FPSLocker rows first)
         pid_t p = fork(); assert(p >= 0);
