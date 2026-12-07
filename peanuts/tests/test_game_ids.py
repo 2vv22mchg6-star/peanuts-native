@@ -110,6 +110,24 @@ class GameLevels(unittest.TestCase):
         self.assertIn('DM_CORE_LOCK', digimon['retire'])
         self.assertFalse(any("every game's default" in e.get('retire', '') for _, _, e in docs_patches.PATCH_LEDGER))
 
+    def test_player_setting_defaults_are_not_core_gaps(self):
+        # present_snap and pso_mtl4 only set the default of an Apple launcher setting (dm/games/settings.tsv), a trade-off per game: not core gaps.
+        # enc_thread and vconv_range stay core gaps: a default every game should get, waiting for a Mac check
+        import game_levels
+        gaps = game_levels.core_gap_keys()
+        for k in ('present_snap', 'pso_mtl4'): self.assertNotIn(k, gaps)
+        for k in ('enc_thread', 'vconv_range', 'core_preempt', 'tbuf_copy', 'render_cond'): self.assertIn(k, gaps)
+        settings = (REPO / 'dm/games/settings.tsv').read_text(encoding='utf-8')
+        for k in ('DM_GAME_PRESENT_SNAP', 'DM_GAME_PSO_MTL4'): self.assertIn(k, settings)   # still the default of a player setting
+
+    def test_tsb_rows_name_the_landed_rule(self):
+        sys.path.insert(0, str(REPO / 'dm/tools'))
+        import docs_patches
+        for tid in ('01003D200BAA2000', '0100CE4010AAC000'):
+            e = next(e for t, w, e in docs_patches.PATCH_LEDGER if t == tid and w == 'ThreadedStreamBuffer load-acquires')
+            self.assertEqual(e['class'], 'repair')
+            self.assertIn('rule unity_tsb', e['retire']); self.assertIn('ListedSites', e['retire'])
+
 
     def test_every_profile_has_one_level(self):
         import game_levels
