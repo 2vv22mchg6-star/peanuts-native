@@ -111,6 +111,7 @@ typedef struct {
     int comp_ctl;                                   // PEANUTS: VK_EXT_image_compression_control is on: an image with a raw-bits view is made uncompressed (vka_tex.c img_create)
     int fb_loop;                                    // PEANUTS: VK_EXT_attachment_feedback_loop_layout + _dynamic_state are on (DM_VK_FB_LOOP=0 leaves them off): a draw sampling its own attachment says so (vka_draw.c)
     int gl_ahb;                                     // PEANUTS: VK_ANDROID_external_memory_android_hardware_buffer is on: a game that imports EGL shares GL textures with NVN (vka_gl.c)
+    int cond_render;                                // PEANUTS: VK_EXT_conditional_rendering is on (only with DM_VK_RC_GPU=1, restart): the GPU decides render conditions on memory (vka_exec.c, vka_rcgpu.h)
     int xfb;                                        // PEANUTS: VK_EXT_transform_feedback is on (DM_VK_XFB=0 leaves it off): NVN transform feedback is captured (vka_tf.c)
     int cache_ctl;                                  // pipelineCreationCacheControl (core 1.3): a pipeline may be asked for with FAIL_ON_PIPELINE_COMPILE_REQUIRED (vka_pso.c cs_obtain's cache-only try)
     int gpl;                                        // graphics pipeline libraries with fast linking (VK_EXT_graphics_pipeline_library): a pipeline the cache lacks is linked from stage libraries at once, the optimized one made in the background (vka_pso.c)
@@ -708,6 +709,15 @@ void vka_enc_stop(void);                    // before vkEndCommandBuffer / a sub
 void vka_enc_sync(void);                    // every deferred call made (a direct call that must land in order follows)
 int vka_enc_on(void);
 int vka_enc_call(void (*fn)(const void *), const void *arg, size_t n);   // fn on the encoder thread in order (1), or 0: encoder off
+// PEANUTS: render conditions the GPU decides (DM_VK_RC_GPU, vka_exec.c): vka_rcg_begin just before a draw's or a dispatch's own vkCmd* (vka_draw.c), vka_rcg_close after it and before
+// a pass ends (the conditional rendering begun inside a pass ends inside it)
+void vka_rcg_begin(void);
+void vka_rcg_close(void);
+enum { VKA_RCG_SLOTS = 8 };   // the predicate buffer's regions: vka_exec.c's command buffer slots (NSLOT)
+int vka_rcg_ready(void);   // vka_rcgpu.c: the predicate pass and buffer made (DM_VK_RC_GPU=1 on a device with conditional rendering and buffer device addresses)
+int vka_rcg_pred(VkCommandBuffer cb, unsigned slot, uint32_t idx, uint32_t flags, uint64_t a, uint64_t b, uint64_t ka, uint64_t kb, uint32_t *off);
+uint32_t vka_rcg_per(void);   // predicates a submission may have
+void vka_rcg_cmd(VkCommandBuffer cb, uint32_t off, int end);   // vkCmdBeginConditionalRenderingEXT on the predicate at off, or (end) vkCmdEndConditionalRenderingEXT
 void vka_enc_switch(VkCommandBuffer cb);    // recording goes on in cb (queued reset / begin)
 void vka_enc_stats(char *b, size_t n, double frames);   // the replay statistics' line (empty when unused)
 int vka_nan_split(vka_img *const *ims, int n);

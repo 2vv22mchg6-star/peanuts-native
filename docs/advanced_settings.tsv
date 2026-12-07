@@ -765,6 +765,7 @@ DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both
 DM_VK_RANGE_WATCH_FROM	developer	Diagnostics			text			both						
 DM_VK_RANGE_WATCH_LINES	developer	Diagnostics			text			both						
 DM_VK_RAW32	developer	Graphics			text			both						
+DM_VK_RC_GPU	developer	Graphics			text			both						
 DM_VK_RC_LOG	developer	Diagnostics			text			both						
 DM_VK_RC_LOG_FROM	developer	Diagnostics			text			both						
 DM_VK_RC_QUERY_MEM	developer	Diagnostics			text			both						
