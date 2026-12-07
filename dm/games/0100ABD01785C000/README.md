@@ -12,7 +12,6 @@ Update 1.0.3 (`v196608`) over the base game, SDK 13.3.0. Valve's Source engine a
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000`, `sys_resource 0x0` | `game.tsv` | no system resource, so no virtual address memory; the game sets a heap in the 4 GB layout, as Portal does |
 | `pad_layout full` | `game.tsv` | first-person: move with the left stick, look with the right |
 | `shader_groups /game.zip/=game` | `game.tsv` | the shipped programs come from `game.zip`; the run-time captures go to `other` |
-| `render_cond off` | `game.tsv` | render conditions are evaluated for every game by default; this game's are drawn unconditionally, see [Rendering](#rendering) |
 
 ## Rendering
 
@@ -47,5 +46,5 @@ Update 1.0.3 (`v196608`) over the base game, SDK 13.3.0. Valve's Source engine a
 ## Open
 
 - The test chambers (portals, the portal gun from `sp_a1_intro3`, lasers in Chapter 2) are untested: reach them through the departure elevator.
-- The `render_cond` evaluation above: the run with `DM_VK_RC_GPU=1` and the row removed.
+- The `render_cond` row was retired on 2026-12-08: the Mac host, where this game plays, is not supported. If the iPhone build shows the vault's furniture vanishing, set `DM_NVN_RC_GPU=1` (the GPU decides those conditions, #2159) or put `render_cond off` back in `game.tsv`.
 - An iPhone build and test.
