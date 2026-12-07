@@ -284,7 +284,8 @@ _EOS = ("host: an offline stand-in for the Epic Online Services SDK whose platfo
         "off the refused-load path they play on, and its interfaces are null where a console's are real and fail by callback, so it becomes the default once those games run with it "
         "and this game runs with it and without its rows")
 _ORDER = "rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not"
-_TSB = _ORDER + "; the rule exists (patch_nso.py unity_tsb_sites) and runs on every Unity 2018 module, so the cut rows repeat it and go; dm/tools/tests/test_unity_tsb.py ListedSites checks the rule finds exactly their sites when given this game's main"
+_TSB_CHECK = ("a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), "
+              "and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line")
 _NIER = {'class': 'enhance', 'why': '60 fps and its dynamic-resolution floor: the console runs it at 30'}
 PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire': a repair's only]})
     ('0100152000022000', 'extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records',
@@ -294,7 +295,7 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
     ('0100346017304000', 'KTGL frame limiter threshold: 0 at one vsync a frame', {'class': 'enhance', 'why': 'the frame limiter let through at one vsync a frame: a higher frame rate than the console'}),
     ('010035F022078000', '60 fps: bypass UEngine::bUseFixedFrameRate (bit 6 of [GEngine+0x9c4]) in engine tick and battle step', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
     ('010038B015560000', 'job pool wake-up', {'class': 'compat', 'why': "the game's job pool puts a job in one worker's own queue and signals one shared auto-clear event, assuming the worker that slept first is that worker; Horizon's condition wake (priority, then FIFO) has no target worker and the host's matches Mesosphere's (docs/reference/threads.md, 'One auto-clear event shared by a pool's workers'; dm/tools/check_thread_cuts.py): a lost wake-up and a boot hang in 4 of 6 Mac runs, the game's own bug"}),
-    ('01003D200BAA2000', 'ThreadedStreamBuffer load-acquires', {'class': 'repair', 'why': "a memory-order race in Unity 2018's ThreadedStreamBuffer", 'retire': _TSB + " (NX_TEST_PMD_MAIN, 131 rows)"}),
+    ('01003D200BAA2000', 'ThreadedStreamBuffer rule check: 131 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (131 in main 1.0.0)'}),
     ('01004AB00A260000', 'frame limiter 30 → 60 fps and the 1/60 update step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('010055D009F78000', 'render intervals, the forced-interval flag and the render-wait timeout', {'class': 'enhance', 'why': 'every update shown: 60 fps where the console presents 30'}),
     ('010056B015FE8000', '60 fps intervals and dynamic-resolution constants', _NIER),
@@ -317,7 +318,7 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
     ('0100ACD0163D0000', "UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c)", {'class': 'repair', 'why': "UE3's allocator reserves 37 GB of pools the host cannot give",
      'retire': "rewriter: UE3's allocator found by its GMalloc setup, as Unreal 4/5's is found by name, or " + _AS}),
     ('0100B8E016F76000', '60 fps intervals and dynamic-resolution constants', _NIER),
-    ('0100CE4010AAC000', 'ThreadedStreamBuffer load-acquires', {'class': 'repair', 'why': "a memory-order race in Unity 2018.4's ThreadedStreamBuffer", 'retire': _TSB + " (NX_TEST_FFCC_MAIN, 8 rows)"}),
+    ('0100CE4010AAC000', 'ThreadedStreamBuffer rule check: 8 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (8 in main 1.0.3, as in 1.0.0)'}),
     ('0100DE501433A000', 'RedpointEOS without an EOS platform: a null object\'s delegate registration skipped', {'class': 'repair', 'why': "Redpoint's EOS plugin registers a delegate on the null object it gets without an EOS platform: a crash 5 s in",
      'retire': _EOS}),
     ('0100ECD018EBE000', 'frame step floor 2 → 1 vsync, and its frame step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),

@@ -120,13 +120,24 @@ class GameLevels(unittest.TestCase):
         settings = (REPO / 'dm/games/settings.tsv').read_text(encoding='utf-8')
         for k in ('DM_GAME_PRESENT_SNAP', 'DM_GAME_PSO_MTL4'): self.assertIn(k, settings)   # still the default of a player setting
 
-    def test_tsb_rows_name_the_landed_rule(self):
+    def test_tsb_rows_retired_for_the_rule(self):   # the rewriter's Unity 2018 rule runs on every Unity 2018 module: no profile lists the loads, the test keeps the list
         sys.path.insert(0, str(REPO / 'dm/tools'))
-        import docs_patches
-        for tid in ('01003D200BAA2000', '0100CE4010AAC000'):
-            e = next(e for t, w, e in docs_patches.PATCH_LEDGER if t == tid and w == 'ThreadedStreamBuffer load-acquires')
-            self.assertEqual(e['class'], 'repair')
-            self.assertIn('every Unity 2018 module', e['retire']); self.assertIn('ListedSites', e['retire'])
+        import docs_patches, game_levels, nso_match
+        self.assertFalse([t for t, w, e in docs_patches.PATCH_LEDGER if w == 'ThreadedStreamBuffer load-acquires'])
+        self.assertTrue((REPO / 'dm/tools/tests/unity_tsb_listed.tsv').is_file())
+        # each keeps only the check that the rule reaches it, `rule unity_tsb <the count of its retired rows>`: classed enhance, never repair, and no L1
+        rows = {r['tid']: r for r in game_levels.levels(REPO)[0]}
+        for tid, count in (('01003D200BAA2000', 131), ('0100CE4010AAC000', 8)):
+            t = nso_match.read_patch_table(str(REPO / 'dm/games' / tid / 'patches.tsv'))
+            self.assertEqual(set(t), {'RULES', 'RULE_COUNTS', 'BINDING'}, tid)   # no cut rows
+            self.assertEqual(t['RULE_COUNTS'], {'unity_tsb': count}, tid)
+            (b,) = t['BINDING']
+            self.assertEqual(next(e for x, w, e in docs_patches.PATCH_LEDGER if x == tid and w == b['what'])['class'], 'enhance', tid)
+            self.assertEqual((rows[tid]['level'], rows[tid]['repair_rows'], rows[tid]['enhance_rows']), (0, 0, 1), tid)
+
+    def test_avc_reorder_measured_not_set(self):   # the host measures each H.264 stream's reorder bound since #2071: no profile sets the key
+        rows = [p.parent.name for p in (REPO / 'dm/games').glob('*/game.tsv') if any(l.split('\t')[0] == 'avc_reorder' for l in p.read_text(encoding='utf-8').splitlines())]
+        self.assertEqual(rows, [])
 
 
     def test_every_profile_has_one_level(self):

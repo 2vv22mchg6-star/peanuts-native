@@ -204,17 +204,17 @@ def game_main(var):
 
 
 class ListedSites(unittest.TestCase):
-    """The rule against the rows that list its sites today: it must find exactly them (a contributor with the game closes this; until then the rows stay).
-    NX_TEST_PMD_MAIN: Pokémon Mystery Dungeon DX 1.0.0's main (131 rows); NX_TEST_FFCC_MAIN: FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition 1.0.3's main (8 rows)"""
+    """The rule against the sites the two games' profiles listed as cut rows until the rule took over (unity_tsb_listed.tsv beside this file): it must find exactly
+    them (a contributor with the game closes this). NX_TEST_PMD_MAIN: Pokémon Mystery Dungeon DX 1.0.0's main (131 sites); NX_TEST_FFCC_MAIN: FINAL FANTASY
+    CRYSTAL CHRONICLES Remastered Edition 1.0.3's main (8 sites)"""
     def check(self, var, gid, count):
+        listed = [c for c in (l.split('\t') for l in (Path(__file__).resolve().parent / 'unity_tsb_listed.tsv').read_text(encoding='utf-8').splitlines() if l and not l.startswith('#')) if c[0] == gid]
+        self.assertEqual(len(listed), count)
         got = game_main(var)
         if got is None: self.skipTest(f'{var}: no main NSO of {gid}')
         image, ranges, bid = got
-        sys.path.insert(0, str(TOOLS))
-        import nso_match
-        rows = nso_match.read_patch_table(str(TOOLS.parent / 'games' / gid / 'patches.tsv'))['CUTS'].get(bid)
-        self.assertIsNotNone(rows, f'{var}: build {bid} has no rows in {gid}/patches.tsv')
-        self.assertEqual(len(rows), count)
+        rows = [(int(o, 16), old, new, '') for _, b, o, old, new in listed if b == bid]
+        self.assertEqual(len(rows), count, f'{var}: build {bid} is not the listed one')
         self.assertIsNotNone(version(image), 'no Unity 2018 fingerprint')
         found = sites(image, ranges)
         self.assertEqual(found, sorted(o for o, _, _, _ in rows))
