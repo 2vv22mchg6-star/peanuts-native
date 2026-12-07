@@ -107,6 +107,17 @@ class ImpactLines(unittest.TestCase):
         self.assertIn(f'run their routes: {G}', out)
         self.assertRegex(out, r'\n\s*\n\s*\| game \|', 'an empty line before the table, so Markdown sees a table')
 
+    def test_phone_route_is_no_mac_route(self):
+        # a route of only android_ rows is a phone's (device_smoke.py): the table says so, and the Mac's regress.py is not offered for it
+        self.write(f'dm/games/{G}/smoke.tsv', '# phone only\nandroid_save\tnew\nandroid_reach\t100@30\n')
+        self.write('dm/gfx/tools/vk_android_spv.py', '# a pass, changed\n')
+        self.commit('a translator pass, a phone route')
+        with tempfile.TemporaryDirectory() as work:
+            self.measured(work)
+            out = self.impact('--vk-work', work)
+        self.assertIn(f'| Release Game | {G} | release | phone | 7 of 100 |', out)
+        self.assertNotIn('run their routes', out)
+
     def test_pasted_table_answers_the_chain_guardrail(self):
         # one path: the chain guardrail names the tool, and what pr_ready.py --impact --vk-work prints, pasted as the body, is the table it asks for
         self.write('dm/gfx/tools/vk_android_spv.py', '# a pass, changed\n')

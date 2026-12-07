@@ -51,6 +51,13 @@ class Routes(unittest.TestCase):
         self.assertEqual((r['save'], r['keys'], r['reach'], r['secs']), ('menu', 'f1500:A,f1900:A', (2400, 90.0), 140.0))
         self.assertEqual(r['window'], (60.0, 40.0))   # a row without an android_ one stays shared
 
+    def test_phone_only(self):   # a route with only android_ rows (the Mac skips it): read as a phone plays it, the defaults for the rest
+        r = ds.read_route('# phone only\nandroid_save\tnew\nandroid_keys\tf900:A\nandroid_reach\t1200@60\n')
+        self.assertEqual((r['save'], r['keys'], r['reach'], r['secs'], r['window']), ('new', 'f900:A', (1200, 60.0), 90.0, None))
+        with self.assertRaises(ds.Stop) as e:
+            ds.read_route('android_save\tnew\n')
+        self.assertIn('no android_reach row', str(e.exception))
+
     def test_refused(self):
         for text, why in ((ROUTE + 'android_reach\t90\n', 'android_reach <TAB>'),   # the pull request's own rule (pr_ready.route_problems)
                           ('save\trun\nreach\t100@30\n', 'android_save'),          # a Mac build's save: the phone needs its own

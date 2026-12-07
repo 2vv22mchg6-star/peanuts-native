@@ -287,10 +287,12 @@ class Game:
 
 def read_route(f):
     r = {'save': 'run', 'keys': '', 'secs': 90.0, 'quick': 60.0, 'reach': None, 'window': None, 'shots': [], 'hang': 20.0, 'prebuild': 'on', 'capture': None}
+    mac = False
     for ln in f.read_text().splitlines():
         if not ln.strip() or ln.startswith('#'): continue
         c = ln.split('\t'); k, v = c[0].strip(), [x.strip() for x in c[1:]]
         if k.startswith('android_'): continue   # a phone's own values (peanuts/scripts/device_smoke.py; pr_ready.py checks them)
+        mac = True
         if not v: raise HarnessError(f'{f}: {k} has no value')
         if k in ('secs', 'quick', 'hang'): r[k] = float(v[0])
         elif k == 'reach': n, _, t = v[0].partition('@'); r[k] = (int(n), float(t))
@@ -299,7 +301,7 @@ def read_route(f):
         elif k == 'capture': r[k] = int(v[0])
         elif k in ('save', 'keys', 'prebuild'): r[k] = v[0]
         else: raise HarnessError(f'{f}: unknown key {k!r}')
-    return r
+    return r if mac else None   # only a phone's rows: no route here, the game is skipped as one without the file
 
 
 def find_games(want=None):

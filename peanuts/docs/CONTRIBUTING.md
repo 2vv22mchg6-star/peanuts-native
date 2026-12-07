@@ -150,6 +150,8 @@ without `save` or `reach`.
 A phone starts a game later than a Mac, so a route can carry its own values for one: `android_save`, `android_keys`, `android_secs`,
 `android_reach`, `android_window`, `android_shots` and `android_hang` replace the row of the same name when the route runs on a phone, and
 the Mac harness skips them. `android_save` names the save folder a phone run copies (a Mac route's `save run` has no meaning there).
+A route of only `android_*` rows is a phone's alone: it needs `android_save` and `android_reach`, and the Mac harness skips the game as
+if it had no `smoke.tsv`, so adding one changes nothing on a Mac.
 
 ### The standard set on a phone
 

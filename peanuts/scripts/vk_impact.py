@@ -156,9 +156,11 @@ def impact_lines(work, base, head, paths, cwd=None):
            '| game | title ID | kind | route | entries changed | stages | new | gone | no longer built | sample |', '|---|---|---|---|---|---|---|---|---|---|']
     for g, (every, c) in sorted(rows.items()):
         name = next((l.split('\t')[1] for l in show(f'dm/games/{g}/game.tsv').stdout.splitlines() if l.startswith('name\t') and '\t' in l), g)
-        route = show(f'dm/games/{g}/smoke.tsv').returncode == 0
+        st = show(f'dm/games/{g}/smoke.tsv')
+        keys = [l.split('\t')[0].strip() for l in st.stdout.splitlines() if l.strip() and not l.startswith('#')] if st.returncode == 0 else []
+        route = any(not k.startswith('android_') for k in keys)   # regress.py's route; one of only android_ rows is a phone's (device_smoke.py), the Mac skips it
         if route and (c['changed'] or c['failing']): routes.append(g)
-        cells = [name.replace('|', '\\|'), g, 'release' if g in release else 'source-built', 'yes' if route else 'no', f'{c["changed"]} of {c["entries"]}',
+        cells = [name.replace('|', '\\|'), g, 'release' if g in release else 'source-built', 'yes' if route else 'phone' if keys else 'no', f'{c["changed"]} of {c["entries"]}',
                  ', '.join(f'{s} {v}' for s, v in c['stages'].items()) or '-', c['new'], c['gone'], c['failing'], f'every {every}th' if every > 1 else 'all']
         out.append('| ' + ' | '.join(map(str, cells)) + ' |')
     if routes: out += ['', f'run their routes: {", ".join(routes)} (dm/games/<id>/smoke.tsv; scripts/regress.py check --games {",".join(routes)})']

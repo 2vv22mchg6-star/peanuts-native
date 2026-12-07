@@ -33,7 +33,7 @@ Must fix (exit 1):
               iOS-only or unknown game.tsv keys (pad_layout, pso_mtl4, pso_gpu, present_snap, enc_thread, zip_store .metallib), a package that is not the
               highest build, frame-rate rows with no frame times in the note, a 0-byte or headerless profile table, a missing game note (README.md), or a
               note whose Status says it plays while Open still lists device checks; a smoke route (smoke.tsv) that regress.py cannot read, or without save
-              and reach; a change to what a release game's build kit carries without its next version in peanuts/kits/games/<title ID>.tsv (who made it, and
+              and reach (a phone-only route: android_save and android_reach); a change to what a release game's build kit carries without its next version in peanuts/kits/games/<title ID>.tsv (who made it, and
               the pull request's number when known), or kit notes kits.py cannot read. A new profile also needs a Switch 1 title ID, name, build, package
               and shader_note rows, shader_files.tsv (unless every shader is captured at run time), a smoke route, a note with Status, Tested on, Builds and
               Open, and its row in the games table, and it comes alone: no other game's files in the same pull request
@@ -299,7 +299,9 @@ def route_problems(text):
         elif len(c) < 2 or not re.fullmatch(ROUTE_KEYS[k][0], v):
             out.append(f'line {n}: {k} <TAB> {ROUTE_KEYS[k][1]}')
         seen.add(k)
-    return out + [f'no {k} row ({k} <TAB> {ROUTE_KEYS[k][1]})' for k in ROUTE_NEEDS if k not in seen]
+    phone = bool(seen) and all(k.startswith('android_') for k in seen)   # a phone-only route: the Mac skips it, so a phone needs its own save and reach
+    need = tuple(f'android_{k}' for k in ROUTE_NEEDS) if phone else ROUTE_NEEDS
+    return out + [f'no {k} row ({k} <TAB> {ROUTE_KEYS[k][1]})' for k in need if k not in seen]
 
 
 def release_games(head):

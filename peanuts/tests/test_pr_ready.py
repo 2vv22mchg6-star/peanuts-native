@@ -814,7 +814,8 @@ class PrReady(unittest.TestCase):
         self.assertEqual(mac, {k for k in pr_ready.ROUTE_KEYS if not k.startswith('android_')})
         self.assertEqual({k for k in pr_ready.ROUTE_KEYS if k.startswith('android_')}, {f'android_{k}' for k in pr_ready.ANDROID_ROUTE})
         self.assertLessEqual(set(pr_ready.ANDROID_ROUTE), mac)
-        self.assertIn("if k.startswith('android_'): continue", read_route)   # the Mac harness reads a route with phone rows as it read it before
+        self.assertIn("if k.startswith('android_'): continue", read_route)   # the Mac harness reads a route with phone rows as it read it before,
+        self.assertIn('return r if mac else None', read_route)              # and a phone-only route as no route (the game is skipped)
         for route in sorted((REPO / 'dm/games').glob('*/smoke.tsv')):
             self.assertEqual(pr_ready.route_problems(route.read_text(encoding='utf-8')), [], route)
 
@@ -827,7 +828,10 @@ class PrReady(unittest.TestCase):
         self.assertEqual(len(bad), 2, bad)
         self.assertIn('android_reach <TAB> 2400@60', bad[0])
         self.assertIn("unknown key 'android_capture'", bad[1])   # only the rows a phone run plays
-        self.assertIn('no reach row', pr_ready.route_problems('save\tnew\nandroid_reach\t100@30\n')[0])   # the Mac's rows stay required
+        self.assertIn('no reach row', pr_ready.route_problems('save\tnew\nandroid_reach\t100@30\n')[0])   # a route with Mac rows needs the Mac's save and reach
+        self.assertEqual(pr_ready.route_problems('# phone only\nandroid_save\tnew\nandroid_keys\tf900:A\nandroid_reach\t1200@60\n'), [])
+        self.assertEqual(pr_ready.route_problems('android_save\tnew\n'), ['no android_reach row (android_reach <TAB> 2400@60, the frame the game must have presented by that second)'])
+        self.assertEqual(len(pr_ready.route_problems('# nothing\n')), 2)   # an empty route still asks for the Mac's two rows
 
 
 if __name__ == '__main__':
