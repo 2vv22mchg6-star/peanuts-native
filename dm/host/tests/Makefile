@@ -669,6 +669,14 @@ $(B)/t_android_holes: t_android_holes.c $(VKA)/vka_holes.h | $(B)
 .PHONY: android-holes
 android-holes: $(B)/t_android_holes
 	$(B)/t_android_holes
+# A pool's give-back and the host giving the same range back on two threads (#1334; vka_pend.h, vka_mem.c vka_mem_release): the release waits for the give-back.
+# Built with run; android-pend-race builds and runs it
+run: $(B)/t_android_pend_race
+$(B)/t_android_pend_race: t_android_pend_race.c $(VKA)/vka_pend.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -fsanitize=undefined -pthread -o $@ t_android_pend_race.c
+.PHONY: android-pend-race
+android-pend-race: $(B)/t_android_pend_race
+	$(B)/t_android_pend_race
 # PEANUTS end
 # PEANUTS begin: the resolution scale's arithmetic (vka_resscale.h; vka_tex.c vka_resscale.inc, DM_RES_SCALE): the factor, image sizes, rectangles, the table of
 # shapes kept at 1x and the scan of a module for the translator's scale code. Built with run; android-resscale builds and runs it
