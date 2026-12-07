@@ -108,6 +108,8 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_gate
 	$(B)/t_android_imgdecl   # PEANUTS: the declared-format scan (vka_imgdecl.h)
 	$(B)/t_android_dynsrc
+	$(B)/t_android_tbstatic   # static texel buffers (vka_tbuf.h vktb_static_step)
+	$(B)/t_android_imgfam   # image families (vka_imgfam.h)
 	$(B)/t_nvn_dpool
 # PEANUTS: #807, empty-pool command memory grants
 	$(B)/t_nvn_cmdarena
@@ -722,6 +724,22 @@ $(B)/t_android_tbuf: t_android_tbuf.c $(VKA)/vka_tbuf.h | $(B)
 android-tbuf: $(B)/t_android_tbuf
 	$(B)/t_android_tbuf
 # PEANUTS end
+# Static texel buffers (vka_tbuf.h vktb_static_step; vka_draw.c tbuf_static, DM_VK_TBUF_STATIC): which read-only texel buffers are viewed in place instead of copied,
+# over a model of the dirty tracker. Built with run; android-tbstatic builds and runs it
+run: $(B)/t_android_tbstatic
+$(B)/t_android_tbstatic: t_android_tbstatic.c $(VKA)/vka_tbuf.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_tbstatic.c
+.PHONY: android-tbstatic
+android-tbstatic: $(B)/t_android_tbstatic
+	$(B)/t_android_tbstatic
+# Image families (vka_imgfam.h; vka_tex.c img_create_, DM_VK_IMG_FAMILY): live resolution variants share one allocation, sized by the largest live description.
+# Built with run; android-imgfam builds and runs it
+run: $(B)/t_android_imgfam
+$(B)/t_android_imgfam: t_android_imgfam.c $(VKA)/vka_imgfam.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_imgfam.c
+.PHONY: android-imgfam
+android-imgfam: $(B)/t_android_imgfam
+	$(B)/t_android_imgfam
 # PEANUTS begin: which draws are not skipped while their pipeline is made in the background (vka_psosync.h vkps_why; vka_draw.c draw_body): small
 # targets and draws that write memory, the size limit's edges, other draws left skipped. Built with run; android-psosync builds and runs it
 run: $(B)/t_android_psosync
