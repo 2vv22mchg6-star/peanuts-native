@@ -8,7 +8,8 @@ The global profile's keys:
 
 | Setting | Where | Why |
 |---|---|---|
-| Memory, `sys_resource`, `pad_layout`, `tex_flush_upload`, `tex_dirty_upload`, `present_interval display`, `gpu_timestamps segment`, `fps_target 60` | [`game.tsv`](game.tsv) | as the global profile ([its note](../010056B015FE8000/README.md#what-it-needs)) |
+| Memory, `sys_resource`, `pad_layout`, `present_interval display`, `gpu_timestamps segment`, `fps_target 60` | [`game.tsv`](game.tsv) | as the global profile ([its note](../010056B015FE8000/README.md#what-it-needs)) |
+| [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | the title background and the textures the global profile's keys uploaded ([its note](../010056B015FE8000/README.md#what-it-needs)); this profile set `tex_flush_upload on` and `tex_dirty_upload on` until then, and the Metal host (Mac, iOS) reads only the keys |
 | `place_join_mb 512` | `game.tsv` (Android) | as the global profile ([its note](../010056B015FE8000/README.md#what-it-needs); GitHub issues #394, #651): the same game, set for both releases rather than raising the 256 MiB default for every game <!-- PEANUTS --> |
 | Six dynamic-resolution cuts | [`patches.tsv`](patches.tsv) | the global build's 60 fps thresholds and preset-following lower bounds. The function is the global build's, `0x13c0` further on: each original sequence matches once in this `main`, at the global address + `0x13c0` |
 | Two frame-interval defaults (`0x591198`, `0x9bc128`) | `patches.tsv` | 60 fps as the game's own default, as the global build's. Single instructions, matched by what the code does: the first loads the mode right before the mode setter (`0x9c0590`), the second is the interval the present-interval function stores at the device's `+0x9c160` |

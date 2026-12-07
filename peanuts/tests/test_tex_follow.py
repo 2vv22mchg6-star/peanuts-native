@@ -3,7 +3,8 @@ tex_dirty_upload took (a flush over a registered texture, a first use as a sampl
 GPU-written image lies over. It is the default (mode 1) after A/B runs on the AYN Thor; a profile that still sets a key keeps that key's old path, and
 DM_VK_TEX_FOLLOW=0 is the old path with the keys alone, for measurement. The rule's own logic is unit-tested in dm/host/tests/t_android_texfollow.c.
 
-Checked here: the replay's default and its docs row, and that game.py still builds both keys (profiles that set them keep working)."""
+Checked here: the replay's default and its docs row, that no release profile sets either key, and that game.py still builds both keys (profiles that set them
+keep working)."""
 from pathlib import Path
 import os
 import re
@@ -40,6 +41,17 @@ class Default(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertIn('default 1', rows[0])
         self.assertEqual(len(rows[0].split('\t')), 3, 'no default gate columns: the new default reaches every game at once')
+
+
+class Profiles(unittest.TestCase):   # the release profiles' rows went with the default; the profiles left are off the release list (dm/games/README.md names them)
+    def test_no_release_profile_sets_a_key(self):
+        release = {ln.strip() for ln in (ROOT / 'peanuts/release-titles.txt').read_text(encoding='utf-8').splitlines() if len(ln.strip()) == 16 and not ln.startswith('#')}
+        self.assertGreater(len(release), 100)
+        for t in sorted(release):
+            tsv = ROOT / 'dm/games' / t / 'game.tsv'
+            if not tsv.is_file(): continue
+            keys = {ln.split('\t')[0] for ln in tsv.read_text(encoding='utf-8', errors='replace').splitlines() if ln and not ln.startswith('#')}
+            self.assertFalse(keys & {'tex_flush_upload', 'tex_dirty_upload'}, t)
 
 
 class Keys(unittest.TestCase):   # the keys still build: a profile that sets one keeps its old path (mode 1)
