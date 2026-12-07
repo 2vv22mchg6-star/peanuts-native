@@ -940,7 +940,7 @@ if (nxGenericHost) {
                 def ask = new ProcessBuilder(['python3', new File(repo, 'peanuts/scripts/kits.py').path, 'min-app', nxVersion, out.path]).redirectErrorStream(true).start()
                 def said = ask.inputStream.text
                 if (ask.waitFor() != 0) throw new GradleException("build kits' minimum app versions: $said")
-                def mins = said.readLines().findAll { it.contains('\t') }.collectEntries { it.split('\t') as List }
+                def mins = said.readLines().findAll { it ==~ /[0-9A-F]{16}\t\d+\.\d+\.\d+(\.\d+)?/ }.collectEntries { it.split('\t') as List }
                 rows = rows.collect { r -> def g = r.split('\t')[0]; if (!mins[g]) throw new GradleException("build kits: no minimum app version of $g"); "$r\t${mins[g]}" }
             }
             def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay' + (kitBaselines ? '\tbaseline\tmin_app' : '')] + rows).join('\n') + '\n'

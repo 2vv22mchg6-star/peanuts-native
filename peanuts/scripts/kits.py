@@ -1131,7 +1131,9 @@ def kit_holds(g, files):
             continue
         k, *c = line.split('\t')
         if first:
-            out.add(('patch_format', c[0] if k == 'format' and c else '?'))
+            if k != 'format' or not c:
+                raise Problem(f'{g}: its patches.tsv does not start with its format row')
+            out.add(('patch_format', c[0]))
             first = False
             continue
         out.add(('patch_row', k))
@@ -1167,6 +1169,8 @@ def check_min_app(repo, d, app, rows):
         if (m is None) == has_baselines(app):
             out.append(f'{g}: its manifest row has no minimum app version: run kits.py build again (nxKits writes it)' if m is None else
                        f'{g}: its manifest row has a minimum app version, which a manifest of {app} has not (the tools of {app} read seven columns)')
+        if not has_baselines(app):
+            continue   # a 0.1.x manifest names none, and no 0.1 app reads one
         try:
             files = read_kit(Path(d) / row['file'])[1]
         except Problem:
