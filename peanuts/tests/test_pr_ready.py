@@ -469,7 +469,8 @@ class PrReady(unittest.TestCase):
         self.assertNotIn('regress:', self.run_it()[2])
 
     def test_guard_rewriter_comment_edit(self):
-        # a comment or docstring edit to a rewriter file re-keys every pack: warn unless the old bytes join rewriter_equiv in the same PR
+        # an edit to a rewriter file re-keys every pack: warn unless the old bytes join rewriter_equiv in the same PR, or (for a real change) the body
+        # says the output changes; a comment or docstring edit cannot change it
         self.write('scripts/pack_android.py', "REWRITER = ('patch_nso.py', 'nso.py')\n")
         self.write('dm/tools/patch_nso.py', 'def f():\n    """doc"""\n    return 1\n')
         self.commit('rewriter on the base'); self.git('branch', '-f', 'base')
@@ -487,7 +488,14 @@ class PrReady(unittest.TestCase):
         self.git('checkout', '-q', '-B', 'pr3', 'base')
         self.write('dm/tools/patch_nso.py', 'def f():\n    """doc"""\n    return 2\n')
         self.commit('a real change')
-        self.assertNotIn('rewriter:', self.run_it()[2])
+        self.assertIn('rewriter: dm/tools/patch_nso.py: a rewriter file changed', self.run_it()[2])   # neither said nor kept
+        body = self.repo / 'body.md'
+        body.write_text('Rewrite output: changes (a new cut)\n', encoding='utf-8')
+        self.assertNotIn('rewriter:', self.run_it(body=str(body))[2])
+        self.write('dm/tools/rewriter_equiv/patch_nso.py.0123456789ab', 'def f():\n    """doc"""\n    return 1\n')
+        self.commit('a real change with a copy')
+        self.assertNotIn('rewriter:', self.run_it()[2])   # same output: the copy, which test_rewriter_equiv.py proves
+        self.assertIn('the body says the rewrite output changes', self.run_it(body=str(body))[2])   # both cannot hold
 
     def test_engine_change_beside_a_profile(self):
         self.profile_at_base()

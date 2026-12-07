@@ -20,7 +20,9 @@ folder only. This page is the target; the Levels section shows how far the repos
   facts awaiting reclassification; those need no issue.
 - **P4 Versioned seams.** The pack format (`pack.tsv` `format 1`) is never bumped silently; new information goes in optional rows.
   The rewriter key stays a byte hash: an edit that does not change the output adds a verified `dm/tools/rewriter_equiv/` copy in the
-  same pull request. Gate numbers between rewritten code and the host are only appended, never renumbered or reused
+  same pull request; an edit that does says "Rewrite output: changes" in its body. A copy stays only while it completes the tools of
+  one of the newest three releases or of a commit since (`dm/tools/tests/test_rewriter_equiv.py`, which also rewrites synthetic modules
+  with each such tool set and the current files and fails when they differ). Gate numbers between rewritten code and the host are only appended, never renumbered or reused
   (`peanuts/obs-gates.tsv`, checked by `peanuts/tests/test_obs_gates.py`).
 - **P5 Shared code never names a game.** No title ID, build ID or game-only branch in shared code. A game's difference is a key or a
   row in its profile. Code for one game's feature (a mod's cups and HUD, for example) is moving to a mod library loaded only for it.
@@ -57,5 +59,6 @@ that L3 reaches zero and L1 shrinks as core gaps are fixed. L1 counts every ledg
   check before it lands (a warning, not yet a required check).
 - `chain`: a shader chain change without a per-game impact table in the pull request body (today a text check only;
   `peanuts/scripts/vk_impact.py` measures the games the author has and `pr_ready.py --impact --vk-work` prints the table).
-- `rewriter`: an edit of only comments, docstrings or formatting to a rewriter file without its `dm/tools/rewriter_equiv/` copy (whose
-  output the author checks is the same), which would make every pack rewrite.
+- `rewriter`: an edit to a rewriter file without its `dm/tools/rewriter_equiv/` copy (whose output the author checks is the same on
+  game modules, and `test_rewriter_equiv.py` on synthetic ones) and without a "Rewrite output: changes (<what>)" line in the body, which
+  would make every pack rewrite unannounced; an edit of only comments, docstrings or formatting always needs the copy.

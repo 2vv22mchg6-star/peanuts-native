@@ -76,6 +76,8 @@ class SplitDigest(unittest.TestCase):
             for n in ast.walk(ast.parse(text)):
                 if isinstance(n, ast.Call) and getattr(n.func, 'id', None) == '__import__' and not (n.args and isinstance(n.args[0], ast.Constant)):
                     if not (rel == 'dm/gfx/tools/shader_split.py'): found.append((rel, '__import__ of a computed name'))
+                if isinstance(n, ast.ImportFrom) and n.level:   # import_closure follows absolute names only
+                    found.append((rel, f'relative import (line {n.lineno})'))
         self.assertEqual(found, [], 'a module the digest cannot follow statically: hash it explicitly in digest_sources() or import it plainly')
 
 

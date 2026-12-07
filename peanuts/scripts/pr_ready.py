@@ -835,6 +835,7 @@ REWRITER_LIST = ('scripts/pack_android.py', 'REWRITER')
 SHARED_RUNTIME = re.compile(r'^dm/(host|gfx/vk_android|gfx/nvn)/')
 TESTED_LINE = re.compile(r'(?im)^\W*(tested on|regress(ion)?( check| run)?)\b')
 IMPACT_TABLE = re.compile(r'(?ism)\bimpact\b.*^\s*\|.*\|')
+REWRITE_CHANGES = re.compile(r'(?im)^\W*rewrite output\W*\s*(changes|changed|differs)\b')   # "Rewrite output: changes (...)": every pack rewrites its code once
 NOT_SWITCHES_RE = re.compile(r'NOT_SWITCHES\s*=\s*\{([^}]*)\}')
 
 
@@ -949,16 +950,28 @@ def guard_findings(base, head, body=None):
                                 ' set) before it lands. A fix made for one game ships on for every game; if it cannot, it needs a ledger row'
                                 ' with the condition that removes it and the owner\'s OK, or it does not land'))
     equiv_added = [p for p in paths if p.startswith('dm/tools/rewriter_equiv/') and status.get(p) == 'A']
+    says_changes = bool(body and REWRITE_CHANGES.search(body))
     for p in paths:
         if not in_list(p, rewriter) or not p.endswith('.py') or not blob_exists(mb, p): continue
         old, new = code_form(git('show', f'{mb}:{p}')), code_form(git('show', f'{head}:{p}'))
         old_bytes = git('show', f'{mb}:{p}')
         copied = any(re.fullmatch(re.escape(os.path.basename(p)) + r'\.[0-9a-f]{12}', os.path.basename(e)) and git('show', f'{head}:{e}') == old_bytes
                      for e in equiv_added)   # the copy must hold the merge-base bytes, named <file>.<12 hex>
-        if old is not None and old == new and not copied:
+        name = os.path.basename(p)
+        if copied and says_changes:
+            warn.append(('rewriter', f'{p}: the body says the rewrite output changes, yet the merge-base file joins dm/tools/rewriter_equiv: a pack made'
+                                     ' with it would count as current with the other output; drop the copy or the "Rewrite output: changes" line'))
+        elif copied: continue
+        elif old is not None and old == new:
             warn.append(('rewriter', f'{p}: only comments, docstrings or formatting changed, yet the rewrite key hashes its bytes, so every pack rewrites'
-                                     f' again: add the old bytes as dm/tools/rewriter_equiv/{os.path.basename(p)}.<12 hex of the commit they come from> in this'
+                                     f' again: add the old bytes as dm/tools/rewriter_equiv/{name}.<12 hex of the commit they come from> in this'
                                      ' PR after checking that the rewrite output stays the same, or leave the edit for the next real change to this file'))
+        elif not says_changes:
+            warn.append(('rewriter', f'{p}: a rewriter file changed, so every pack\'s code key moves. If the rewrite output changes, say so in the body'
+                                     ' ("Rewrite output: changes (<what>)"; every pack rewrites its code once). If it stays the same, add the merge-base'
+                                     f' bytes as dm/tools/rewriter_equiv/{name}.<12 hex of the commit they come from> (dm/tools/tests/test_rewriter_equiv.py'
+                                     ' rewrites its synthetic modules with both and fails when they differ) and name in the body the game modules you'
+                                     ' compared byte for byte'))
     chain = [p for p in paths if is_chain(p)]
     if chain and not (body and IMPACT_TABLE.search(body)):
         warn.append(('chain', f'shader chain change ({", ".join(chain[:3])}): the PR body needs a per-game impact table (which games\''
