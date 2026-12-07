@@ -517,6 +517,9 @@ class MinApp(unittest.TestCase):
         self.assertEqual(kits.min_app('0.2.3', self.holds(b'format\t1\ncut\tx\n'), firsts), '0.2.0')
         self.assertEqual(kits.min_app('0.2.3', self.holds(b'format\t1\nstep_new\tx\n'), firsts), '0.2.2', 'a kind 0.2.0 and 0.2.1 cannot read')
         self.assertEqual(kits.min_app('0.2.0', self.holds(b'format\t1\nbinding\tlater=x\n'), firsts), '0.2.4', 'a binding key, above even the building tree')
+        self.assertEqual(self.holds(b'format\t1\nrule\tunity_tsb\twhy\n') - self.holds(b'format\t1\n'), {('patch_row', 'rule'), ('patch_rule', 'unity_tsb')})
+        self.assertEqual(kits.min_app('0.2.0', self.holds(b'format\t1\nrule\tunity_tsb\twhy\n'), firsts), '0.2.0')
+        self.assertEqual(kits.min_app('0.2.0', self.holds(b'format\t1\nrule\tlater\twhy\n'), {**firsts, ('patch_rule', 'later'): '0.2.6'}), '0.2.6', 'a rule')
         self.assertEqual(kits.min_app('0.3.1', self.holds(b'format\t1\ncut\tx\n'), firsts), '0.3.0', 'another line: its own first version')
         newer = {**firsts, ('profile_schema', '52504e5000000001'): '0.2.5'}
         self.assertEqual(kits.min_app('0.2.0', self.holds(b'format\t1\n', b'RPNP\x00\x00\x00\x01'), newer), '0.2.5', 'a profile.bin of a newer schema')

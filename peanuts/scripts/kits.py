@@ -1091,7 +1091,7 @@ def app_text(k):
 
 
 def read_firsts(repo):
-    """FIRSTS as {(what, name): first app version}: patch_format, patch_row and binding_key for what the patch table reader takes (nso_match.read_patch_table),
+    """FIRSTS as {(what, name): first app version}: patch_format, patch_row, binding_key and patch_rule for what the patch table reader takes (nso_match.read_patch_table),
     profile_schema for the first 8 bytes of a profile.bin (its magic and schema, the host's profile_rt.c reads one schema only); Problem when not well formed"""
     p = Path(repo) / FIRSTS
     lines = p.read_text(encoding='utf-8').split('\n') if p.is_file() else []
@@ -1102,15 +1102,16 @@ def read_firsts(repo):
         if not line or line.startswith('#'):
             continue
         c = line.split('\t')
-        if len(c) != 3 or c[0] not in ('patch_format', 'patch_row', 'binding_key', 'profile_schema') or not c[1] or not APP.fullmatch(c[2]) or (c[0], c[1]) in out:
-            raise Problem(f'{FIRSTS}:{n}: not a row (patch_format, patch_row, binding_key or profile_schema, its name, the first app version X.Y.Z), or a second one')
+        if len(c) != 3 or c[0] not in ('patch_format', 'patch_row', 'binding_key', 'patch_rule', 'profile_schema') or not c[1] or not APP.fullmatch(c[2]) or (c[0], c[1]) in out:
+            raise Problem(f'{FIRSTS}:{n}: not a row (patch_format, patch_row, binding_key, patch_rule or profile_schema, its name, the first app version X.Y.Z), or a second one')
         out[(c[0], c[1])] = c[2]
     return out
 
 
 def reader_knows(repo):
-    """What this tree's patch table reader takes, as (what, name): its format, its row kinds and the keys of a binding row. Read from the source
-    (dm/tools/nso_match.py: PATCH_TABLE_FORMAT, BINDING_KEYS, read_patch_table's kinds), so a new kind has its first app version before a kit uses it"""
+    """What this tree's patch table reader takes, as (what, name): its format, its row kinds, the keys of a binding row and the rules a rule row names. Read
+    from the source (dm/tools/nso_match.py: PATCH_TABLE_FORMAT, BINDING_KEYS, PATCH_RULES, read_patch_table's kinds), so a new kind has its first app version
+    before a kit uses it"""
     import ast
     tree = ast.parse((Path(repo) / 'dm/tools/nso_match.py').read_text(encoding='utf-8'))
     const = {t.id: n.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
@@ -1118,11 +1119,11 @@ def reader_knows(repo):
     want = next(n.value for n in ast.walk(fn) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'want' for t in n.targets))
     kinds = ['binding'] + [ast.literal_eval(k) for k in want.keys]
     return ({('patch_format', ast.literal_eval(const['PATCH_TABLE_FORMAT']))} | {('patch_row', k) for k in kinds}
-            | {('binding_key', k) for k in ast.literal_eval(const['BINDING_KEYS'])})
+            | {('binding_key', k) for k in ast.literal_eval(const['BINDING_KEYS'])} | {('patch_rule', r) for r in ast.literal_eval(const['PATCH_RULES'])})
 
 
 def kit_holds(g, files):
-    """What of FIRSTS a kit's files hold, as (what, name): its patches.tsv's format, row kinds and binding keys, and its profile.bin's form"""
+    """What of FIRSTS a kit's files hold, as (what, name): its patches.tsv's format, row kinds, binding keys and rules, and its profile.bin's form"""
     out = set()
     tables, profile = files.get(f'dm/games/{g}/patches.tsv'), files.get(f'profiles/{g}.profile.bin')
     first = True
@@ -1139,6 +1140,8 @@ def kit_holds(g, files):
         out.add(('patch_row', k))
         if k == 'binding':
             out |= {('binding_key', x.split('=', 1)[0]) for x in c}
+        elif k == 'rule' and c:
+            out.add(('patch_rule', c[0]))
     if profile:
         out.add(('profile_schema', profile[:8].hex()))
     return out

@@ -91,20 +91,20 @@ such a version. A proven core fix of the replay becomes every game's default wit
 
 ## Minimum app version
 
-A kit fix may hold what an older app of its line cannot read: a `patches.tsv` row kind, binding key or table format its rewriter does not take, or a
-`profile.bin` of another schema, which its host refuses (`profile_rt.c` reads one schema only). From 0.2.0 on the manifest's ninth column, `min_app`, names
-the oldest app version that reads all of a kit: the highest of its line's first version (X.Y.0) and the first app versions of what it holds, which
-`peanuts/kits/first-versions.tsv` lists (`patch_format`, `patch_row`, `binding_key`, `profile_schema`). The line's first version, not the building tree's: a
-kit fix built on a 0.2.3 tree that holds nothing new still says 0.2.0, so every app of the line keeps taking it.
+A kit fix may hold what an older app of its line cannot read: a `patches.tsv` row kind, binding key, rule or table format its rewriter does not take, or
+a `profile.bin` of another schema, which its host refuses (`profile_rt.c` reads one schema only). From 0.2.0 on the manifest's ninth column, `min_app`,
+names the oldest app version that reads all of a kit: the highest of its line's first version (X.Y.0) and the first app versions of what it holds, which
+`peanuts/kits/first-versions.tsv` lists (`patch_format`, `patch_row`, `binding_key`, `patch_rule`, `profile_schema`). The line's first version, not the
+building tree's: a kit fix built on a 0.2.3 tree that holds nothing new still says 0.2.0, so every app of the line keeps taking it.
 
 - **The app** (`Kits.parse`) leaves a row whose `min_app` is above its own version out of the fetched manifest, and keeps the APK's own row of that game: it
   never takes a kit its tools may not read. The build log says so (`build kit: the releases' newer kit of this game needs app ...`). A row without the column
   has no limit.
 - **The tools.** `nxKits` writes the column from `kits.py min-app`. `kits.py verify` works it out again for each kit, and fails a kit that holds something the
-  table lacks, a table that lacks something this tree's reader takes (`nso_match.read_patch_table`: its format, row kinds and binding keys), or names
-  something it does not. A new row kind, binding key or table format, or a new profile schema, so gets its row with the first app version that reads it; until
-  a line's first release, a new profile schema replaces the line's row, as no app of the line reads the old one. `test_kits_tools` fails a tree whose
-  generator writes a schema the table lacks. `kits.py merge` refuses rows with and without the column.
+  table lacks, a table that lacks something this tree's reader takes (`nso_match.read_patch_table`: its format, row kinds, binding keys and rules), or names
+  something it does not. A new row kind, binding key, rule or table format, or a new profile schema, so gets its row with the first app version that reads
+  it; until a line's first release, a new profile schema replaces the line's row, as no app of the line reads the old one. `test_kits_tools` fails a tree
+  whose reader or generator takes or writes something the table lacks. `kits.py merge` refuses rows with and without the column.
 - **0.1.x** is not touched: its manifests keep seven columns on the `kits` release, which no 0.2 file reaches ([One release a line](#one-release-a-line)).
 - `release-kits.sh` already refuses a fix whose tree differs from the release's outside `dm/games` and `peanuts/kits`; with `--allow`, `min_app` is what keeps
   such a kit from an app that cannot read it.
