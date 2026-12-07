@@ -112,3 +112,6 @@ frame the main thread calls the frame callbacks (`main+0xb7c308`) with the milli
 the float at `main+0x13c94dc` (read only there, at `main+0x7a3ea8` and `main+0x7a3f18`), and the game steps by the time that really passed. The game asks for present interval 2 too, which the
 profile's `present_interval display` ignores; both are needed. The reviewed `fps_memory` row writes the same float at the frame limit when the launcher passes it (`DM_FPSLOCKER`); the host
 then applies those rows, not this one.
+
+
+- 2026-12-08: the profile no longer turns Fixed docked resolution on for every player. Image families (`DM_VK_IMG_FAMILY`) keep the memory steady, the late view-format remake (`DM_VK_VIEW_RELIST`) fixes the unbound 3D texture at dynamic resolution, and a lift and a room change showed no doubled picture (#398). The option stays for players who want a steady full size.
