@@ -34,7 +34,8 @@ sys_resource	0x0
 
 # ---- Graphics ----
 # NVIDIA's occlusion culling in the game's D3D9 layer puts meshes under SetRenderEnableConditional on report pairs no report of the submission writes: evaluated at
-# replay they read 0 / 0 and the vault's furniture vanished (README.md). Drawn unconditionally, as before render_cond became the default; who writes the pairs is open
+# replay they read 0 / 0 and the vault's furniture vanished (README.md). Drawn unconditionally, as before render_cond became the default; who writes the pairs is open.
+# The Vulkan replay's DM_VK_RC_GPU=1 lets the GPU decide such conditions; the row stays until a run with it on and the row removed (README.md, Rendering)
 render_cond	off
 
 # ---- Shader split ----
