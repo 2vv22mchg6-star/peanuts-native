@@ -43,7 +43,7 @@ class Default(unittest.TestCase):
         self.assertEqual(len(rows[0].split('\t')), 3, 'no default gate columns: the new default reaches every game at once')
 
 
-class Profiles(unittest.TestCase):   # the release profiles' rows went with the default; the profiles left are off the release list (dm/games/README.md names them)
+class Profiles(unittest.TestCase):   # the release profiles' rows went with the default, the other profiles' after; a new profile off the release list may still set a key
     def test_no_release_profile_sets_a_key(self):
         release = {ln.strip() for ln in (ROOT / 'peanuts/release-titles.txt').read_text(encoding='utf-8').splitlines() if len(ln.strip()) == 16 and not ln.startswith('#')}
         self.assertGreater(len(release), 100)
