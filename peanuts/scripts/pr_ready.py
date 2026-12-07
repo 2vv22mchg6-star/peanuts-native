@@ -952,6 +952,10 @@ def guard_findings(base, head, body=None):
                                 ' set) before it lands. A fix made for one game ships on for every game; if it cannot, it needs a ledger row'
                                 ' with the condition that removes it and the owner\'s OK, or it does not land'))
     equiv_added = [p for p in paths if p.startswith('dm/tools/rewriter_equiv/') and status.get(p) == 'A']
+    kept_equiv = []
+    def equiv_kept():   # the copies' names at the head
+        if not kept_equiv: kept_equiv.append([os.path.basename(e) for e in (git('ls-tree', '--name-only', head, 'dm/tools/rewriter_equiv/') or '').split()])
+        return kept_equiv[0]
     says_changes = bool(body and REWRITE_CHANGES.search(body))
     for p in paths:
         if not in_list(p, rewriter) or not p.endswith('.py') or not blob_exists(mb, p): continue
@@ -974,6 +978,13 @@ def guard_findings(base, head, body=None):
                                      f' bytes as dm/tools/rewriter_equiv/{name}.<12 hex of the commit they come from> (dm/tools/tests/test_rewriter_equiv.py'
                                      ' rewrites its synthetic modules with both and fails when they differ) and name in the body the game modules you'
                                      ' compared byte for byte'))
+        else:   # the output changes: a copy of the file from before stays an equivalent, so packs made with it count as current and never get the change
+            stale = [e for e in equiv_kept() if re.fullmatch(re.escape(name) + r'\.[0-9a-f]{12}', e)]
+            if stale:
+                warn.append(('rewriter', f'{p}: the body says the rewrite output changes, yet {", ".join(stale[:3])}{", ..." if len(stale) > 3 else ""} stays in'
+                                         ' dm/tools/rewriter_equiv: a pack made with that file counts as current and never gets the change; delete the'
+                                         ' copies (with a sdk_patches.tsv companion of the same commit) in this PR (dm/tools/tests/test_rewriter_equiv.py'
+                                         ' Proof fails on one once its synthetic modules cover the change)'))
     # sdk_patches.tsv.<commit> is the data companion of sdk_patches.py.<commit> (pack_android.py sdk_legacy): one copy, added and deleted together. A code copy
     # left without it would count as a plain equivalent, with every SDK row; a companion alone is read by nothing
     touched = {p for p, st in status.items() if p.startswith('dm/tools/rewriter_equiv/') and st in ('A', 'D')}

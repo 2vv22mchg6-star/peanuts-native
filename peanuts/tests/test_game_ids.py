@@ -126,7 +126,7 @@ class GameLevels(unittest.TestCase):
         for tid in ('01003D200BAA2000', '0100CE4010AAC000'):
             e = next(e for t, w, e in docs_patches.PATCH_LEDGER if t == tid and w == 'ThreadedStreamBuffer load-acquires')
             self.assertEqual(e['class'], 'repair')
-            self.assertIn('rule unity_tsb', e['retire']); self.assertIn('ListedSites', e['retire'])
+            self.assertIn('every Unity 2018 module', e['retire']); self.assertIn('ListedSites', e['retire'])
 
 
     def test_every_profile_has_one_level(self):

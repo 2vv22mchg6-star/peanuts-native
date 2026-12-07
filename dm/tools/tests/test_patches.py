@@ -70,7 +70,7 @@ class Registry(unittest.TestCase):
                 self.assertRegex(bid, r'^[0-9a-f]{32}$')
                 self.assertEqual(len(names), len(set(names)))
                 for name in names: self.assertRegex(name, r'^[A-Z][A-Z0-9_]*$')
-            self.assertFalse({k for k in vars(m) if k.isupper() and not k.startswith('_') and k not in ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES', 'MATCH_CUTS', 'BINDING', 'VARIANT_CUTS')} - set(dir(__import__('nso_asm'))),
+            self.assertFalse({k for k in vars(m) if k.isupper() and not k.startswith('_') and k not in ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES', 'MATCH_CUTS', 'BINDING', 'VARIANT_CUTS', 'RULES', 'RULE_COUNTS')} - set(dir(__import__('nso_asm'))),
                              f'{p}: a table patch_nso.py does not read')
             # each patch's binding (docs_patches.py "Binding"), and no goal is tighter than the binding now
             for e in getattr(m, 'BINDING', []): self.assertIsNone(docs_patches.binding_error(e, own=p.name in GAME_FILES), f'{p}')
@@ -257,6 +257,9 @@ class ExternalRegistry(unittest.TestCase):
         self.table_file(self.tools.parent / 'games', ['rule\tunity_tsb\trepository'])
         self.assertEqual(set(self.registry()[0]['RULES']), {'unity_tsb'})
         self.assertEqual(self.registry(game='0100000000000001')[0]['RULES'], {})   # another game's rows never
+        self.assertEqual(self.registry()[0]['RULE_COUNTS'], {})
+        self.table_file(self.external, ['rule\tunity_tsb\t8\texternal'])
+        self.assertEqual(self.registry()[0]['RULE_COUNTS'], {'unity_tsb': 8})
 
     def test_malformed_table_file_stops_the_rewrite(self):
         self.table_file(self.external, ['cut\t' + '6f' * 16 + '\t0x10\t1f2003d5\t00000000\twhy'])   # a build this profile does not have
@@ -319,6 +322,13 @@ BINDING = [{{'what': 'a cut', 'now': 'build', 'goal': 'game', 'purpose': 'frame 
         self.assertEqual(self.read(['rule\tunity_tsb\tUnity 2018 ThreadedStreamBuffer: a reason = kept']), {'RULES': {'unity_tsb': 'Unity 2018 ThreadedStreamBuffer: a reason = kept'}})
         for rows, why in ((['rule\tunity_tsb'], 'cells'), (['rule\tunity_tsb\t '], 'no reason'), (['rule\tacquire_lock\tr'], "rule 'acquire_lock': one of unity_tsb"),
                           (['rule\tunity_tsb\ta', 'rule\tunity_tsb\tb'], 'repeated')):
+            with self.assertRaisesRegex(nso_match.TableError, why): self.read(rows)
+
+    def test_rule_rows_with_a_count(self):   # rule <name> <count> <reason>: the loads the rule must change, for its [RED] check (patch_nso.py unity_tsb_red)
+        self.assertEqual(self.read(['rule\tunity_tsb\t131\twhy']), {'RULE_COUNTS': {'unity_tsb': 131}, 'RULES': {'unity_tsb': 'why'}})
+        for rows, why in ((['rule\tunity_tsb\t0\twhy'], 'count'), (['rule\tunity_tsb\t08\twhy'], 'count'), (['rule\tunity_tsb\tmany\twhy'], 'count'),
+                          (['rule\tunity_tsb\t8\t '], 'no reason'), (['rule\tunity_tsb\t8\ta\tb'], 'cells'),
+                          (['rule\tunity_tsb\t8\ta', 'rule\tunity_tsb\tb'], 'repeated')):
             with self.assertRaisesRegex(nso_match.TableError, why): self.read(rows)
 
     def test_malformed_rows_are_refused(self):

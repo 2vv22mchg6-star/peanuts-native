@@ -22,8 +22,8 @@ folder only. This page is the target; the Levels section shows how far the repos
 - **P4 Versioned seams.** The pack format (`pack.tsv` `format 1`) is never bumped silently; new information goes in optional rows ([the pack contract](../../docs/reference/packing.md#the-pack-contract-a-new-fact-about-a-pack-would-have-needed-a-new-pack-format)).
   The rewriter key stays a byte hash: an edit that does not change the output adds a verified `dm/tools/rewriter_equiv/` copy in the
   same pull request; an edit that does says "Rewrite output: changes" in its body. A copy stays only while it completes the tools of
-  one of the newest three releases or of a commit since (`dm/tools/tests/test_rewriter_equiv.py`, which also rewrites synthetic modules
-  with each such tool set and the current files and fails when they differ; `sdk_patches.tsv.<commit>` is the data half of
+  one of the newest three releases or of a commit since (`dm/tools/tests/test_rewriter_equiv.py`, which also rewrites synthetic modules,
+  a Unity 2018 one among them, with each such tool set, with each copy alone, and with the current files, and fails when they differ; `sdk_patches.tsv.<commit>` is the data half of
   `sdk_patches.py.<commit>`, one copy with it). Gate numbers between rewritten code and the host are only appended, never renumbered or reused
   (`peanuts/obs-gates.tsv`, checked by `peanuts/tests/test_obs_gates.py`).
 - **P5 Shared code never names a game.** No title ID, build ID or game-only branch in shared code. A game's difference is a key or a
@@ -63,4 +63,6 @@ reclassified as game facts.
   `peanuts/scripts/vk_impact.py` measures the games the author has and `pr_ready.py --impact --vk-work` prints the table).
 - `rewriter`: an edit to a rewriter file without its `dm/tools/rewriter_equiv/` copy (whose output the author checks is the same on
   game modules, and `test_rewriter_equiv.py` on synthetic ones) and without a "Rewrite output: changes (<what>)" line in the body, which
-  would make every pack rewrite unannounced; an edit of only comments, docstrings or formatting always needs the copy.
+  would make every pack rewrite unannounced; an edit of only comments, docstrings or formatting always needs the copy. With that line, an
+  earlier copy of the changed file left in `dm/tools/rewriter_equiv/` is a warning too: a pack made with it would count as current and never
+  get the change.

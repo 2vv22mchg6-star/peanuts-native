@@ -261,14 +261,14 @@ def resolve(image, text_end, rules, report=print, outcomes=None, red=True):
 
 
 # ---- A game's patch tables as data: dm/games/<id>/patches.tsv (dm/games/README.md "patches.tsv"), read by patch_nso.py load_patches beside the profile's patches.py,
-# which keeps only code. The rows give exactly the tables a patches.py would define (CUTS, OBS, CAPABILITIES, VARIANT_CUTS, MATCH_CUTS, FRAME_STEP, BINDING; RULES only here), with
+# which keeps only code. The rows give exactly the tables a patches.py would define (CUTS, OBS, CAPABILITIES, VARIANT_CUTS, MATCH_CUTS, FRAME_STEP, BINDING; RULES and RULE_COUNTS only here), with
 # the same types; anything else is refused, never guessed: an unknown row, a wrong cell count, a build ID the profile's game.tsv (in the same folder) does not
 # list for a module other than sdk, a malformed hex or offset, a repeated row. A variant's cuts may come from a rows file beside the table (variant_rows, pinned by
 # its SHA-256: cut_rows reads it); a main's frame step stubs are step_* rows, which frame_step_program runs through the same ctx a patches.py FRAME_STEP gets, code
 # written for other addresses (a community mod's helpers, pinned the same way: reloc_rows reads them) moved by nso_asm.py relocate
 PATCH_TABLE = 'patches.tsv'
 PATCH_TABLE_FORMAT = '1'
-TABLE_KINDS = ('CUTS', 'OBS', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'FRAME_STEP', 'BINDING', 'RULES')
+TABLE_KINDS = ('CUTS', 'OBS', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'FRAME_STEP', 'BINDING', 'RULES', 'RULE_COUNTS')
 PATCH_RULES = ('unity_tsb',)   # the rewriter's rules a profile may opt in to with a `rule` row (patch_nso.py: unity_tsb_sites)
 BINDING_KEYS = ('what', 'now', 'goal', 'purpose', 'why', 'blocked', 'kept', 'checked')
 
@@ -486,7 +486,7 @@ def read_patch_table(path, builds=None, modules=None):
             fmt = True; continue
         want = {'cut': 5, 'obs': 5, 'capability': 2, 'variant_cut': 6, 'match': (2, 4), 'match_function': 2, 'match_cut': 4, 'variant_rows': 5, 'variant_pin': 3,
                 'step_site': 3, 'step_label': 2, 'step_word': 3, 'step_adrp': 4, 'step_b': 3, 'step_put': 4, 'step_render_scale': 1,
-                'step_bl': 3, 'step_reloc_block': 4, 'step_reloc_alias': 3, 'step_reloc_site': 5, 'rule': 2}
+                'step_bl': 3, 'step_reloc_block': 4, 'step_reloc_alias': 3, 'step_reloc_site': 5, 'rule': (2, 3)}
         if k == 'binding':
             if not c: bad(n, 'binding without fields')
             e = {}
@@ -511,7 +511,10 @@ def read_patch_table(path, builds=None, modules=None):
         elif k == 'rule':
             if c[0] not in PATCH_RULES: bad(n, f'rule {c[0]!r}: one of {", ".join(PATCH_RULES)}')
             once(n, ('rule', c[0]))
-            tables.setdefault('RULES', {})[c[0]] = reason(n, c[1])
+            if len(c) == 3:   # rule <name> <count> <reason>: the loads the rule must change in the module it reaches (patch_nso.py unity_tsb_red)
+                if not re.fullmatch(r'[1-9][0-9]*', c[1]): bad(n, f'rule {c[0]}: count {c[1]!r}, a whole number from 1, no leading zeros')
+                tables.setdefault('RULE_COUNTS', {})[c[0]] = int(c[1])
+            tables.setdefault('RULES', {})[c[0]] = reason(n, c[-1])
         elif k == 'capability':
             b = build(n, c[0])
             if not re.fullmatch(r'[A-Z][A-Z0-9_]*', c[1]): bad(n, f'capability {c[1]!r}: upper case, digits, _')

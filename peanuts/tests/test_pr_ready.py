@@ -509,6 +509,24 @@ class PrReady(unittest.TestCase):
         self.assertNotIn('rewriter:', self.run_it()[2])   # same output: the copy, which test_rewriter_equiv.py proves
         self.assertIn('the body says the rewrite output changes', self.run_it(body=str(body))[2])   # both cannot hold
 
+    def test_guard_rewriter_stale_copy(self):
+        # the body says the output changes, yet an earlier copy of the changed file stays an equivalent: packs made with it would never get the change
+        self.write('scripts/pack_android.py', "REWRITER = ('patch_nso.py', 'nso.py')\n")
+        self.write('dm/tools/patch_nso.py', 'def f():\n    return 1\n')
+        self.write('dm/tools/rewriter_equiv/patch_nso.py.0123456789ab', 'def f():\n    return 1  \n')
+        self.write('dm/tools/rewriter_equiv/nso.py.0123456789ab', 'x\n')
+        self.commit('rewriter on the base'); self.git('branch', '-f', 'base')
+        self.write('dm/tools/patch_nso.py', 'def f():\n    return 2\n')
+        self.commit('a real change')
+        body = self.repo / 'body.md'
+        body.write_text('Rewrite output: changes (a new rule)\n', encoding='utf-8')
+        out = self.run_it(body=str(body))[2]
+        self.assertIn('rewriter: dm/tools/patch_nso.py: the body says the rewrite output changes, yet patch_nso.py.0123456789ab stays in dm/tools/rewriter_equiv', out)
+        self.assertNotIn('nso.py.0123456789ab stays', out.replace('patch_nso.py.0123456789ab stays', ''))   # another file's copy is not this file's
+        self.git('rm', '-q', 'dm/tools/rewriter_equiv/patch_nso.py.0123456789ab')
+        self.commit('the copy deleted')
+        self.assertNotIn('rewriter:', self.run_it(body=str(body))[2])
+
     def test_guard_rewriter_companion(self):
         # sdk_patches.tsv.<commit> is the data companion of sdk_patches.py.<commit>: added and deleted together, never one alone
         self.write('scripts/pack_android.py', "REWRITER = ('patch_nso.py', 'sdk_patches.py')\n")

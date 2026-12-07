@@ -540,7 +540,7 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Cause:** the menu advances by frame count. A host cap changes the rate of presentation, but does not change the menu's animation step.
 - **Fix:** a build-specific rewriter patch can set `limit_only` in its `FRAME_STEP` callback. The loader uses `FPS_LIMIT_STATE_OFF` to publish the selected host cap. It does not enable the host frame step or change the game's present interval. The value updates when the player changes the cap. A cap of zero means Game owned. Use this method only on profiles without `thermal_cap 1`: thermal throttling does not update the selected cap.
 - **Found on:** [Hyrule Warriors: Definitive Edition](../../dm/games/0100AE00096EA000/README.md), update 1.0.1, on an AYN Thor with Turnip 27.0.0-R2.
-- **Check:** No profile opts in yet. The Android `main` rewrite outputs for Hyrule Warriors: Age of Calamity 1.3.0 (with a frame step) and Super Mario Bros. Wonder 1.2.1 (without one) match `dev` at `9fd22cd8` byte for byte, except for `build_src.sha256`. The earlier rewriter is in `dm/tools/rewriter_equiv/patch_nso.py.f9d6c1b9b897` so existing packs stay current.
+- **Check:** No profile opts in yet. The Android `main` rewrite outputs for Hyrule Warriors: Age of Calamity 1.3.0 (with a frame step) and Super Mario Bros. Wonder 1.2.1 (without one) match `dev` at `9fd22cd8` byte for byte, except for `build_src.sha256`. The earlier rewriter was kept in `dm/tools/rewriter_equiv/patch_nso.py.f9d6c1b9b897` so existing packs stayed current, until the Unity 2018 ThreadedStreamBuffer rule went on for every Unity 2018 module and changed the output there (the copy went then).
 
 ### A pace line's "submission start" that was the GPU (Android)
 
