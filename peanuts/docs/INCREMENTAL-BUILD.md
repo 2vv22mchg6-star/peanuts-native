@@ -267,7 +267,8 @@ keeps, across builds, the result of every plain file job (`<PN_REUSE_DIR>/split/
   strings differ) starts the kept results over.
 
 The stem rule ("a file's reader opens nothing beside it but files whose name starts with its stem") was checked against every reader `shader_split.py`
-runs for a plain file job, `scan_file_in` and what it calls, and `direct_file` for the direct scan:
+runs for a plain file job, `scan_file_in` and what it calls (the readers `shader_readers.py` lists, one `ssr_<name>.py` each), and `direct_file` for the
+direct scan:
 
 - They read the file alone: VFS3 (`vfs3_members`), Koei Tecmo's IDRK / PDRK (`idrk_shaders`; a large container goes through a temporary file), DRPF
   (`drp.py`), Criterion's Bundle 2, Alchemy's igArchive, Heaps' PAK, Three Houses' SPKG and chunked zlib (`kt_shaders`), Unreal Engine 3, Retro Studios'

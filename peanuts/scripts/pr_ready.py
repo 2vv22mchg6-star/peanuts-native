@@ -62,7 +62,9 @@ OWNED = re.compile(r'^(peanuts/docs/README\.github\.md|peanuts/games\.(json|tsv)
 EVERY_GAME = re.compile(r'^(dm/(host|gfx|peanuts|third_party)/|android/host/|dm/tools/patch_nso\.py$|scripts/|android/app/.*\.(java|kt|gradle|kts)$)')
 FORMS_SCRIPT = 'peanuts/scripts/issue_forms.py'   # writes .github/ISSUE_TEMPLATE/*.yml: a form changed together with it is its output, not a hand edit
 FORMS_MARK = f'# Written by {FORMS_SCRIPT}'
-SPLIT_READER = 'dm/gfx/tools/shader_split.py'   # a new reader keyed on its own file magic lands beside its profile (#368, #580): a warning
+# a new reader keyed on its own file magic lands beside its profile (#368, #580): a warning. Its own ssr_<name>.py and a line in shader_readers.py, or (before
+# the registry) an edit of shader_split.py
+SPLIT_READERS = re.compile(r'^dm/gfx/tools/(shader_split|shader_readers|ssr_[a-z0-9_]+)\.py$')
 CAP_BYTES, CAP_ROWS = 10_000_000, 200_000
 WEB_FLOW = 'GitHub <noreply@github.com>'   # the committer of every commit made in GitHub's web editor
 TESTS = re.compile(r'(^|/)tests?/|(^|/)test_[^/]*\.py$|Test\.(java|kt)$|_test\.(c|cc|cpp)$')
@@ -545,7 +547,7 @@ def engine_paths(paths, files, switches, profiles=(), own=()):
     games' own when every row the change adds or takes out names only games of this pull request (profiles); own: other files the caller found to be the
     games' own (docs_patches.py when only its ledger entries for these games change, ledger_change_is_profile)"""
     game_lane = sibling('game_lane')
-    skip = {SPLIT_READER} | set(own) | ({SWITCHES, AUTO_RULES} if switches else set())
+    skip = {p for p in list(paths) + list(files) if SPLIT_READERS.match(p)} | set(own) | ({SWITCHES, AUTO_RULES} if switches else set())
     own_rows = lambda p: p in game_lane.GAME_LISTS and p in files and game_lane.rows_of(set(profiles), [t for _, t in files[p][1]] + files[p][2])
     return [p for p in dict.fromkeys(list(paths) + list(files)) if not game_lane.game_of(p) and not DOC.search(p) and not TESTS.search(p) and p not in skip
             and not own_rows(p)]
@@ -649,12 +651,12 @@ def diff_findings(base, head, index=None):
     if any(t.startswith('nxGames=') for _, t in files.get('android/app/gradle.properties', ([], [], []))[1]):
         fix.append(('owned', 'android/app/gradle.properties: nxGames changed; a game joins the default APK when the maintainer ships it'))
 
-    every = [p for p in paths if EVERY_GAME.match(p) and not TESTS.search(p) and p != SPLIT_READER]
+    every = [p for p in paths if EVERY_GAME.match(p) and not TESTS.search(p) and not SPLIT_READERS.match(p)]
     profiles = sorted({PROFILE.match(p).group(1) for p in paths if PROFILE.match(p)})
     pfix, pwarn, missing_notes = profile_findings(head, paths, files, profiles, mb, index)
     fix += pfix; warn += pwarn
-    if SPLIT_READER in paths and profiles:
-        warn.append(('split', f'{SPLIT_READER} with the profile of {", ".join(profiles)}: fine beside it when the new reader runs only on its own file'
+    if (readers := [p for p in paths if SPLIT_READERS.match(p)]) and profiles:
+        warn.append(('split', f'{", ".join(readers)} with the profile of {", ".join(profiles)}: fine beside it when the new reader runs only on its own file'
                               ' magic; a change to other games\' splits is its own PR first'))
     old = {t.split('\t', 1)[0] for t in files.get('docs/env_switches.tsv', ([], [], []))[2]}
     switches = [t.split('\t', 1)[0] for _, t in files.get('docs/env_switches.tsv', ([], [], []))[1] if t.split('\t', 1)[0] not in old]
