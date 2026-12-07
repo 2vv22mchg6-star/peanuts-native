@@ -125,6 +125,7 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_pckeep
 	$(B)/t_android_pwlist
 	$(B)/t_android_fmtlist
+	$(B)/t_android_relist
 # PEANUTS: cross-format compute storage aliasing
 	$(B)/t_android_csalias
 # PEANUTS(upstream-candidate): cube views' layers, NVN cubes as Vulkan faces
@@ -643,6 +644,10 @@ $(B)/t_android_pwlist: t_android_pwlist.c $(VKA)/vka_pwlist.h $(VKA)/vka_gkey.h 
 # An image's format list (vka_fmtlist.h; vka_tex.c img_create, img_lists, img_storage_upgrade)
 $(B)/t_android_fmtlist: t_android_fmtlist.c $(VKA)/vka_fmtlist.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_fmtlist.c
+# A sampled view in a format the image's list lacks: the image remade with it, once per format; freed and untried entries let go (vka_relist.h; vka_tex.c img_relist, relist_step, unref_locked)
+run: $(B)/t_android_relist
+$(B)/t_android_relist: t_android_relist.c $(VKA)/vka_relist.h $(VKA)/vka_fmtlist.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_relist.c
 # PEANUTS: cross-format compute storage aliasing (vka_csalias.h; vka_draw.c cs_img_alias_prep)
 run: $(B)/t_android_csalias
 $(B)/t_android_csalias: t_android_csalias.c $(VKA)/vka_csalias.h | $(B)
