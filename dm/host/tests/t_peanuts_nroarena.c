@@ -120,6 +120,13 @@ int main(int argc, char **argv) {
     CHECK(g_mod[1].base == g_mod[0].base + g_mod[0].size, "sdk follows main with nothing between (%p, %p + %#zx)", (void *)g_mod[1].base, (void *)g_mod[0].base, g_mod[0].size);
     CHECK(g_arena_cur == g_arena_end, "the arena holds the two modules and nothing else");
     CHECK(nro_refused((const uint8_t[32]){[31] = 9}), "the refused row is kept");
+    CHECK(!g_no_nro_tsv, "a pack with nro.tsv: no missing-manifest line");
+    setenv("DM_NRO", "0", 1); preload_nros(dir, NULL); unsetenv("DM_NRO");
+    CHECK(!g_no_nro_tsv, "NRO loading off (DM_NRO=0): no missing-manifest line");
+    preload_nros(dir, NULL);   // a pack without nro.tsv (an Android pack made before refused-only manifests were kept)
+    CHECK(g_no_nro_tsv == 1, "a pack without nro.tsv: the line waits for the game's first ro call");
+    nro_refused((const uint8_t[32]){0}); nro_refused((const uint8_t[32]){0});
+    CHECK(g_no_nro_tsv == 2, "the missing-manifest line is said at the first ro call, once");
     uint8_t *t = dm_module_arena_tail(PAGE);
     CHECK(t == g_arena_end && !t[0] && (t[0] = 1), "the pages after the last module are handed out and writable");
     pid_t c = fork();

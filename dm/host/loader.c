@@ -465,7 +465,10 @@ static void relocate(module_t *m) {
 // imports are stubs until then. Only data is written, so the same works with code embedded in the iOS executable. An unload binds every relocation that pointed into the NRO again
 static void map_image(module_t *m, const char *dir);
 static uint8_t g_refused[16][32]; static int g_nrefused;   // NROs the pack refused (online SDKs, nro.tsv rows named "refused")
-int nro_refused(const uint8_t sha256[32]) {
+static int g_no_nro_tsv;   // the pack has no nro.tsv (preload_nros): 1 until the ro service first asks, then 2 (one line)
+int nro_refused(const uint8_t sha256[32]) {   // asked by ro::RegisterModuleInfo and ro::LoadModule (hle_ro.c)
+    if (g_no_nro_tsv == 1 && __atomic_exchange_n(&g_no_nro_tsv, 2, __ATOMIC_RELAXED) == 1)
+        LOG("[RED] NRO: the game uses the ro service (an NRR or NRO) but the pack has no nro.tsv: no NRO loads and no online SDK is known as refused; prepare the game again");
     for (int i = 0; i < g_nrefused && i < 16; i++) if (!memcmp(g_refused[i], sha256, 32)) return 1;
     return 0;
 }
@@ -494,7 +497,8 @@ static void allocate_modules(int n, FILE *nros) {
 }
 static void preload_nros(const char *dir, FILE *f) {
     char path[1024], line[512]; snprintf(path, sizeof path, "%s/nro.tsv", dir);
-    if (!f) return;
+    const char *off = getenv("DM_NRO");
+    if (!f) { if (!(off && !atoi(off))) g_no_nro_tsv = 1; return; }   // logged once if the game turns out to use nn::ro (nro_refused)
     int n0 = g_nmod; size_t data = 0;
     while (fgets(line, sizeof line, f)) {
         if (line[0] == '#' || line[0] == '\n') continue;

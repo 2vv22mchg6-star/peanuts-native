@@ -388,6 +388,12 @@ def pack_nros(d):   # the NROs d/nro.tsv lists with files (a 'refused' row, an o
     return [l.split('\t')[0] for l in t.read_text(encoding='utf-8').splitlines() if l and not l.startswith('#') and not l.startswith('refused\t')]
 
 
+def refused_nros(d):   # the rows of d/nro.tsv named 'refused' (an online SDK, Epic Online Services: no files, the host refuses its hash; loader.c preload_nros)
+    t = Path(d) / 'nro.tsv' if d is not None else None
+    if t is None or not t.is_file(): return []
+    return [l for l in t.read_text(encoding='utf-8').splitlines() if l.startswith('refused\t')]
+
+
 def collect_nros(exe, romfs, work, in_process=False):
     """The NROs the game registers: {name: collected .nro} in <work>/android-nro/ (dm/tools/nro_collect.py, with the version's own ExeFS for a boot stub's NRO),
     {} without NRRs. Reused while nro_key is unchanged (Super Smash Bros. Ultimate's scan takes minutes). in_process: in this Python, without a pool (the phone).
@@ -415,6 +421,14 @@ def collect_nros(exe, romfs, work, in_process=False):
     got = {n: coll / f'{n}.nro' for n in pack_nros(coll)}
     print(f'  NROs: {len(got)} the game loads at run time' + (f' ({", ".join(got)})' if len(got) <= 8 else ''), flush=True)
     return got
+
+
+def nro_manifest(work, nros):
+    """The collection whose nro.tsv place_nros puts into the pack: work's when it lists an NRO collected (nros, collect_nros) or refused, else None. A game whose only NRO
+    is a refused online SDK (Hades, Hades II, Tetris Effect: Epic Online Services) has no NRO files but its refused row: the host reads it (loader.c preload_nros) to refuse
+    that SDK's NRR and load"""
+    coll = collected_nros(work)
+    return coll if coll is not None and (nros or refused_nros(coll)) else None
 
 
 def place_nros(coll, out, extra=()):   # the collection's nro.tsv into the pack (after the NROs' rewrite), or none for a game without NROs; PEANUTS: extra, the mods' rows (mod_nros)
@@ -1517,16 +1531,16 @@ def main():
             print('  modules kept as they are (--keep-code)')
         else:
             work = folder.parent / f'{app:016X}-work'
-            nros = collect_nros(exe, romfs, work, a.in_process)
+            game_nros = collect_nros(exe, romfs, work, a.in_process)
             modnros, modnro_rows = mod_nros(a.mod_nro)   # PEANUTS: NROs from mods
-            nros = nros | modnros
+            nros = game_nros | modnros
             try:
                 rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process, xmod_files)   # PEANUTS: xmod_files
                 for _m, _src in (srcs | nros).items():   # PEANUTS: what each module was made from, for the next build's rewrite_reuse.keep (issue #120)
                     if _m not in (xmod_files or {}): pn_reuse().record(_m, _src, out, g, REWRITER)
                 rewrite_variants(sys.executable, srcs, out, g, a.in_process, set(mod_exefs) | set(patched), xmod_files)   # game.tsv variant rows (a native 4:3 mod) into <pack>/<variant>/; PEANUTS: none of a mod's modules
             finally: shutil.rmtree(out / '.nup-src', ignore_errors=True)   # the module copies a NUP game's rewrite read (rewriter_src)
-            place_nros(work / 'android-nro' if nros.keys() - modnros.keys() else None, out, modnro_rows)   # PEANUTS: modnro_rows
+            place_nros(nro_manifest(work, game_nros), out, modnro_rows)   # PEANUTS: modnro_rows. A refused-only collection too (nro_manifest)
         if a.code_only: print(f'done: the modules in {out} (--code-only: pack.tsv and the shaders unchanged)'); return
         if a.keep_code:
             coll = collected_nros(folder.parent / f'{app:016X}-work')   # the collected NROs the keys were made from, when this machine collected them
