@@ -243,11 +243,12 @@ SWITCH_BINDING = [
 
 # ---- P2 ledgers (peanuts/docs/ARCHITECTURE.md, "P2 A profile describes or improves"). Every profile row that sets a DM_ switch for its game (OPTION_LEDGER) and every entry of a profile code's
 # BINDING (PATCH_LEDGER) is either the player's own choice or an enhancement, or a repair: it works around a problem of the host, the graphics replay, the translator or the rewriter, and
-# 'retire' names the core work that makes it unneeded. Repairs are debt (P3): the count is to reach 0. Kept here, not in the rows: patches.py and patches.tsv are part of a pack's rewrite key
+# 'retire' names the core work that makes it unneeded. Repairs are debt (P3): the count is to reach 0. A patch may also be compat: it works around the game's own defect, which no host work
+# retires (evidence that does not depend on the host: an instruction replay, an unlocked write in the game's code, the game's own core masks); its 'why' gives that evidence, and it has no 'retire'. Kept here, not in the rows: patches.py and patches.tsv are part of a pack's rewrite key
 # (scripts/pack_android.py rewrite_keys), so a note there would rewrite that game's packs. ledger_errors() fails on a row without an entry and on an entry without its row; game_levels.py
 # prints the counts and peanuts/tests/test_game_ids.py fails on either.
 OPTION_SETTINGS = {'pso_async': 'DM_VK_PSO_ASYNC'}   # `recommend` settings that are one DM_ switch of the host: their recommend rows are ledgered as option rows
-OPTION_CLASSES, PATCH_CLASSES = ('choice', 'repair'), ('enhance', 'repair')
+OPTION_CLASSES, PATCH_CLASSES = ('choice', 'repair'), ('enhance', 'compat', 'repair')
 _PSO_ASYNC = "Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm"
 OPTION_LEDGER = [   # (title ID, row, entry)
     ('0100ACD0163D0000', 'DM_VK_ONE_LANE', {'class': 'repair', 'what': "the profile's subgroup_one_lane shaders run with one-invocation subgroups on any driver (vka_shader.c one_lane_env; by default only on Qualcomm's driver)",
@@ -275,24 +276,24 @@ OPTION_LEDGER = [   # (title ID, row, entry)
 ]
 _AS = "host: guest regions of the Switch's sizes, reserved without commit where the device's address space holds them, so the allocator's reservation needs no cut; where it cannot (the iPhone's guest block), the rewriter's allocator rule for the engine instead of a build's offsets"
 _EOS = "host: an offline stand-in for the Epic Online Services SDK (hle_ro.c refuses it today) whose platform and interface getters fail cleanly, so the game's and its plugins' own offline paths run"
-_SCHED = "host: Horizon's thread timing, same-core threads taking turns (core_preempt lock as every game's default, its SWITCH_BINDING goal), checked against this race; if the game still loses it, a rewriter fingerprint rule of the game's function"
 _ORDER = "rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not"
 _NIER = {'class': 'enhance', 'why': '60 fps and its dynamic-resolution floor: the console runs it at 30'}
-PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire']})
+PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire': a repair's only]})
     ('0100152000022000', 'extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records',
      {'class': 'enhance', 'why': "a mod's content (extra cups and tracks), not a repair, although its purpose says runtime; it is to move to a mod library (P5)"}),
     ('010029B0118E8000', 'frame limiter spin: its branch back cut', {'class': 'enhance', 'why': "the engine's 30 fps spin cut so the host's pacing and its 60 fps frame time hold"}),
     ('01002B00111A2000', '60 fps frame step: the KIDS frame task and frame-rate block', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('0100346017304000', 'KTGL frame limiter threshold: 0 at one vsync a frame', {'class': 'enhance', 'why': 'the frame limiter let through at one vsync a frame: a higher frame rate than the console'}),
     ('010035F022078000', '60 fps: bypass UEngine::bUseFixedFrameRate (bit 6 of [GEngine+0x9c4]) in engine tick and battle step', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
-    ('010038B015560000', 'job pool wake-up', {'class': 'repair', 'why': "a lost wake-up in the game's job pool hangs boot in 4 of 6 Mac runs; the console's timing hides it", 'retire': _SCHED}),
+    ('010038B015560000', 'job pool wake-up', {'class': 'compat', 'why': "the game's job pool puts a job in one worker's own queue and signals one shared auto-clear event, assuming the worker that slept first is that worker; Horizon's condition wake (priority, then FIFO) has no target worker and the host's matches Mesosphere's (docs/reference/threads.md, 'One auto-clear event shared by a pool's workers'; dm/tools/check_thread_cuts.py): a lost wake-up and a boot hang in 4 of 6 Mac runs, the game's own bug"}),
     ('01003D200BAA2000', 'ThreadedStreamBuffer load-acquires', {'class': 'repair', 'why': "a memory-order race in Unity 2018's ThreadedStreamBuffer", 'retire': _ORDER + " (the binding's goal: engine)"}),
     ('01004AB00A260000', 'frame limiter 30 → 60 fps and the 1/60 update step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('010055D009F78000', 'render intervals, the forced-interval flag and the render-wait timeout', {'class': 'enhance', 'why': 'every update shown: 60 fps where the console presents 30'}),
     ('010056B015FE8000', '60 fps intervals and dynamic-resolution constants', _NIER),
     ('010062E01FE0C000', 'animation job pool: the wait no longer tidies the job vectors it may empty under running workers (crash at main+0xb7f958 / +0xb7f980, the picture stopping)',
-     {'class': 'repair', 'why': "the game's pool tidies its job vectors holding neither mutex: a crash or a stopped picture where the console's timing hides it", 'retire': _SCHED}),
-    ('01006BB00C6F0000', 'PhysX completion task release', {'class': 'repair', 'why': "a lifetime race in the game's PhysX completion task: a crash under CPU load where the console's timing hides it", 'retire': _SCHED}),
+     {'class': 'repair', 'why': "the game's pool tidies its job vectors holding neither mutex: a crash or a stopped picture where the console's timing hides it",
+      'retire': "unknown whether the console's cores keep the pool's tidy apart from the submit; the deciding check: a contributor with 1.2.2 records the core masks and priorities of the pool's waiting thread, the submitter and the PoseWorker threads, then runs a pack without the cut with the core lock held for good (DM_CORE_LOCK=1 DM_CORE_LOCK_SECS=0). If the waiting thread and the submitter share one core's mask and the game neither crashes nor stops, Horizon runs them one at a time and the host work is a core lock cheap enough for every game; if they span cores or it still fails, it is the game's own bug and the row becomes compat"}),
+    ('01006BB00C6F0000', 'PhysX completion task release', {'class': 'compat', 'why': "a lifetime race in the game's PhysX completion task: the worker's release destroys the task after the unlock that lets the main thread rebuild it; the workers (cores 1 / 2) and the main thread (mask 0x7) legally overlap on Horizon, so no scheduling retires it (docs/reference/threads.md, 'Late PhysX task destructor after the unlock'; dm/tools/check_thread_cuts.py replays the late release to the same null load)"}),
     ('01006F8002326000', "Animal Crossing: New Horizons' 60 fps variant (VARIANT_CUTS['60']: tmouh's ACNH 60 FPS + SpeedFix v1.4.5, speedfix60/main.tsv)",
      {'class': 'enhance', 'why': "a 60 fps mod the player picks (a variant)"}),
     ('01007300020FA000', '60 fps frame step (112 sites)', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
@@ -301,8 +302,7 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
      'retire': _EOS + ', and a nonzero name dictionary version from the host'}),
     ('01007EF00011E000', 'interval controller: the lower bound and the GPU-time path', {'class': 'enhance', 'why': "sead's interval controller let to 60 fps: the console runs it at 30"}),
     ('01007EF00011E000', '60 fps frame step and render scale (ksys::VFR)', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),
-    ('01008DB008C2C000', 'dress-up slots: an empty slot skips the call that reads its handle', {'class': 'repair', 'why': "a part not loaded yet is read through a null handle (2 of 12 cold boots on another handheld); on the console the parts are there by then",
-     'retire': "host: file reads that complete in the order and at the pace the game's loader expects, checked against this race; else a rewriter fingerprint rule of the game's function"}),
+    ('01008DB008C2C000', 'dress-up slots: an empty slot skips the call that reads its handle', {'class': 'compat', 'why': "the game's dress-up function reads an outfit part's handle without checking that the part has loaded: a null read 1.5 s into the title screen, 2 of 12 cold boots measured by nx2android on Pokémon Sword on another handheld; no load pace is a Horizon guarantee; not seen on the AYN Thor here: kept as a guard"}),
     ('010093801237C000', 'cutscene frame time from the game clock at a 60 fps target', {'class': 'enhance', 'why': 'cutscenes at the 60 fps target'}),
     ('0100A6301214E000', 'Unity QualitySettings.vSyncCount held at 1', {'class': 'enhance', 'why': '60 fps: the game asks for a vsync count of 2'}),
     ('0100ACD0163D0000', 'task ring push and pop barriers', {'class': 'repair', 'why': "a memory-order race in the engine's task ring: a dropped task and a hang", 'retire': _ORDER + " (UE3's task ring)"}),
@@ -354,13 +354,16 @@ def ledger_errors(root=REPO):   # what is wrong with the two ledgers: a row with
     os_, ps = ledger_rows(root); errs = []
     for table, rows, classes, kind in ((OPTION_LEDGER, os_, OPTION_CLASSES, 'option row'), (PATCH_LEDGER, ps, PATCH_CLASSES, 'BINDING entry')):
         name = 'OPTION_LEDGER' if table is OPTION_LEDGER else 'PATCH_LEDGER'
-        errs += [f'dm/games/{t}: {kind} {r!r} has no docs_patches.py {name} entry (choice/enhance or repair)' for t, r, e in rows if e is None]
+        one_of = ', '.join(classes[:-1]) + ' or ' + classes[-1]
+        errs += [f'dm/games/{t}: {kind} {r!r} has no docs_patches.py {name} entry ({one_of})' for t, r, e in rows if e is None]
         have = {(t, r) for t, r, _ in rows}
         for t, r, e in table:
             if (t, r) not in have: errs.append(f'docs_patches.py {name}: dm/games/{t} has no {kind} {r!r}')
-            need = {'class', 'why'} | ({'what'} if table is OPTION_LEDGER else set()) | ({'retire'} if e.get('class') == 'repair' else set())
+            need = {'class', 'why'} | ({'what'} if table is OPTION_LEDGER else set()) | ({'retire'} if isinstance(e, dict) and e.get('class') == 'repair' else set())
             if not isinstance(e, dict) or e.get('class') not in classes or set(e) - need - {'retire'} or not all(isinstance(e.get(k), str) and e[k] for k in need):
-                errs.append(f'docs_patches.py {name}: {t} {r!r}: not {{class ({" or ".join(classes)}), {"what, " if table is OPTION_LEDGER else ""}why[, retire: the core work, for a repair]}} strings')
+                errs.append(f'docs_patches.py {name}: {t} {r!r}: not {{class ({one_of}), {"what, " if table is OPTION_LEDGER else ""}why[, retire: the core work, for a repair]}} strings')
+            elif e['class'] == 'compat' and 'retire' in e:
+                errs.append(f"docs_patches.py {name}: {t} {r!r}: compat (the game's own defect) has no retire: no core work retires it; if some does, it is a repair")
         seen = [(t, r) for t, r, _ in table]
         errs += [f'docs_patches.py {name}: {t} {r!r} listed twice' for t, r in sorted(set(x for x in seen if seen.count(x) > 1))]
     return errs
@@ -643,7 +646,8 @@ def page():
          *[f'| `{k} {v}` | {", ".join(note(g) for g in gl)} | {arrow(e)}, {status(e)} | {e["why"]} |' for k, v, gl, e in sw], '',
          '## Choice or repair', '',
          'Each profile row that sets a host switch for its game, and each patch of a profile\'s code, is the player\'s choice or an enhancement, or a **repair**: it works around a problem of '
-         'the host, the graphics replay, the translator or the rewriter, and is debt until the core work in its last column lands (peanuts/docs/ARCHITECTURE.md, P2 and P3). From '
+         'the host, the graphics replay, the translator or the rewriter, and is debt until the core work in its last column lands (peanuts/docs/ARCHITECTURE.md, P2 and P3). A patch may '
+         'also be **compat**: it works around the game\'s own defect, which no host work retires; its evidence does not depend on the host, and it is listed apart. From '
          '`OPTION_LEDGER` and `PATCH_LEDGER` in `docs_patches.py`; `peanuts/scripts/game_levels.py` counts them.', '',
          f'### Option rows: {sum(e["class"] == "choice" for _, _, e in lopt)} choice, {sum(e["class"] == "repair" for _, _, e in lopt)} repair', '',
          '`option` rows of a `DM_` switch, and `recommend` rows of a setting that is one (`pso_async`).', '',
@@ -651,7 +655,12 @@ def page():
          *[f'| [{gname.get(t, t)}](../../dm/games/{t}/README.md) | `{r}` | {e["class"]} | {e["what"]} | {e["why"]} | {e.get("retire", chr(0x2014))} |' for t, r, e in lopt], '',
          f'### Profile code: {sum(e["class"] == "enhance" for _, _, e in lpat)} enhance, {sum(e["class"] == "repair" for _, _, e in lpat)} repair', '',
          '| Game | Patch | Class | Why | Retired by |', '|---|---|---|---|---|',
-         *[f'| [{gname.get(t, t)}](../../dm/games/{t}/README.md) | {w} | {e["class"]} | {e["why"]} | {e.get("retire", chr(0x2014))} |' for t, w, e in lpat], '']
+         *[f'| [{gname.get(t, t)}](../../dm/games/{t}/README.md) | {w} | {e["class"]} | {e["why"]} | {e.get("retire", chr(0x2014))} |' for t, w, e in lpat if e["class"] != 'compat'], '',
+         f'### Profile code, the game\'s own defects: {sum(e["class"] == "compat" for _, _, e in lpat)} compat', '',
+         'Patches of a defect in the game\'s own code that the console\'s scheduling or load timing makes rare and another device can lose. No host, translator or rewriter work '
+         'retires them; their only open work is their binding (a build\'s offsets to a fingerprint of the game\'s function). Not repairs: they are not counted toward the repair target.', '',
+         '| Game | Patch | Why (the evidence) |', '|---|---|---|',
+         *[f'| [{gname.get(t, t)}](../../dm/games/{t}/README.md) | {w} | {e["why"]} |' for t, w, e in lpat if e["class"] == 'compat'], '']
     return '\n'.join(L).rstrip() + '\n'
 
 

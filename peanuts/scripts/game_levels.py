@@ -7,8 +7,8 @@ Levels (the deepest one a game hits):
   L2  code in the profile (dm/games/<id>/patches.py)
   L3  named in shared decision code (peanuts/scripts/check_game_ids.py)
 The numbers only move one way as the modular work lands; CI prints them on every pull request (non-blocking).
-It also counts the repair rows (docs_patches.py OPTION_LEDGER, PATCH_LEDGER: target 0, not enforced yet) and exits 1 when a row is not classified
-(peanuts/tests/test_game_ids.py fails then too).
+It also counts the repair rows (docs_patches.py OPTION_LEDGER, PATCH_LEDGER: target 0, not enforced yet), and apart from them the compat rows (patches of the
+game's own defects, which no host work retires), and exits 1 when a row is not classified (peanuts/tests/test_game_ids.py fails then too).
 """
 import argparse
 import sys
@@ -27,7 +27,8 @@ def core_gap_keys():
 
 
 # Each profile row that sets a DM_ switch, and each entry of a profile code's BINDING, is classified in docs_patches.py's ledgers (OPTION_LEDGER, PATCH_LEDGER): choice or enhancement,
-# or repair, which works around a core problem and is to become host, translator or rewriter work (peanuts/docs/ARCHITECTURE.md, P2 and "Profile code")
+# or repair, which works around a core problem and is to become host, translator or rewriter work, or (a patch only) compat, which works around the game's own defect and no core work
+# retires (peanuts/docs/ARCHITECTURE.md, P2 and "Profile code")
 def ledger(root=ROOT):
     """{'options': {title ID: [classes]}, 'patches': {title ID: [classes]}, 'unclassified': [errors]}, None for a row without an entry"""
     import docs_patches
@@ -66,7 +67,7 @@ def levels(root=ROOT):
         lvl = 3 if tid in named else 2 if code else 1 if gaps or options else 0
         pc, oc = led['patches'].get(tid, []), led['options'].get(tid, [])
         rows.append({'tid': tid, 'release': tid in release, 'level': lvl, 'core_gap': gaps, 'options': options,
-                     'patches': code, 'patch_data': data, 'repair_rows': pc.count('repair'), 'enhance_rows': pc.count('enhance'),
+                     'patches': code, 'patch_data': data, 'repair_rows': pc.count('repair'), 'enhance_rows': pc.count('enhance'), 'compat_rows': pc.count('compat'),
                      'option_repairs': oc.count('repair'), 'option_choices': oc.count('choice'), 'unclassified': pc.count(None) + oc.count(None), 'named_in': sorted(named.get(tid, ()))})
     return rows, led['unclassified']
 
@@ -90,12 +91,13 @@ def main(argv):
     print(f'game IDs in shared code: {sum(1 for r in rows if r["named_in"])} games')
     for label, sel in (('profile code (patches.py)', [r for r in rows if r['patches']]), ('patch data only (patches.tsv)', [r for r in rows if r['patch_data'] and not r['patches']])):
         print(f'{label}: {len(sel)} games ({sum(1 for r in sel if r["release"])} on the release list), {sum(r["repair_rows"] for r in sel)} repair rows in '
-              f'{sum(1 for r in sel if r["repair_rows"])} games, {sum(r["enhance_rows"] for r in sel)} enhancement rows (repairs are to become rewriter or host work)')
+              f'{sum(1 for r in sel if r["repair_rows"])} games, {sum(r["enhance_rows"] for r in sel)} enhancement rows, {sum(r["compat_rows"] for r in sel)} compat rows (repairs are to become rewriter or host work)')
     print(f'option rows: {sum(r["option_repairs"] for r in rows)} repair rows in {sum(1 for r in rows if r["option_repairs"])} games, '
           f'{sum(r["option_choices"] for r in rows)} player choice rows (repairs are to become host or translator work)')
     print(f'repair rows in profiles: {sum(r["repair_rows"] + r["option_repairs"] for r in rows)} (target 0; counted, not enforced yet)')
+    print(f'compat rows in profiles: {sum(r["compat_rows"] for r in rows)} in {sum(1 for r in rows if r["compat_rows"])} games (the game\'s own defects: no core work retires them; not counted as repairs)')
     for e in unclassified: print(f'unclassified: {e}')
-    print(f'unclassified rows: {len(unclassified)} (dm/tools/docs_patches.py OPTION_LEDGER and PATCH_LEDGER; each row must be choice/enhance or repair)')
+    print(f'unclassified rows: {len(unclassified)} (dm/tools/docs_patches.py OPTION_LEDGER and PATCH_LEDGER; each row must be choice/enhance, compat (a patch) or repair)')
     return 1 if unclassified else 0
 
 

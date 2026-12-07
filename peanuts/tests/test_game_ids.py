@@ -50,12 +50,13 @@ class GameIds(unittest.TestCase):
 
 class GameLevels(unittest.TestCase):
     def test_every_row_classified(self):
-        # P2 (ARCHITECTURE.md): every DM_ option row and every profile code BINDING entry is choice/enhance or repair in docs_patches.py's ledgers, with the core work that retires
-        # a repair; the repair count is only reported (target 0, not enforced yet)
+        # P2 (ARCHITECTURE.md): every DM_ option row and every profile code BINDING entry is choice/enhance, compat (a patch) or repair in docs_patches.py's ledgers, with the core
+        # work that retires a repair; the repair count is only reported (target 0, not enforced yet), the compat count apart from it
         import game_levels
         rows, unclassified = game_levels.levels(REPO)
         self.assertEqual(unclassified, [], '\n'.join(unclassified))
-        print(f"\nrepair rows: {sum(r['repair_rows'] for r in rows)} profile code, {sum(r['option_repairs'] for r in rows)} option rows (target 0)", file=sys.stderr)
+        print(f"\nrepair rows: {sum(r['repair_rows'] for r in rows)} profile code, {sum(r['option_repairs'] for r in rows)} option rows (target 0); "
+              f"compat rows: {sum(r['compat_rows'] for r in rows)}", file=sys.stderr)
 
     def test_ledger_reads_patch_tables(self):
         # the BINDING entries of patches.py (read without running it) and of patches.tsv's binding rows are ledgered alike
@@ -71,9 +72,43 @@ class GameLevels(unittest.TestCase):
             g = Path(d, 'dm/games/0100ABCD00010000'); g.mkdir(parents=True)
             for f in ('patches.py', 'game.tsv'): Path(d, f).rename(g / f)
             errs = docs_patches.ledger_errors(d)   # an unlisted row fails; so does every entry whose row is not in this tree
-            self.assertIn("dm/games/0100ABCD00010000: option row 'DM_X' has no docs_patches.py OPTION_LEDGER entry (choice/enhance or repair)", errs)
-            self.assertIn("dm/games/0100ABCD00010000: BINDING entry 'a' has no docs_patches.py PATCH_LEDGER entry (choice/enhance or repair)", errs)
+            self.assertIn("dm/games/0100ABCD00010000: option row 'DM_X' has no docs_patches.py OPTION_LEDGER entry (choice or repair)", errs)
+            self.assertIn("dm/games/0100ABCD00010000: BINDING entry 'a' has no docs_patches.py PATCH_LEDGER entry (enhance, compat or repair)", errs)
             self.assertTrue(any('PATCH_LEDGER: dm/games/0100ACD0163D0000 has no BINDING entry' in e for e in errs))
+
+    def test_ledger_class_rules(self):
+        # compat (a patch of the game's own defect) needs its why and has no retire; a repair needs its retire; compat is a patch class only, not an option row's
+        import tempfile
+        from unittest import mock
+        sys.path.insert(0, str(REPO / 'dm/tools'))
+        import docs_patches
+        tid = '0100ABCD00010000'
+        with tempfile.TemporaryDirectory() as d:
+            g = Path(d, 'dm/games', tid); g.mkdir(parents=True)
+            Path(g, 'game.tsv').write_text("option\tDM_X\tLabel\tText.\trestart\n")
+            Path(g, 'patches.tsv').write_text("format\t1\nbinding\twhat=a\tnow=build\tgoal=game\tpurpose=race\twhy=c\n")
+            def errs(patch, option={'class': 'choice', 'what': 'w', 'why': 'y'}):
+                with mock.patch.object(docs_patches, 'PATCH_LEDGER', [(tid, 'a', patch)]), mock.patch.object(docs_patches, 'OPTION_LEDGER', [(tid, 'DM_X', option)]):
+                    return [e for e in docs_patches.ledger_errors(d) if tid in e]
+            self.assertEqual(errs({'class': 'compat', 'why': 'the game reads a handle it never checks'}), [])
+            self.assertEqual(errs({'class': 'repair', 'why': 'y', 'retire': 'host: the work'}), [])
+            self.assertEqual(errs({'class': 'enhance', 'why': '60 fps'}), [])
+            self.assertTrue(any('compat' in e and 'no retire' in e for e in errs({'class': 'compat', 'why': 'y', 'retire': 'host: the work'})))
+            self.assertTrue(any('not {class (enhance, compat or repair)' in e for e in errs({'class': 'compat'})))
+            self.assertTrue(any('not {class' in e for e in errs({'class': 'compat', 'why': ''})))
+            self.assertTrue(any('not {class' in e for e in errs({'class': 'repair', 'why': 'y'})))
+            self.assertTrue(any('OPTION_LEDGER' in e and 'not {class (choice or repair)' in e for e in errs({'class': 'enhance', 'why': 'y'}, {'class': 'compat', 'what': 'w', 'why': 'y'})))
+
+    def test_ledger_compat_rows(self):
+        # the owner's 2026-12-07 reclassification: the three race rows shown to be the game's own bugs are compat; Digimon's stays a repair with its deciding check
+        sys.path.insert(0, str(REPO / 'dm/tools'))
+        import docs_patches
+        cls = {t: e['class'] for t, _, e in docs_patches.PATCH_LEDGER}
+        for tid in ('010038B015560000', '01006BB00C6F0000', '01008DB008C2C000'): self.assertEqual(cls[tid], 'compat', tid)
+        self.assertEqual(cls['010062E01FE0C000'], 'repair')
+        digimon = next(e for t, _, e in docs_patches.PATCH_LEDGER if t == '010062E01FE0C000')
+        self.assertIn('DM_CORE_LOCK', digimon['retire'])
+        self.assertFalse(any("every game's default" in e.get('retire', '') for _, _, e in docs_patches.PATCH_LEDGER))
 
 
     def test_every_profile_has_one_level(self):
