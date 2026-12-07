@@ -32,6 +32,7 @@
 #include "nvn_primitive.h"
 #include "nvn_timestamp.h"
 #include "nvn_gpu_ts.h"
+#include "nvn_rcgpu.h"   // DM_NVN_RC_GPU: render conditions decided by the GPU (the plan shared with the Vulkan replay)
 #include "dmsh_chain.h"   // DMSH_CHAIN: the translation chain version of the B shader library expected by this source tree, one for every game (beside this file, tools/dmsh_chain.py --header)
 #include "game_profile.h"   // game profile constants (profile id, the profile's switches)
 // Texture slot table per stage: 0-127 the combined handles (nvnCommandBufferBindTexture), 128-255 the separate texture binds (NVN_SEPTEX_SLOT0, nvn_obj.h)
@@ -634,8 +635,17 @@ static struct { uint64_t addr; int kind; } g_rc_pend[RC_PEND]; static int g_rc_n
 static uint64_t g_rc_occ[4096];   // addresses ever written by a non-timestamp report (open addressing): conditions on them keep drawing
 static void rc_occ_add(uint64_t a) { for (uint32_t i = (uint32_t)(a >> 4) & 4095, k = 0; k < 4096; k++, i = (i + 1) & 4095) { if (g_rc_occ[i] == a) return; if (!g_rc_occ[i]) { g_rc_occ[i] = a; return; } } }
 static int rc_occ_has(uint64_t a) { for (uint32_t i = (uint32_t)(a >> 4) & 4095, k = 0; k < 4096; k++, i = (i + 1) & 4095) { if (g_rc_occ[i] == a) return 1; if (!g_rc_occ[i]) return 0; } return 0; }
+// Addresses ever written by a timestamp report (DM_NVN_RC_GPU, nvn_rcgpu.h nvn_rc_side: the CPU writes them when their submission completes, so such a counter stays a record-time
+// read). Noted only with the switch on (the profile key render_cond notes reports for every game). Once full, an address not in it counts as one: its condition is decided at
+// record time, as without the switch (counted in g_rc_ts_miss, rcm_side)
+static int rcm_on(void);
+static uint64_t g_rc_ts[4096]; static int g_rc_ts_full; static uint64_t g_rc_ts_miss;
+static void rc_ts_add(uint64_t a) { for (uint32_t i = (uint32_t)(a >> 4) & 4095, k = 0; k < 4096; k++, i = (i + 1) & 4095) { if (g_rc_ts[i] == a) return; if (!g_rc_ts[i]) { g_rc_ts[i] = a; return; } }
+    g_rc_ts_full = 1; MLOG("render conditions on the GPU: the table of timestamp report addresses is full (4096): conditions on other addresses are decided at record time from now on"); }
+static int rc_ts_has(uint64_t a) { for (uint32_t i = (uint32_t)(a >> 4) & 4095, k = 0; k < 4096; k++, i = (i + 1) & 4095) { if (g_rc_ts[i] == a) return 1; if (!g_rc_ts[i]) return 0; } return 0; }
 static void rc_note(uint64_t a, int kind) {
     if (kind == 2) rc_occ_add(a);
+    if (kind == 1 && rcm_on() && !g_rc_ts_full) rc_ts_add(a);
     for (int i = 0; i < g_rc_npend; i++) if (g_rc_pend[i].addr == a) { g_rc_pend[i].kind = kind; return; }
     if (g_rc_npend < RC_PEND) { g_rc_pend[g_rc_npend].addr = a; g_rc_pend[g_rc_npend++].kind = kind; }
 }
@@ -801,7 +811,7 @@ void mtl_prepare(void) {
     if (!g_warm_started && prepare_on()) { mtl_init(); shmap_load(); }
 }
 void mtl_sub_begin(void) {
-    mtl_init(); g_sub_serial++; g_seg = 0; seg_clk_put(g_sclk); g_sclk = NULL; g_rc_npend = 0; g_rc_skip = 0;
+    mtl_init(); g_sub_serial++; g_seg = 0; seg_clk_put(g_sclk); g_sclk = NULL; g_rc_npend = 0; g_rc_skip = 0; g_rcm.on = 0; g_rcl.ok = 0;
     defer_drain();
     defer_reset();
     mtl_prepare();   // done by then in the submit entry; the replay tool (nvn_replay) reaches it here
@@ -810,7 +820,7 @@ void mtl_sub_begin(void) {
     g_sub_thread = pthread_self(); atomic_store(&g_sub_thread_set, 1);
     atomic_store(&g_last_commit_error, 0);
     g_sub_pool = objc_autoreleasePoolPush();
-    g_cb = rec_cb_new();
+    g_cb = rec_cb_new(); g_cb_gen++;
     // Do not wait for the GPU mid-frame (hot real device: with a fixed rotation of 3, when the GPU cannot keep up every frame blocks here, and the submit thread runs at low frequency after waking, instruction count −18% but CPU time +49%):
     // pick an allocator the GPU has finished with; if all are in use create a new one; only at the cap wait for the oldest one. How far ahead it runs is bounded by the wait where the game acquires the swapchain texture, same as the old interface.
     int alloc_i = -1; uint64_t done = g_done;
@@ -8591,7 +8601,9 @@ static int defer_pre(void) {
         if (!ok && !same) return 0; }
     return 1;
 }
+static int rcm_block(void);   // DM_NVN_RC_GPU: a block the GPU decides is open (below)
 static void defer_try(const p_draw *dw, const p_draw_idx *di) {
+    if (rcm_block()) return;   // its pass (rcm_pass) would end the merged pass in the middle of defer_replay
     if (!defer_on() || defer_has_in_p() || g_defer_replaying || g_fz.active || g_fz_checking || !g_exec_next || !R.rt.n) return;
     int slot = defer_slot_free(); if (slot < 0) return;
     g_defer_cur = &g_defer_slots[slot];
@@ -9440,7 +9452,7 @@ static void mdi_wait(void) {
     uint64_t w0 = ws_t0(); int ok = [g_mdi_ev waitUntilSignaledValue:g_mdi_v timeoutMS:10000]; if (ws_on()) ws_put(WS_MDI, w0, 1);
     if (!ok) RED_ONCE(97, "indirect-count multi-draw: the GPU did not finish within 10 s; the count is read anyway");
     else drw_drained();
-    g_cb = rec_cb_new();
+    g_cb = rec_cb_new(); g_cb_gen++;
     [g_cb beginCommandBufferWithAllocator:g_alloc4[g_alloc_cur]];
     if (!g_mdi_waits++) MLOG("indirect-count multi-draw: first wait for the GPU-written count at frame %llu pass %llu", (unsigned long long)atomic_load(&g_cur_frame), g_stat_pass);
 }
@@ -9527,6 +9539,7 @@ static void mdx_run(const p_draw *dw, const p_draw_idx *di) {
 // The draws of one multi-draw are recorded back to back with the same state, and only the first few are live: each one replayed right after the one before it (no op between them,
 // the same open pass) is encoded alone, without the rest of draw's work, which cost a whole draw for each masked one (about 1.5 µs on an M4 Pro, 1,100 a frame in Kamura Village)
 static struct { const uint8_t *next; const void *enc; uint64_t cnt, ig, il, pass; int i; MTLPrimitiveType mp; MTLIndexType it; } g_mdxc;
+static void rd_ind(id<MTL4RenderCommandEncoder> en, MTLPrimitiveType mp, uint64_t src); static void rd_idx_ind(id<MTL4RenderCommandEncoder> en, MTLPrimitiveType mp, MTLIndexType t, uint64_t g, NSUInteger len, uint64_t src);   // DM_NVN_RC_GPU (below)
 static void mdx_chain(uint64_t cnt, int i, MTLPrimitiveType mp, MTLIndexType it, uint64_t ig, uint64_t il) {
     g_mdxc = g_defer_replaying || !g_exec_next ? (typeof(g_mdxc)){0} : (typeof(g_mdxc)){g_exec_next, (__bridge const void *)g_enc, cnt, ig, il, g_stat_pass, i, mp, it};
 }
@@ -9534,9 +9547,149 @@ static int mdx_next(const p_draw *dw, const p_draw_idx *di) {
     uint64_t cnt = dw ? dw->mdi_cnt : di->mdi_cnt, out; int i = dw ? dw->mdi_i : di->mdi_i;
     if (!g_mdxc.next || g_mdxc.next != g_exec_cur || !g_enc || g_mdxc.enc != (__bridge const void *)g_enc || g_mdxc.pass != g_stat_pass || g_mdxc.cnt != cnt || g_mdxc.i + 1 != i
         || g_defer_replaying || passdump() || !mdx_find(dw ? dw->ind : di->ind, cnt, &out) || !out) return 0;
-    if (dw) enc_r_draw_indirect(g_enc, g_mdxc.mp, out); else enc_r_draw_indexed_indirect(g_enc, g_mdxc.mp, g_mdxc.it, g_mdxc.ig, g_mdxc.il, out);
+    if (dw) rd_ind(g_enc, g_mdxc.mp, out); else rd_idx_ind(g_enc, g_mdxc.mp, g_mdxc.it, g_mdxc.ig, g_mdxc.il, out);
     g_stat_draw++; g_mdx_fast++; g_mdxc.next = g_exec_next; g_mdxc.i = i;
     return 1;
+}
+// ---------- Render conditions on the GPU (DM_NVN_RC_GPU) ----------
+// OP_RENDER_COND is decided on the CPU when the replay encodes it (rc_value above). A counter no report of the replay writes is read from memory then, before the GPU work
+// queued ahead of the condition (an inline update, a copy, a fill, a shader store, an earlier submission still on the GPU) has written it; NVN reads it when the GPU gets
+// there. Portal 2 is the known case: its occlusion culling read 0 / 0 at replay where memory later held 0xffff / 0, and the vault's furniture vanished (its profile kept
+// render_cond off). With DM_NVN_RC_GPU=1 such a condition is left to the GPU, as the Vulkan replay's DM_VK_RC_GPU does with conditional rendering, which Metal lacks:
+// each side is classified as rc_value reads it (nvn_rcgpu.h nvn_rc_side) and vka_rcgpu.h's plan decides, so both hosts hand the GPU the same conditions and keep the same
+// record-time answer. When the block first needs it (its first draw or dispatch, or GPU work in it that writes buffers first: rcm_settle), a compute pass (rcm_apply,
+// dm/gfx/msl/rcm.metal) at that place in the queue reads the counters and keeps the answer in a predicate word. Each draw and dispatch of the block is encoded in its
+// indirect form on a record that pass writes: the real arguments, or the instance count (a dispatch: its group counts) 0. Records the replay knows (a direct draw or
+// dispatch) are added until the command buffer is committed, the pass reads them when it runs; a later command buffer of the submission (a segment cut, a multi-draw wait)
+// gets a pass of its own that reads the word. A record GPU work writes (an indirect draw or dispatch, a converted or masked copy) is read by the pass, so it needs a pass
+// after the last write the replay encoded before it (rcm_tok); the replay makes one before the draw's pass opens, or before the dispatch.
+// What stays at record time (g_rc_skip, the old answer): the block's clears and texture draws (no indirect form: load actions, clear triangles, blits), draws through
+// transform feedback or the geometry emulation (their compute passes write memory before the draw: rcm_draw_rt), and a record whose pass the replay could not place
+// (counted in g_rcm_rt). Cost: the open pass ends at the block's first draw, and at the first indirect draw after a write.
+static int rcm_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("DM_NVN_RC_GPU"); v = e ? atoi(e) == 1 : 0;
+        if (v) MLOG("render conditions on counters no report of the replay writes are decided by the GPU (DM_NVN_RC_GPU=1: indirect draws and dispatches on records a compute pass writes)"); }
+    return v;
+}
+static struct { int on, skip; uint32_t flags; uint64_t a, b, ka, kb, pred, sub; } g_rcm;   // the block the GPU decides: its record-time answer, plan flags, counters, predicate word (made in submission sub)
+static struct { nvn_rcm_chunk *cur; uint64_t cur_gpu; nvn_rcm_tok tok; int ok; } g_rcl;   // the records of the block's pass in this command buffer (ok)
+static uint64_t g_cb_gen;   // bumped with each new g_cb (a pass's records are read only in its command buffer)
+static int g_rcm_hold;      // a draw of the block decided at record time is being encoded (rcm_draw_rt): its calls go out as they are
+static uint64_t g_rcm_blocks, g_rcm_passes, g_rcm_splits, g_rcm_recs, g_rcm_rt;
+static uint64_t g_rcm_rt_fr, g_rcm_rt_frame, g_rcm_rt_sum, g_rc_ts_miss_sum;   // record-time fallbacks in frame g_rcm_rt_fr; the totals at the last summary
+static uint64_t g_rcm_own;   // 1 while a dispatch is encoded: its own write (the epochs it bumped first) comes after its record, so rcm_tok leaves it out
+static int rcm_block(void) { return g_rcm.on; }
+// A draw or dispatch of the block decided at record time while the switch is on: counted, with this frame's count in the pass dump
+static void rcm_rt_note(const char *what) {
+    uint64_t f = atomic_load(&g_cur_frame);
+    if (f != g_rcm_rt_fr) { g_rcm_rt_fr = f; g_rcm_rt_frame = 0; }
+    g_rcm_rt++; g_rcm_rt_frame++;
+    PD("M %llu render condition on the GPU: %s decided at record time (%llu this frame, %llu in all)", g_stat_pass, what, (unsigned long long)g_rcm_rt_frame, (unsigned long long)g_rcm_rt);
+}
+static nvn_rcm_tok rcm_tok(void) { return (nvn_rcm_tok){g_cb_gen, g_wr_epoch - g_rcm_own, g_mdx_epoch - g_rcm_own, g_vbuf_write_epoch, g_ixc_runs, g_mdx_runs}; }
+static int rcm_list(void) { return g_rcl.ok && g_rcl.tok.cb == g_cb_gen; }
+static int rcm_fresh(void) { nvn_rcm_tok t = rcm_tok(); return rcm_list() && nvn_rcm_tok_eq(&g_rcl.tok, &t); }
+static vka_rcs rcm_side(uint64_t a, uint64_t *gpu) {   // as rc_value; *gpu: a memory side's GPU address (0: the GPU cannot read it)
+    int counted = rc_occ_has(a), pend = 0; uint64_t m = 0; *gpu = 0;
+    for (int i = g_rc_npend - 1; i >= 0 && !counted; i--) if (g_rc_pend[i].addr == a) { pend = g_rc_pend[i].kind; break; }
+    if (!counted && !pend) m = *(const volatile uint64_t *)a;
+    int ts = rc_ts_has(a);
+    if (!ts && g_rc_ts_full && !counted && !pend) { ts = 1; g_rc_ts_miss++;   // the table is full: this side may be a timestamp report's, so it stays a record-time read
+        PD("M %llu render condition on the GPU: counter %#llx not in the full timestamp table, read at record time (%llu sides so far)", g_stat_pass, (unsigned long long)a, (unsigned long long)g_rc_ts_miss); }
+    vka_rcs r = nvn_rc_side(counted, pend, ts, m);
+    void *b; uint64_t o, g;
+    if (r.kind == VKA_RCS_MEM && !(a & 7) && mtl_gpu_addr(a, 8, &b, &o, &g)) *gpu = g;
+    return r;
+}
+static void rcm_cond(const p_render_cond *rc) {   // OP_RENDER_COND (mode 0 / 1) with DM_NVN_RC_GPU: g_rc_skip, and g_rcm when the GPU decides
+    uint64_t da, db; vka_rcs x = rcm_side(rc->addr, &da), y = rcm_side(rc->addr + 16, &db);
+    int gpu = g_cb && !(x.kind == VKA_RCS_MEM && !da) && !(y.kind == VKA_RCS_MEM && !db);
+    uint32_t fl; int sk;
+    if (vka_rc_plan((int)rc->mode, x, y, gpu, &sk, &fl)) { g_rcm = (typeof(g_rcm)){1, sk, fl, da, db, x.v, y.v, 0, 0}; g_rcl.ok = 0; g_rcm_blocks++; }
+    g_rc_skip = sk;
+    PD("E %llu conditional render %s addr=%#llx values %llu / %llu (kinds %d / %d)%s", g_stat_pass, rc->mode ? "draw if not equal" : "draw if equal", (unsigned long long)rc->addr,
+       (unsigned long long)x.v, (unsigned long long)y.v, x.kind, y.kind, g_rcm.on ? (sk ? " → GPU decides (record time: not drawn)" : " → GPU decides (record time: drawn)") : sk ? " → not drawn" : "");
+}
+// The block's pass, here in the queue: eval (the block's first) reads the counters and writes the predicate word, else the word is read. Its records start empty
+static int rcm_pass(int eval) {
+    static id<MTLComputePipelineState> ps; static id<MTL4ArgumentTable> at; static int failed;
+    if (failed) return 0;
+    if (!at) { NSError *e = nil; id<MTLLibrary> lib = host_lib("rcm", &e); id<MTLFunction> f = [lib newFunctionWithName:@"rcm_apply"];
+        ps = f ? [g_dev newComputePipelineStateWithFunction:f error:&e] : nil;
+        MTL4ArgumentTableDescriptor *ad = [MTL4ArgumentTableDescriptor new]; ad.maxBufferBindCount = 1; at = ps ? rec_table([g_dev newArgumentTableWithDescriptor:ad error:&e]) : nil;
+        if (!at) { failed = 1; MLOG("[RED] render conditions on the GPU: cannot create the compute pipeline %s (decided at record time)", e.localizedDescription.UTF8String); return 0; } }
+    if (!eval && (!g_rcm.pred || g_rcm.sub != g_sub_serial)) return 0;
+    if (g_enc) { g_rcm_splits++; PD("M %llu render condition on the GPU: render pass split here", g_stat_pass); rp_end(); }
+    if (g_blit) { enc_b_end(g_blit); g_blit = nil; }
+    id<MTLBuffer> cb; size_t co = arena_alloc(sizeof(nvn_rcm_chunk), &cb);
+    nvn_rcm_chunk *c = (nvn_rcm_chunk *)((uint8_t *)cb.contents + co); c->next = 0; c->n = 0;
+    id<MTLBuffer> jb; size_t jo = arena_alloc(sizeof(nvn_rcm_job) + 16, &jb);
+    nvn_rcm_job *j = (nvn_rcm_job *)((uint8_t *)jb.contents + jo);
+    if (eval) { g_rcm.pred = jb.gpuAddress + jo + sizeof(nvn_rcm_job); g_rcm.sub = g_sub_serial; }
+    *j = (nvn_rcm_job){g_rcm.a, g_rcm.b, g_rcm.ka, g_rcm.kb, g_rcm.pred, cb.gpuAddress + co, g_rcm.flags, (uint32_t)eval, 0};
+    id<MTL4ComputeCommandEncoder> ce = enc_c_begin(NULL);   // after a queue barrier: every writer encoded before it has written the counters (and deferred inline updates landed)
+    [ce setArgumentTable:at]; [at setAddress:jb.gpuAddress + jo atIndex:0]; [ce setComputePipelineState:ps];
+    [ce dispatchThreadgroups:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(NVN_RCM_CHUNK, 1, 1)];
+    enc_c_end(ce);   // every later encoder begins with a queue barrier (and m4_end clears the relaxed pass end), so the draws read the records after the pass wrote them
+    args_dirty_all();
+    g_rcl.cur = c; g_rcl.cur_gpu = cb.gpuAddress + co; g_rcl.tok = rcm_tok(); g_rcl.ok = 1;
+    if (!g_rcm_passes++) MLOG("render conditions on the GPU: first pass at frame %llu pass %llu", (unsigned long long)atomic_load(&g_cur_frame), g_stat_pass);
+    else if (g_rcm_passes % 3600 == 0) {
+        MLOG("render conditions on the GPU: %llu blocks, %llu passes, %llu records, render pass split %llu times, %llu draws or dispatches decided at record time (%llu since the last summary), "
+             "%llu counter sides read at record time with the timestamp table full (%llu since the last summary)",
+             (unsigned long long)g_rcm_blocks, (unsigned long long)g_rcm_passes, (unsigned long long)g_rcm_recs, (unsigned long long)g_rcm_splits, (unsigned long long)g_rcm_rt,
+             (unsigned long long)(g_rcm_rt - g_rcm_rt_sum), (unsigned long long)g_rc_ts_miss, (unsigned long long)(g_rc_ts_miss - g_rc_ts_miss_sum));
+        g_rcm_rt_sum = g_rcm_rt; g_rc_ts_miss_sum = g_rc_ts_miss; }
+    return 1;
+}
+// The block's first GPU work (exec): its pass, where the condition stands in the queue
+static void rcm_settle(void) { if (g_rcm.on && !(g_rcm.pred && g_rcm.sub == g_sub_serial) && !rcm_pass(1)) g_rcl.ok = 0; }
+// Before a draw's pass opens, or before a dispatch: a pass in this command buffer, after the last write when the arguments come from GPU memory (copy)
+static void rcm_ready(int copy) {
+    if (!g_rcm.on || g_rcm_hold || !nvn_rcm_need_pass(rcm_list(), copy, rcm_fresh())) return;
+    if (!rcm_pass(0)) g_rcl.ok = 0;   // (only rcm_settle evaluates: a block whose first pass is not made keeps the record-time answer)
+}
+// A draw or dispatch's arguments in the block: its record's output (encode the indirect form on it), or 0 and *skip the record-time answer (0 outside a block the GPU decides)
+static uint64_t rcm_args(nvn_rcm_rec r, int copy, int *skip) {
+    *skip = 0;
+    if (!g_rcm.on || g_rcm_hold) return 0;
+    int use = nvn_rcm_use(rcm_list(), copy, rcm_fresh(), g_rcm.skip);
+    if (use != NVN_RCM_GPU) { rcm_rt_note(copy ? "a draw or dispatch on GPU-written arguments with no pass after the last write" : "a draw or dispatch with no pass in its command buffer"); *skip = use == NVN_RCM_RT_SKIP;
+        { static int once; if (!once++) MLOG("render conditions on the GPU: a %s with no pass ahead of it in its command buffer was decided at record time (first case pass %llu)", copy ? "draw or dispatch on GPU-written arguments" : "draw or dispatch", g_stat_pass); }
+        return 0; }
+    nvn_rcm_chunk *c = g_rcl.cur;
+    if (c->n == NVN_RCM_CHUNK) { id<MTLBuffer> b; size_t o = arena_alloc(sizeof(nvn_rcm_chunk), &b);
+        nvn_rcm_chunk *d = (nvn_rcm_chunk *)((uint8_t *)b.contents + o); d->next = 0; d->n = 0;
+        c->next = b.gpuAddress + o; g_rcl.cur = c = d; g_rcl.cur_gpu = b.gpuAddress + o; }
+    uint32_t i = c->n; c->r[i] = r; c->n = i + 1; g_rcm_recs++;
+    return g_rcl.cur_gpu + offsetof(nvn_rcm_chunk, out) + (uint64_t)i * NVN_RCM_OUT_WORDS * 4;
+}
+// A draw of the block that keeps the record-time answer: transform feedback and the geometry emulation write memory from compute passes before the draw (tf_draw, geo_draw)
+static int rcm_draw_rt(void) {
+    if (S.tf_on) return 1;
+    NvProg *gp = !g_geo_program && S.prog ? prog_get(S.prog) : nil;
+    return gp && gp->sh[2] && gp->sh[2]->geo_vertices;
+}
+// The game draws' calls (draw_ and mdx_next): in a block the GPU decides, the indirect form on the draw's record
+static void rd(id<MTL4RenderCommandEncoder> en, MTLPrimitiveType mp, NSUInteger v, NSUInteger n, NSUInteger inst, NSUInteger binst, int instanced) {
+    int sk; uint64_t o = rcm_args(nvn_rcm_draw((uint32_t)v, (uint32_t)n, (uint32_t)inst, (uint32_t)binst), 0, &sk);
+    if (o) enc_r_draw_indirect(en, mp, o);
+    else if (sk) return;
+    else if (instanced) enc_r_draw_instanced(en, mp, v, n, inst, binst);
+    else enc_r_draw(en, mp, v, n);
+}
+static void rd_idx(id<MTL4RenderCommandEncoder> en, MTLPrimitiveType mp, NSUInteger n, MTLIndexType t, uint64_t g, NSUInteger len, NSUInteger i, NSInteger bv, NSUInteger bi) {
+    int sk; uint64_t o = rcm_args(nvn_rcm_draw_idx((uint32_t)n, (uint32_t)i, (int32_t)bv, (uint32_t)bi), 0, &sk);
+    if (o) enc_r_draw_indexed_indirect(en, mp, t, g, len, o); else if (!sk) enc_r_draw_indexed(en, mp, n, t, g, len, i, bv, bi);
+}
+static void rd_ind(id<MTL4RenderCommandEncoder> en, MTLPrimitiveType mp, uint64_t src) {
+    int sk; uint64_t o = rcm_args(nvn_rcm_copy(src, 4, NVN_RCM_ZERO_INST), 1, &sk);
+    if (o) enc_r_draw_indirect(en, mp, o); else if (!sk) enc_r_draw_indirect(en, mp, src);
+}
+static void rd_idx_ind(id<MTL4RenderCommandEncoder> en, MTLPrimitiveType mp, MTLIndexType t, uint64_t g, NSUInteger len, uint64_t src) {
+    int sk; uint64_t o = rcm_args(nvn_rcm_copy(src, 5, NVN_RCM_ZERO_INST), 1, &sk);
+    if (o) enc_r_draw_indexed_indirect(en, mp, t, g, len, o); else if (!sk) enc_r_draw_indexed_indirect(en, mp, t, g, len, src);
 }
 #include "nvn_feedback.inc"
 
@@ -9752,7 +9905,10 @@ static uint32_t draw_color_writes(NvProg *pr) {
     return mask;
 }
 static void draw_(const p_draw *dw, const p_draw_idx *di);
-static void draw(const p_draw *dw, const p_draw_idx *di) { cp_stamp start = cp_begin(); draw_(dw, di); cp_end(5, start); }
+static void draw(const p_draw *dw, const p_draw_idx *di) { cp_stamp start = cp_begin();
+    if (g_rcm.on && !g_rcm_hold && rcm_draw_rt()) { if (!g_rcm.skip) { g_rcm_hold++; draw_(dw, di); g_rcm_hold--; } rcm_rt_note("a draw through transform feedback or the geometry emulation"); }   // DM_NVN_RC_GPU: kept at record time (rcm_draw_rt)
+    else draw_(dw, di);
+    cp_end(5, start); }
 static void draw_(const p_draw *dw, const p_draw_idx *di) {
     g_draw_binst = (uint32_t)(dw ? dw->base_instance : di ? di->base_instance : 0);   // c0 + 0x644 of the stages that read the driver segment (encode_args)
     if (passdump()) { NvProg *p = g_geo_program ? g_geo_program : S.prog ? prog_get(S.prog) : nil;
@@ -9810,6 +9966,7 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
         if (!mdx_find(ind, cnt, &mdx)) { mdx_run(dw, di); if (!mdx_find(ind, cnt, &mdx)) mdx = 0; }
         if (!mdx && !mdi_live(cnt, i)) return; }
     if (di && wide_wanted(di) && !wide_find(di)) wide_run(di);   // 8-bit indices written earlier in this submission: widened on the GPU before the render pass (see wide_run)
+    rcm_ready((dw && dw->ind) || (di && di->ind));   // DM_NVN_RC_GPU: the block's pass before this draw's render pass, after the conversions above
     if (!g_defer_replaying && !g_geo_program) {
         if (g_defer.active && g_defer.in_p && !g_defer.at_q) { if (defer_take(dw, di)) return; }
     }
@@ -10038,21 +10195,21 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
         // base vertex, base instance} have the layouts of MTLDrawPrimitivesIndirectArguments and MTLDrawIndexedPrimitivesIndirectArguments; quads, fans and 8-bit indices use the converted ones (ixc_run)
         const ixc_ent *e = ixc_wanted(dw, di) ? ixc_find(dw, di) : NULL; void *mb, *ab; uint64_t mo, ao, ig;
         uint64_t ind = dw ? dw->ind : di->ind;
-        if (ixc_wanted(dw, di)) { if (e && e->args) enc_r_draw_indexed_indirect(en, mp, MTLIndexTypeUInt32, e->ixb, e->ixlen, e->args); else RED_ONCE(88, "indirect draw skipped: the arguments for primitive %d were not converted (argument address %#llx is in no memory pool, or the conversion pipeline was not created)", prim, (unsigned long long)ind); }
+        if (ixc_wanted(dw, di)) { if (e && e->args) rd_idx_ind(en, mp, MTLIndexTypeUInt32, e->ixb, e->ixlen, e->args); else RED_ONCE(88, "indirect draw skipped: the arguments for primitive %d were not converted (argument address %#llx is in no memory pool, or the conversion pipeline was not created)", prim, (unsigned long long)ind); }
         else if (!mdx && !mtl_addr(ind, dw ? 16 : 20, &ab, &ao)) RED_ONCE(88, "indirect draw skipped: argument address %#llx is in no memory pool", (unsigned long long)ind);
-        else if (dw) { enc_r_draw_indirect(en, mp, mdx ? mdx : ((__bridge id<MTLBuffer>)ab).gpuAddress + ao); if (mdx) mdx_chain(dw->mdi_cnt, dw->mdi_i, mp, MTLIndexTypeUInt32, 0, 0); }
+        else if (dw) { rd_ind(en, mp, mdx ? mdx : ((__bridge id<MTLBuffer>)ab).gpuAddress + ao); if (mdx) mdx_chain(dw->mdi_cnt, dw->mdi_i, mp, MTLIndexTypeUInt32, 0, 0); }
         else if (!mtl_gpu_addr(di->ibuf, 1, &mb, &mo, &ig)) RED_ONCE(22, "index buffer is in no memory pool");
         else { MTLIndexType ty = di->itype == 1 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32; uint64_t il = ((__bridge id<MTLBuffer>)mb).length - mo;
-            enc_r_draw_indexed_indirect(en, mp, ty, ig, il, mdx ? mdx : ((__bridge id<MTLBuffer>)ab).gpuAddress + ao); if (mdx) mdx_chain(di->mdi_cnt, di->mdi_i, mp, ty, ig, il); }
+            rd_idx_ind(en, mp, ty, ig, il, mdx ? mdx : ((__bridge id<MTLBuffer>)ab).gpuAddress + ao); if (mdx) mdx_chain(di->mdi_cnt, di->mdi_i, mp, ty, ig, il); }
     } else if (dw && prim == 7) {   // Quads: shared indices 0,1,2,0,2,3
         quad_ib_make();
-        if (dw->count >= 4) enc_r_draw_indexed(en, mp, (dw->count / 4) * 6, MTLIndexTypeUInt32, g_quad_gpu, g_quad_ib.length, dw->instances > 0 ? dw->instances : 1, dw->first, dw->base_instance);
+        if (dw->count >= 4) rd_idx(en, mp, (dw->count / 4) * 6, MTLIndexTypeUInt32, g_quad_gpu, g_quad_ib.length, dw->instances > 0 ? dw->instances : 1, dw->first, dw->base_instance);
     } else if (dw && prim == 6) {   // triangle fans (13 Sentinels): shared indices (0, i, i+1), first as the base vertex
         fan_ib_make();
-        if (dw->count >= 3) enc_r_draw_indexed(en, mp, (dw->count - 2) * 3, MTLIndexTypeUInt32, g_fan_gpu, g_fan_ib.length, dw->instances > 0 ? dw->instances : 1, dw->first, dw->base_instance);
+        if (dw->count >= 3) rd_idx(en, mp, (dw->count - 2) * 3, MTLIndexTypeUInt32, g_fan_gpu, g_fan_ib.length, dw->instances > 0 ? dw->instances : 1, dw->first, dw->base_instance);
     } else if (dw) {
-        if (dw->count && (dw->instances > 1 || dw->base_instance)) enc_r_draw_instanced(en, mp, dw->first, dw->count, dw->instances > 0 ? dw->instances : 1, dw->base_instance);
-        else if (dw->count) enc_r_draw(en, mp, dw->first, dw->count);
+        if (dw->count && (dw->instances > 1 || dw->base_instance)) rd(en, mp, dw->first, dw->count, dw->instances > 0 ? dw->instances : 1, dw->base_instance, 1);
+        else if (dw->count) rd(en, mp, dw->first, dw->count, 1, 0, 0);
     } else {
         if (prim == 6 || prim == 7) {
                                         // indexed triangle fans / quads (13 Sentinels): at replay the indices are read from guest memory and expanded into a 32-bit triangle list in this frame's arena (as for 8-bit indices)
@@ -10068,7 +10225,7 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
             // With primitive restart on, the restart index (compared before the base vertex is added) ends a fan or quad and the next one starts after it: they were joined across it,
             // and the extra triangles cleared parts of Luigi's Mansion 3's cached shadow depth (straight light edges on the garage floor, PR #110). At most nt triangles come out
             uint32_t count = nvn_expand_primitive(d, src, (uint32_t)di->count, (unsigned)isz, (unsigned)prim, S.restart.on, S.restart.index);
-            if (count) enc_r_draw_indexed(en, mp, count, MTLIndexTypeUInt32, g_cur_arena->gpu + off, (NSUInteger)count * 4, di->instances ? di->instances : 1, di->base_vertex, di->base_instance);
+            if (count) rd_idx(en, mp, count, MTLIndexTypeUInt32, g_cur_arena->gpu + off, (NSUInteger)count * 4, di->instances ? di->instances : 1, di->base_vertex, di->base_instance);
             if (g_rt_range_pending) { PD("j rt_level_range pass=%llu vc=%u", g_stat_pass, (unsigned)di->count); g_rt_range_pending = 0; }
             return;
         }
@@ -10078,7 +10235,7 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
             if (prim == 3 || prim == 5 || prim == 11 || prim == 13) { static int once; if (!once++) MLOG("8-bit indices in a strip (primitive %d, first case pass %llu): a primitive restart index 0xff stays 0x00ff when widened, which Metal does not restart on", prim, g_stat_pass); }
             const wide_ent *w = wide_wanted(di) ? wide_find(di) : NULL;
             if (w && w->gpu) {   // written earlier in this submission: widened on the GPU before this pass (wide_run)
-                enc_r_draw_indexed(en, mp, di->count, MTLIndexTypeUInt16, w->gpu, (NSUInteger)di->count * 2, di->instances ? di->instances : 1, di->base_vertex, di->base_instance);
+                rd_idx(en, mp, di->count, MTLIndexTypeUInt16, w->gpu, (NSUInteger)di->count * 2, di->instances ? di->instances : 1, di->base_vertex, di->base_instance);
                 if (g_rt_range_pending) { PD("j rt_level_range pass=%llu vc=%u", g_stat_pass, (unsigned)di->count); g_rt_range_pending = 0; }
                 return;
             }
@@ -10088,14 +10245,14 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
             id<MTLBuffer> ab; size_t off = arena_alloc(((size_t)di->count * 2 + 15) & ~(size_t)15, &ab);
             uint16_t *d = (uint16_t *)((uint8_t *)ab.contents + off); src += mo;
             for (int32_t i = 0; i < di->count; i++) d[i] = src[i];
-            enc_r_draw_indexed(en, mp, di->count, MTLIndexTypeUInt16, g_cur_arena->gpu + off, (NSUInteger)di->count * 2, di->instances ? di->instances : 1, di->base_vertex, di->base_instance);
+            rd_idx(en, mp, di->count, MTLIndexTypeUInt16, g_cur_arena->gpu + off, (NSUInteger)di->count * 2, di->instances ? di->instances : 1, di->base_vertex, di->base_instance);
             if (g_rt_range_pending) { PD("j rt_level_range pass=%llu vc=%u", g_stat_pass, (unsigned)di->count); g_rt_range_pending = 0; }
             return;
         }
         void *mb; uint64_t mo;
         uint64_t gpu;
         if (!mtl_gpu_addr(di->ibuf, 1, &mb, &mo, &gpu)) { RED_ONCE(22, "index buffer is in no memory pool"); return; }
-        if (di->count) enc_r_draw_indexed(en, mp, di->count, di->itype == 1 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32, gpu, ((__bridge id<MTLBuffer>)mb).length - mo,
+        if (di->count) rd_idx(en, mp, di->count, di->itype == 1 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32, gpu, ((__bridge id<MTLBuffer>)mb).length - mo,
                 di->instances ? di->instances : 1, di->base_vertex, di->base_instance);
     }
     if (g_rt_range_pending) { PD("j rt_level_range pass=%llu vc=%u", g_stat_pass, (unsigned)(dw ? dw->count : di->count)); g_rt_range_pending=0; }
@@ -10169,9 +10326,11 @@ static id<MTL4ComputeCommandEncoder> dispatch_enc(void) {
     args_dirty_all();
     return e;
 }
-static void dispatch(const p_dispatch *dp) {
+static void dispatch_(const p_dispatch *dp);
+static void dispatch(const p_dispatch *dp) { dispatch_(dp); g_rcm_own = 0; }
+static void dispatch_(const p_dispatch *dp) {
     zskip_clear();
-    g_wr_epoch++; g_mdx_epoch++;
+    g_wr_epoch++; g_mdx_epoch++; g_rcm_own = 1;   // DM_NVN_RC_GPU: the block's pass taken before this bump stays fresh for this dispatch (an indirect one made a second pass)
     if (!S.cprog) { RED_ONCE(27, "no program bound before the dispatch"); return; }
     // DispatchComputeIndirect: the group counts {x, y, z} at ind (MTLDispatchThreadgroupsIndirectArguments) are usually written by the GPU earlier in the frame; Metal reads them when the dispatch runs
     void *ib = NULL; uint64_t io = 0, ig = 0;
@@ -10199,10 +10358,13 @@ static void dispatch(const p_dispatch *dp) {
                  m ? (unsigned long long)(dp->caller - (uint64_t)m->base) : (unsigned long long)dp->caller, dp->x, dp->y, dp->z, *(uint32_t *)u->addr);
         }
         rp_end(); if (g_blit) { enc_b_end(g_blit); g_blit = nil; }
+        rcm_ready(dp->ind != 0); int rsk; uint64_t ro = rcm_args(dp->ind ? nvn_rcm_copy(ig, 3, NVN_RCM_ZERO_GROUPS) : nvn_rcm_dispatch((uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z), dp->ind != 0, &rsk);   // DM_NVN_RC_GPU
+        if (rsk) return;
+        if (g_blit) { enc_b_end(g_blit); g_blit = nil; }
         id<MTLComputeCommandEncoder> ce = pg_compute();
         enc_c_pso(ce, ps);
         enc_c_args(ce, ((__bridge id<MTLBuffer>)ub).gpuAddress + uo, 0); enc_c_args(ce, ((__bridge id<MTLBuffer>)sb).gpuAddress + so, 1); enc_c_args(ce, ((__bridge id<MTLBuffer>)db).gpuAddress + dof, 2);   // Built-in compute kernel: cold path, take the addresses directly
-        if (dp->ind) enc_c_dispatch_indirect(ce, ig, MTLSizeMake(32, 1, 1)); else enc_c_dispatch(ce, MTLSizeMake(dp->x, dp->y, dp->z), MTLSizeMake(32, 1, 1));
+        if (ro || dp->ind) enc_c_dispatch_indirect(ce, ro ? ro : ig, MTLSizeMake(32, 1, 1)); else enc_c_dispatch(ce, MTLSizeMake(dp->x, dp->y, dp->z), MTLSizeMake(32, 1, 1));
         enc_c_end(ce);
         return;
     }
@@ -10211,6 +10373,10 @@ static void dispatch(const p_dispatch *dp) {
     if (g_nubd && ubd_conflict_cs(cs, dp->ind)) { g_ubd_conflicts++; ubd_land(); }   // see ubd_conflict_cs
     rp_end();
     image_prepare(prog_get(S.cprog), 0x20);
+    // DM_NVN_RC_GPU: in a block the GPU decides, the dispatch reads its group counts from its record (a copy of the GPU-written ones for an indirect dispatch: its pass comes
+    // right before it, after the writes), all 0 when the condition does not hold
+    rcm_ready(dp->ind != 0); int rsk; uint64_t ro = rcm_args(dp->ind ? nvn_rcm_copy(ig, 3, NVN_RCM_ZERO_GROUPS) : nvn_rcm_dispatch((uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z), dp->ind != 0, &rsk);
+    if (rsk) return;
     int own = dispatch_own();
     if (own && g_blit) { enc_b_end(g_blit); g_blit = nil; }
     id<MTLComputeCommandEncoder> ce = own ? pg_compute() : (id<MTLComputeCommandEncoder>)dispatch_enc();
@@ -10221,8 +10387,9 @@ static void dispatch(const p_dispatch *dp) {
     if (dp->ind) {   // The shader reads the group counts from c0 + 0x200: copy the GPU-written ones there first (Metal 4 orders nothing inside an encoder without a barrier)
         if (g_c0_dim_buf) { [(id<MTL4ComputeCommandEncoder>)ce copyFromBuffer:(__bridge id<MTLBuffer>)ib sourceOffset:io toBuffer:g_c0_dim_buf destinationOffset:g_c0_dim_off size:12];
             [(id<MTL4ComputeCommandEncoder>)ce barrierAfterEncoderStages:MTLStageBlit beforeEncoderStages:MTLStageDispatch visibilityOptions:resource_vis()]; }
-        enc_c_dispatch_indirect(ce, ig, MTLSizeMake(tg[0], tg[1], tg[2]));
-    } else enc_c_dispatch(ce, MTLSizeMake(dp->x, dp->y, dp->z), MTLSizeMake(tg[0], tg[1], tg[2]));
+        enc_c_dispatch_indirect(ce, ro ? ro : ig, MTLSizeMake(tg[0], tg[1], tg[2]));
+    } else if (ro) enc_c_dispatch_indirect(ce, ro, MTLSizeMake(tg[0], tg[1], tg[2]));
+    else enc_c_dispatch(ce, MTLSizeMake(dp->x, dp->y, dp->z), MTLSizeMake(tg[0], tg[1], tg[2]));
     if (own) enc_c_end(ce);
 }
 // GPU: texture -> buffer (row stride taken from SetCopyRowStride, layer stride from SetCopyImageStride, 0 = tightly packed)
@@ -10809,7 +10976,7 @@ static void sub_cut(void) {
     [g_cb endCommandBuffer];
     rec_commit(g_cb, o);
     if (rec_on()) rec_publish();   // the segment reaches the encode thread now, not when its block of records fills
-    g_cb = rec_cb_new();
+    g_cb = rec_cb_new(); g_cb_gen++;
     [g_cb beginCommandBufferWithAllocator:g_alloc4[g_alloc_cur]];   // one allocator encodes several command buffers in sequence; it is reset only once its fence (the last segment) has passed, when a later submission starts
     g_cut_draw0 = g_stat_draw;
     if (!g_cuts++) MLOG("segmented submission: first segment submitted at frame %llu pass %llu", (unsigned long long)f, (unsigned long long)g_stat_pass);
@@ -10982,6 +11149,7 @@ void mtl_exec(const uint8_t *p) {
         if (g_hoist_n && hoist_take(p)) { if (g_fz.active && p == g_fz.rt2_op) { g_fz.phase = 2; g_rt_merged = 0; PD("F %llu merged pass enters the later pass's draws", g_stat_pass); } p += h.size; continue; }   // A pure-clear render pass already executed early / the start of a later pass already merged in   // Entering the later pass: the same-target continuation of the earlier pass ends here; the later pass reading the earlier pass's attachment is proven to be same-pixel by fz_p2_draw, and is no longer split by the continuation rule
         const void *a = p + 8;
         if (g_nlc && !lc_keeps(h.op) && !(h.op == OP_END && g_ret_n)) lc_land();   // see lc_keeps (a sub-list's end returns to its caller)
+        if (g_rcm.on && (h.op == OP_UPDATE_UB || h.op == OP_COPY_B2B || h.op == OP_CLEAR_BUF || h.op == OP_COPY_T2B || h.op == OP_TF_STATE)) rcm_settle();   // DM_NVN_RC_GPU: the pass reads the counters before the block's own writes
         switch (h.op) {
             case OP_END: g_exec_cur = NULL;
                 if (g_hoist_n && !g_ret_n && !g_nrest) {
@@ -11003,7 +11171,9 @@ void mtl_exec(const uint8_t *p) {
                 else mtl_sub_counter(ad, (uint32_t)t);
                 break; }
             case OP_RENDER_COND: { const p_render_cond *rc = a;   // recorded only with the profile key render_cond (hle_nvn.c)
+                g_rcm.on = 0; g_rcl.ok = 0;   // DM_NVN_RC_GPU: a block the GPU decided ends here
                 if (rc->mode >= 2) { g_rc_skip = rc->mode == 3; PD("E %llu render enable %d", g_stat_pass, rc->mode == 2); }
+                else if (rcm_on()) rcm_cond(rc);   // DM_NVN_RC_GPU
                 else { uint64_t x = 0, y = 0; int known = rc_value(rc->addr, &x) & rc_value(rc->addr + 16, &y);
                     g_rc_skip = known && (rc->mode ? x == y : x != y);
                     PD("E %llu conditional render %s addr=%#llx values %llu / %llu%s%s", g_stat_pass, rc->mode ? "draw if not equal" : "draw if equal", (unsigned long long)rc->addr, (unsigned long long)x, (unsigned long long)y, known ? "" : " (unknown, drawn)", g_rc_skip ? " → not drawn" : ""); }
@@ -11079,8 +11249,8 @@ void mtl_exec(const uint8_t *p) {
                 PD("c %llu depth-stencil clear recorded ser=%llu depth=%g depth_mask=%d stencil=%d stencil_mask=%#x", g_stat_pass, R.rt.depth ? (unsigned long long)R.rt.depth->serial : 0ull, c->depth, c->depth_mask, c->stencil, c->stencil_mask);
                 break;
             }
-            case OP_DRAW: { if (g_rc_skip) break; p_draw t; g_exec_cur = p; g_exec_next = p + h.size; draw(draw_rec(a, h.size, &t), NULL); g_exec_next = NULL; break; }   // Lookahead start point
-            case OP_DRAW_IDX: { if (g_rc_skip) break; p_draw_idx t; g_exec_cur = p; g_exec_next = p + h.size; draw(NULL, draw_idx_rec(a, h.size, &t)); g_exec_next = NULL; break; }
+            case OP_DRAW: { if (g_rc_skip && !g_rcm.on) break; rcm_settle(); p_draw t; g_exec_cur = p; g_exec_next = p + h.size; draw(draw_rec(a, h.size, &t), NULL); g_exec_next = NULL; break; }   // Lookahead start point
+            case OP_DRAW_IDX: { if (g_rc_skip && !g_rcm.on) break; rcm_settle(); p_draw_idx t; g_exec_cur = p; g_exec_next = p + h.size; draw(NULL, draw_idx_rec(a, h.size, &t)); g_exec_next = NULL; break; }
             // Do not mark dirty if the state did not change (the game often re-sends the same program / state block / vertex format before each draw; the dirty flag only decides whether to re-fetch the pipeline / depth-stencil object, and equal values mean the same object)
             case OP_BIND_PROGRAM: { const p_bind_program *b = a; state_op(h.op,a);
                 if (passdump()) { NvProg *pr = S.prog ? prog_get(S.prog) : nil;
@@ -11108,7 +11278,7 @@ void mtl_exec(const uint8_t *p) {
             case OP_DRAW_TEX: draw_tex(a); break;
             case OP_CLEAR_TEX: clear_tex(a); break;
             case OP_DISPATCH: if (g_csh_n && csh_take(p)) { PD("H %llu dispatch already run ahead of the pass", g_stat_pass); break; }
-                dispatch(a); break;
+                rcm_settle(); dispatch(a); break;   // (rcm_settle: DM_NVN_RC_GPU)
             case OP_BARRIER: { int32_t bits; memcpy(&bits, a, 4);   // ordered at the next draw pass (barrier_game); inside a pass with shader writes, the pass ends first (swrite_note); in one without, before its next write (prog_swrites)
                 int order = g_enc && (bits & (NVN_BARRIER_ORDER_PRIMITIVES_BIT | NVN_BARRIER_ORDER_FRAGMENTS_BIT | NVN_BARRIER_ORDER_FRAGMENTS_TILED_BIT)), split = order && g_pass_swrite;
                 PD("I %llu barrier bits %#x%s", g_stat_pass, bits, split ? ": ends the pass (shader writes)" : order ? " (render pass open; a later shader write is ordered after its draws)" : g_enc ? " (render pass open)" : "");

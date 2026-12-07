@@ -135,6 +135,9 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_oqsys
 # PEANUTS: render conditions the GPU decides (DM_VK_RC_GPU)
 	$(B)/t_android_rcgpu
+# render conditions the GPU decides on the Metal host (DM_NVN_RC_GPU): the plan and records, and the kernel built as C++
+	$(B)/t_nvn_rcgpu
+	$(B)/t_nvn_rcgpu_msl
 # PEANUTS: sampler chosen by the view format
 	$(B)/t_android_sampfilter
 # PEANUTS: bounded draw ranges
@@ -665,6 +668,13 @@ $(B)/t_android_rcgpu_vk: t_android_rcgpu_vk.c $(VKA)/vka_rcgpu.h $(VKA)/vka_self
 .PHONY: android-rcgpu-vk
 android-rcgpu-vk: $(B)/t_android_rcgpu_vk
 	$(B)/t_android_rcgpu_vk
+# Render conditions the GPU decides on the Metal host (DM_NVN_RC_GPU, nvn_rcgpu.h, which takes vka_rcgpu.h's plan); t_nvn_rcgpu_msl builds dm/gfx/msl/rcm.metal as C++
+# (msl_cpp/metal_stdlib stands in for Metal's header) and runs its kernel on the CPU, so it runs without a Mac
+run: $(B)/t_nvn_rcgpu $(B)/t_nvn_rcgpu_msl
+$(B)/t_nvn_rcgpu: t_nvn_rcgpu.c ../../gfx/nvn/nvn_rcgpu.h $(VKA)/vka_rcgpu.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ $<
+$(B)/t_nvn_rcgpu_msl: t_nvn_rcgpu_msl.cpp ../../gfx/msl/rcm.metal msl_cpp/metal_stdlib ../../gfx/nvn/nvn_rcgpu.h $(VKA)/vka_rcgpu.h | $(B)
+	$(CLANG) -x c++ -std=c++17 -O1 -g -Wall -Werror -Wno-unknown-attributes -Wno-unused-function -fsanitize=address,undefined -fno-sanitize=vptr -Imsl_cpp -Ddevice= -Dconstant=const -Dkernel=static -I.. -o $@ $<
 # PEANUTS: a direct sampler must fit the sampled image view's filter features
 run: $(B)/t_android_sampfilter
 $(B)/t_android_sampfilter: t_android_sampfilter.c $(VKA)/vka_sampfilter.h ../../gfx/nvn/nvn_obj.h ../../gfx/nvn/include/nvn.h | $(B)

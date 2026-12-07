@@ -259,6 +259,7 @@ DM_NVN_PREDICT	developer	Graphics			text			both
 DM_NVN_PREFETCH	developer	Graphics			text			both						
 DM_NVN_PROF	developer	Diagnostics			text			both						
 DM_NVN_PROGTRACE	developer	Diagnostics			text			both						
+DM_NVN_RC_GPU	developer	Graphics			text			both						
 DM_NVN_REGLUM	developer	Diagnostics			text			both						
 DM_NVN_RT_RANGE	developer	Graphics			text			both						
 DM_NVN_RT_RANGE_CHECK	developer	Diagnostics			text			both						

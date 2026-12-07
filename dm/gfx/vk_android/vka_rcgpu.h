@@ -1,4 +1,4 @@
-// Render conditions decided by the GPU (DM_VK_RC_GPU, vka_exec.c "Render conditions"): the part with no Vulkan in it. Header only; dm/host/tests/t_android_rcgpu.c
+// Render conditions decided by the GPU (DM_VK_RC_GPU, vka_exec.c "Render conditions"; the Metal host takes the same plan, ../nvn/nvn_rcgpu.h): the part with no Vulkan in it. Header only; dm/host/tests/t_android_rcgpu.c
 // tests it.
 // NVN's SetRenderEnableConditional compares the 64-bit counters at addr and addr + 16 when the GPU reaches it. The replay decides at record time, on the CPU, from what
 // it knows of each counter (rc_known): a timestamp report of a submission still being recorded or on the GPU reads 0 (known), a counted samples-passed report in flight or
