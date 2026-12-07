@@ -118,7 +118,7 @@ Then:
 - Write its smoke route, `dm/games/<TITLE ID>/smoke.tsv`, from your run in [step 7](#7-test-on-the-device): the save it starts from, the presses that reach play, and the frame the game has presented by a given second ([CONTRIBUTING.md, The smoke route](CONTRIBUTING.md#the-smoke-route)).
 - Check: `python dm/tools/tests/test_docs.py` (every profile has a note and a row) and `bash peanuts/scripts/check-profiles.sh`. Once the profile is committed, `python peanuts/scripts/pr_ready.py` checks every rule a new profile meets ([CONTRIBUTING.md, The profile rules](CONTRIBUTING.md#the-profile-rules)) and says how to fix what it finds.
 - A key that makes the game work rather than better is a core problem. The ledger in `dm/tools/docs_patches.py` marks most of them
-  `goal: host` (for example `core_preempt`; a few host keys such as `gpu_timestamps` are game facts). Keep the key in your profile
+  `goal: host` (for example `core_preempt`). `gpu_timestamps segment` is the host's default, so a new profile needs no row for it. Keep the key in your profile
   for now, and open a "Core fix request" issue if none exists for it yet (ARCHITECTURE.md). `tex_flush_upload` and `tex_dirty_upload` are not
   needed on Android: the replay's texture follow takes the textures they took for every game (`DM_VK_TEX_FOLLOW`); a profile may still set them.
 

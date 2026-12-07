@@ -514,6 +514,7 @@ FIELD_NOTES = {
     'sparse_plain_all': 'PEANUTS: profile sparse_plain_all (vka_tex.c storage_mode / vka_tex_mirror_mip)',
     'avc_reorder': 'PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)',
     'baseline': 'PEANUTS: game.tsv baseline (vka_ctl.c gate_default: below a default gate\'s epoch the game keeps its old default)',
+    'gpu_ts_segment': "game.tsv gpu_timestamps: 0 not set (the host's default, segment), 1 segment, 2 submission (dm/gfx/nvn/nvn_gpu_ts.h)",
     'address_space': "game.tsv address_space, the NPDM's address space type: 39 = the Switch's 64 GB alias region (hle_svc.c mem_init_once, guest_layout.h)",
 }
 # Scalar macros whose call sites want an int (the field itself keeps its LAYOUT width): the #define casts, and the dump files print it as %d.

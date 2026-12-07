@@ -66,7 +66,7 @@
 #define DM_GAME_TEX_DIRTY_UPLOAD (g_profile.tex_dirty_upload)
 #define DM_GAME_TEX_DYN_SLOTS (g_profile.tex_dyn_slots)
 #define DM_GAME_TEX_SOFT (g_profile.tex_soft)
-#define DM_GAME_GPU_TS_SEGMENT (g_profile.gpu_ts_segment)
+#define DM_GAME_GPU_TS_SEGMENT (g_profile.gpu_ts_segment)   // game.tsv gpu_timestamps: 0 not set (the host's default, segment), 1 segment, 2 submission (dm/gfx/nvn/nvn_gpu_ts.h)
 #define DM_GAME_DRAW_BARRIERS_GAME (g_profile.draw_barriers_game)
 #define DM_GAME_VCONV_RANGE (g_profile.vconv_range)
 #define DM_GAME_AV1_DAV1D (g_profile.av1_dav1d)

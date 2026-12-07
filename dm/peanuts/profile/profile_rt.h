@@ -92,7 +92,7 @@ typedef struct {
     uint32_t tex_dirty_upload;
     uint32_t tex_dyn_slots;
     uint32_t tex_soft;
-    uint32_t gpu_ts_segment;
+    uint32_t gpu_ts_segment;   // game.tsv gpu_timestamps: 0 not set (the host's default, segment), 1 segment, 2 submission (dm/gfx/nvn/nvn_gpu_ts.h)
     uint32_t draw_barriers_game;
     uint32_t vconv_range;
     uint32_t av1_dav1d;

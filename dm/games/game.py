@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 # Memory keys almost every profile repeats (mem_stack in 214 of 218, app_pool in 200 when this was written): a profile states them only when it
 # differs (peanuts/docs/ARCHITECTURE.md P2). A profile that has the row keeps it.
 KEY_DEFAULTS = {'mem_stack': '0x10000000', 'app_pool': '0xCD500000'}
+GPU_TS_VALUE = {'': 0, 'segment': 1, 'submission': 2}   # gpu_timestamps as DM_GAME_GPU_TS_SEGMENT (dm/gfx/nvn/nvn_gpu_ts.h)
 
 
 class Game:
@@ -244,7 +245,7 @@ def header(g):
     lap = g.get('low_ram_app_pool_mb', '0')   # the total GetInfo reports, MiB, below the profile's app_pool, which stays the pool (hle_svc.c reported_total; DM_APP_POOL_MB overrides)
     if not lap.isdigit() or int(lap) and not 1024 <= int(lap) < g.int('app_pool') >> 20:
         sys.exit(f"{g.id}: low_ram_app_pool_mb must be 0 (not set) or 1024 MiB to below the profile's app_pool ({g.int('app_pool') >> 20} MiB): {lap}")
-    pjm = g.get('place_join_mb', '0')   # PEANUTS: Android, any device: the largest run of a pool's placed parts joined into one, MiB (vka_mem.c join_cap; elsewhere 256, DM_VK_PLACE_JOIN_MB overrides). 0 = not set
+    pjm = g.get('place_join_mb', '0')   # PEANUTS: Android, any device: the largest run of a pool's placed parts joined into one, MiB (vka_mem.c join_cap; without it measured from free memory, DM_VK_PLACE_JOIN_MB overrides). 0 = not set
     if not pjm.isdigit() or int(pjm) and not 64 <= int(pjm) <= 2048: sys.exit(f'{g.id}: place_join_mb must be 0 (not set) or 64 to 2048 MiB: {pjm}')   # PEANUTS
     pdq = g.get('push_desc_qcom_old', 'on')   # PEANUTS: Android, Qualcomm's driver before 512.800: draw / compute layouts with push descriptors (vka_pso.c layout_slow; DM_VK_PUSH_DESC overrides): on / off
     if pdq not in ('on', 'off'): sys.exit(f'{g.id}: push_desc_qcom_old must be on or off: {pdq}')   # PEANUTS
@@ -256,8 +257,8 @@ def header(g):
     if vcr not in ('on', 'off'): sys.exit(f'{g.id}: vconv_range must be on or off: {vcr}')
     mml = g.get('mem_map_limit', 'on')   # MapPhysicalMemory refused beyond the application pool, as on Horizon (hle_svc.c): on / off
     if mml not in ('on', 'off'): sys.exit(f'{g.id}: mem_map_limit must be on or off: {mml}')
-    gts = g.get('gpu_timestamps', 'submission')   # counter timestamps (nvn_mtl.m rep_ticks): submission = one time per submission, segment = the GPU start / end of the segment holding the report
-    if gts not in ('submission', 'segment'): sys.exit(f'{g.id}: gpu_timestamps must be submission or segment: {gts}')
+    gts = g.get('gpu_timestamps', '')   # counter timestamps (nvn_gpu_ts.h): unset = the host's default (segment), segment = the GPU start / end of the segment holding the report, submission = one time per submission
+    if gts not in ('', 'submission', 'segment'): sys.exit(f'{g.id}: gpu_timestamps must be submission or segment: {gts}')
     rsub = ' '.join(g.get('romfs_substitute', '').split())   # damaged RomFS files (a .zs that is not a zstd stream) served as another image file (hle_fs.c img_serve; DM_ROMFS_SUBST overrides): <path>=<substitute path> ...
     if any(w.count('=') != 1 or w.startswith(('=', '/')) or w.endswith('=') or '=/' in w for w in rsub.split()): sys.exit(f'{g.id}: romfs_substitute takes <path>=<substitute path> pairs, RomFS paths without a leading /: {rsub}')
     dbr = g.get('draw_barriers', 'full')   # how draw passes are ordered (nvn_mtl.m barrier_game): full = each waits for all earlier GPU work, game = by the game's own barriers, so vertex work overlaps the previous pass's fragments
@@ -531,7 +532,7 @@ def header(g):
          f'#define DM_GAME_TEX_DYN_SLOTS {int(tds == "on")}',
          f'#define DM_GAME_TEX_SOFT {int(tsf == "on")}',
          f'#define DM_GAME_TEX_POOL_RANGE {int(tpr)}',   # PEANUTS
-         f'#define DM_GAME_GPU_TS_SEGMENT {int(gts == "segment")}',
+         f'#define DM_GAME_GPU_TS_SEGMENT {GPU_TS_VALUE[gts]}',   # nvn_gpu_ts.h: 0 not set (the host's default, segment), 1 segment, 2 submission
          f'#define DM_GAME_DRAW_BARRIERS_GAME {int(dbr == "game")}',
          f'#define DM_GAME_VCONV_RANGE {int(vcr == "on")}',
          f'#define DM_GAME_AV1_DAV1D {int(av1 == "dav1d")}',

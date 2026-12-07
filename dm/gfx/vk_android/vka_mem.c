@@ -1228,14 +1228,56 @@ static void parts_mark(pool_ent *p, uintptr_t lo, uintptr_t hi) {   // caller ho
 // parts bound granule by granule) needs sparseResidencyBuffer and queue binds ordered with the replay, which the drivers in use do not all have; copying the range into
 // scratch for each draw would need render passes broken for the copy and still leave storage buffers written across the parts.
 // Cost: a wait for the queue once per submission that has joins to make (they are rare: the parts are 16 MiB granules and most buffers are small), and for a moment the
-// joined bytes twice (the new allocation before the old ones are freed): at most DM_VK_PLACE_JOIN_MB (256, or the profile's place_join_mb: PEANUTS) a join; a larger run stays in parts ([RED], as before;
+// joined bytes twice (the new allocation before the old ones are freed): at most the join cap a join (half of MemAvailable past the texture cache's reserve, 256 to 2048 MiB, 256 under memory pressure, or a fixed DM_VK_PLACE_JOIN_MB / profile place_join_mb); a larger run stays in parts ([RED], as before;
 // 0 = no joins). Only segments the pool alone holds are joined (a segment shared with another pool keeps its own memory). Pools placed whole after parts are not
 // joined either (a whole-pool ask: every range across the parts' ends; their bytes would be the whole pool twice)
 enum { NJOIN = 32 };
 static struct { uint64_t id; uintptr_t a, e; const char *why; } g_join[NJOIN];   // the asks across parts, by pool (under g_pmu)
 static int g_njoin; static _Atomic int g_join_n;   // (g_join_n: the count, read without the lock by vka_mem_join_due)
-// PEANUTS: a profile's place_join_mb (dm/games/README.md; NieR:Automata 512, GitHub issues #394, #651) replaces the default 256; DM_VK_PLACE_JOIN_MB still wins
-static uint64_t join_cap(void) { static int64_t v = -1; if (v < 0) { v = (int64_t)VKA_ENV("DM_VK_PLACE_JOIN_MB", DM_GAME_PLACE_JOIN_MB ? DM_GAME_PLACE_JOIN_MB : 256) << 20; if (v < 0) v = 0; if (!v) VLOG("DM_VK_PLACE_JOIN_MB=0: parts of a pool that a range given to the GPU lies across are not joined"); } return (uint64_t)v; }   // PEANUTS: the profile's default
+// The cap is measured (vka_place.h vkp_join_cap_auto): half of what MemAvailable holds past the texture cache's reserve when the join is decided, 256 to 2048 MiB, and
+// 256 MiB while memory is under pressure as the texture cache reads it (vka_tex.c vka_tex_join_mem), read again at most every 500 ms (joins are rare).
+// A profile's place_join_mb (dm/games/README.md) or DM_VK_PLACE_JOIN_MB (read once) fixes it instead; DM_VK_PLACE_JOIN_MB=-1 asks for the measured cap over a profile row
+static pthread_once_t g_join_once = PTHREAD_ONCE_INIT;
+static int64_t g_join_fixed;   // set once under g_join_once: -1 measured, else the fixed cap in bytes (0 = joins off)
+typedef struct { uint64_t avail, reserve, cap, ns; int pressed; } join_mem_t;   // one reading of the measured cap's inputs and the cap they give
+static pthread_mutex_t g_join_mu = PTHREAD_MUTEX_INITIALIZER;   // (a leaf lock: taken under g_pmu or g_pl, takes nothing)
+static join_mem_t g_join_mem;
+static join_mem_t join_mem(void) {   // the measured cap and its inputs, at most 500 ms old
+    pthread_mutex_lock(&g_join_mu);
+    uint64_t now = mono_ns();
+    if (!g_join_mem.ns || now - g_join_mem.ns >= 500000000ull) {
+        join_mem_t m = {.ns = now};
+        vka_tex_join_mem(&m.avail, &m.reserve, &m.pressed);
+        m.cap = vkp_join_cap_auto(m.avail, m.reserve, m.pressed);
+        g_join_mem = m;
+    }
+    join_mem_t r = g_join_mem;
+    pthread_mutex_unlock(&g_join_mu);
+    return r;
+}
+static void join_cap_init(void) {
+    char e[32]; int set = vka_env_str("DM_VK_PLACE_JOIN_MB", e, sizeof e) && e[0];
+    int64_t m = vkp_join_mode(set, set ? strtod(e, NULL) : 0, DM_GAME_PLACE_JOIN_MB);   // (at most VKP_JOIN_MAX_MB: the shift stays in range)
+    g_join_fixed = m < 0 ? -1 : m << 20;
+    if (!g_join_fixed) VLOG("DM_VK_PLACE_JOIN_MB=0: parts of a pool that a range given to the GPU lies across are not joined");
+    else if (g_join_fixed < 0) { join_mem_t j = join_mem();
+        VLOG("memory pool joins: up to half the memory available past the texture cache's reserve when a join is decided, 256 MiB under memory pressure (256 to 2048 MiB, now %llu MiB: %llu MiB available, reserve %llu MiB%s%s; DM_VK_PLACE_JOIN_MB=<MiB> fixes it)",
+             (unsigned long long)(j.cap >> 20), (unsigned long long)(j.avail >> 20), (unsigned long long)(j.reserve >> 20), j.pressed ? ", under pressure" : "",
+             DM_GAME_PLACE_JOIN_MB ? ", the profile's place_join_mb ignored" : ""); }
+    else VLOG("memory pool joins: up to %lld MiB (%s)", (long long)(g_join_fixed >> 20), set ? "DM_VK_PLACE_JOIN_MB" : "the profile's place_join_mb");
+}
+static int join_measured(void) { pthread_once(&g_join_once, join_cap_init); return g_join_fixed < 0; }
+// The cap in bytes; m (may be NULL): the reading a measured cap came from, so a decision and the reason it logs are the same reading
+static uint64_t join_cap_m(join_mem_t *m) {
+    if (!join_measured()) { if (m) *m = (join_mem_t){.cap = (uint64_t)g_join_fixed}; return (uint64_t)g_join_fixed; }
+    join_mem_t j = join_mem(); if (m) *m = j;
+    return j.cap;
+}
+static uint64_t join_cap(void) { return join_cap_m(NULL); }
+static const char *join_cap_why(const join_mem_t *m) {
+    return !join_measured() ? "more than DM_VK_PLACE_JOIN_MB" : m->pressed ? "more than 256 MiB while memory is under pressure (DM_VK_PLACE_JOIN_MB)"
+         : "more than half the memory available past the texture cache's reserve (DM_VK_PLACE_JOIN_MB)";
+}
 static int join_queue(uint64_t id, uintptr_t a, uintptr_t e, const char *why) {   // caller holds g_pmu; 0 = not queued
     for (int j = 0; j < g_njoin; j++) if (g_join[j].id == id && g_join[j].a == a && g_join[j].e == e) return 1;   // (queued already)
     if (!join_cap() || g_njoin == NJOIN) return 0;
@@ -1247,15 +1289,15 @@ enum { NRJOIN_NEG = 64 };
 static struct { uintptr_t a, e; const char *why; } g_rjoin[NJOIN];
 static int g_nrjoin; static _Atomic int g_rjoin_n;
 static vkp_rjoin_neg_t g_rjoin_neg[NRJOIN_NEG]; static int g_rjoin_neg_w;
-static const char *rjoin_reason(int plan) {
+static const char *rjoin_reason(int plan, const join_mem_t *m) {   // m: the reading the plan's cap came from (join_cap_m)
     return plan == -1 ? "placed and exported-alias parts mixed"
-         : plan == -2 ? "more than DM_VK_PLACE_JOIN_MB"
+         : plan == -2 ? join_cap_why(m)
          : plan == -3 ? "more than one allocation can be"
          : plan == -4 ? "parts are not end to end"
          : "the join failed";
 }
 static void rjoin_queue(uintptr_t a, uintptr_t e, const char *why) {
-    uint64_t cap = join_cap();
+    join_mem_t jm; uint64_t cap = join_cap_m(&jm);
     if (!cap || e <= a || e - a > cap || (V.max_alloc && e - a > V.max_alloc)) return;
     uint64_t gen = atomic_load_explicit(&g_sg_gen, memory_order_acquire);
     pthread_mutex_lock(&g_pmu);
@@ -1274,7 +1316,7 @@ static void rjoin_queue(uintptr_t a, uintptr_t e, const char *why) {
         pthread_mutex_unlock(&g_pmu);
         static _Atomic int nref;
         if (atomic_fetch_add(&nref, 1) < 8)
-            VRED("virtual pool range %#lx+%#lx (%s): cross-pool join refused (%s)", (unsigned long)a, (unsigned long)(e - a), why, rjoin_reason(plan));
+            VRED("virtual pool range %#lx+%#lx (%s): cross-pool join refused (%s)", (unsigned long)a, (unsigned long)(e - a), why, rjoin_reason(plan, &jm));
         return;
     }
     pthread_mutex_lock(&g_pmu);
@@ -1589,6 +1631,7 @@ void vka_mem_join_due(void) {
         pool_ent pe = g_pool[pi]; g_pool[pi].lazy = 2;   // (as a placement: mtl_pool_need and mtl_pool_del wait for it)
         pthread_mutex_unlock(&g_pmu);
         seglist l = pe.segs; uintptr_t jlo = 0, jhi = 0; int k0 = 0, k1 = 0, c, done = 0, shared = 0, across = 0, alias = 0; uint64_t tj = mono_ns();
+        join_mem_t jm; uint64_t cap = join_cap_m(&jm);   // read once: the decision and the [RED] reason below are the same reading
         pthread_mutex_lock(&g_pl);
         _Static_assert(sizeof(uintptr_t) == 8 && offsetof(seg_t, lo) == 0 && offsetof(seg_t, hi) == 8, "vkp_join reads a segment's bounds as two uint64_t");
         c = vkp_join(g_sg, sizeof *g_sg, g_nsg, q.a, q.e, &k0, &k1);
@@ -1596,7 +1639,11 @@ void vka_mem_join_due(void) {
             jlo = g_sg[k0].lo; jhi = g_sg[k1].hi;
             int nalias = 0; for (int k = k0; k <= k1; k++) { nalias += g_sg[k].fd_alias; if (g_sg[k].refs != 1 || !sl_has(&l, g_sg[k].lo)) shared = 1; }
             alias = nalias && nalias != c;   // (placed and exported-alias parts mixed: not joined)
-            int fits = jhi - jlo <= join_cap() && (!V.max_alloc || jhi - jlo <= V.max_alloc);
+            int fits = jhi - jlo <= cap && (!V.max_alloc || jhi - jlo <= V.max_alloc);
+            if (fits && join_measured() && jhi - jlo > ((uint64_t)VKP_JOIN_MIN_MB << 20)) {   // a join the old fixed 256 MiB refused ([RED] … which are not joined)
+                static _Atomic int nbig; if (atomic_fetch_add(&nbig, 1) < 8) VLOG("memory pool %#lx+%#llx: a join of %llu MiB, past the old 256 MiB cap, taken: %llu MiB available, the texture cache's reserve %llu MiB",
+                                                                                  (unsigned long)pe.mem, (unsigned long long)pe.size, (unsigned long long)((jhi - jlo) >> 20),
+                                                                                  (unsigned long long)(jm.avail >> 20), (unsigned long long)(jm.reserve >> 20)); }
             // A part shared with another pool is joined as the contiguous joins do (join with no list: every pool that references the parts takes the new segment),
             // since the range is one the GPU is given now. These were left to the contiguous joins at each submission's start, which ran whatever the memory-map count
             // and are now kept for map pressure (DM_VK_COALESCE_PCT): without this, Kirby and the Forgotten Land's textures in a shader-code pool that lie across a
@@ -1614,7 +1661,7 @@ void vka_mem_join_due(void) {
         else if (c > 1 && atomic_fetch_add(&nred, 1) < 8)
             VRED("memory pool %#lx+%#llx: %#lx+%#lx (%s) lies across %d of its parts, %#lx+%#lx, which are not joined (%s): lookups over the whole range fail (draws that need it in one piece are skipped)",
                  (unsigned long)pe.mem, (unsigned long long)pe.size, (unsigned long)q.a, (unsigned long)(q.e - q.a), q.why, c, (unsigned long)jlo, (unsigned long)(jhi - jlo),
-                 alias ? "placed and exported-alias parts mixed" : jhi - jlo > join_cap() ? "more than DM_VK_PLACE_JOIN_MB" : (V.max_alloc && jhi - jlo > V.max_alloc) ? "more than one allocation can be" : "the join failed");
+                 alias ? "placed and exported-alias parts mixed" : jhi - jlo > cap ? join_cap_why(&jm) : (V.max_alloc && jhi - jlo > V.max_alloc) ? "more than one allocation can be" : "the join failed");
     }
     // PEANUTS begin: process targeted cross-pool joins queued for virtual-pool buffers (placed or exported-alias; record refusals by segment gen)
     if (has_rjoin) {
@@ -1626,7 +1673,8 @@ void vka_mem_join_due(void) {
             pthread_mutex_lock(&g_pl);
             int k0 = 0, k1 = 0, done = 0, cnt = 0;
             uintptr_t clo = 0, chi = 0;
-            int plan = vkp_rjoin_plan(g_sg, sizeof *g_sg, offsetof(seg_t, fd_alias), g_nsg, rq.a, rq.e, join_cap(), V.max_alloc, &k0, &k1);
+            join_mem_t jm; uint64_t cap = join_cap_m(&jm);
+            int plan = vkp_rjoin_plan(g_sg, sizeof *g_sg, offsetof(seg_t, fd_alias), g_nsg, rq.a, rq.e, cap, V.max_alloc, &k0, &k1);
             if (plan > 0) {
                 cnt = k1 - k0 + 1; clo = g_sg[k0].lo; chi = g_sg[k1].hi;
                 done = plan == 2 ? join_alias(k0, k1, NULL) : join(k0, k1, NULL);
@@ -1645,7 +1693,7 @@ void vka_mem_join_due(void) {
                 static _Atomic int nred;
                 if (atomic_fetch_add(&nred, 1) < 8)
                     VRED("virtual pool range %#lx+%#lx (%s): cross-pool join refused (%s)",
-                         (unsigned long)rq.a, (unsigned long)(rq.e - rq.a), rq.why, rjoin_reason(plan));
+                         (unsigned long)rq.a, (unsigned long)(rq.e - rq.a), rq.why, rjoin_reason(plan, &jm));
             }
         }
     }

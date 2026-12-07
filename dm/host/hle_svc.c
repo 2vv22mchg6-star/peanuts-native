@@ -4,6 +4,7 @@
 #include <sys/mman.h>
 #include "plat/plat_guestmap.h"
 #include "guest_layout.h"
+#include "map_limit.h"
 #include <errno.h>
 #include <unistd.h>
 #include <unistd.h>
@@ -57,6 +58,8 @@ __attribute__((weak)) void dm_gfx_guest_open(void *lo, size_t n) { (void)lo; (vo
 __attribute__((weak)) int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi) { (void)lo; (void)hi; return 0; }
 static void *alias_windows_thread(void *arg);
 static void *regions_thread(void *arg);
+// The map limit (map_limit.h): its mode and the pool it counts against, the larger of the profile's app_pool and the Switch's 3285 MiB (iOS: the profile's), set in mem_init_once
+static int g_ml; static uint64_t g_ml_pool;   // (0 before mem_init_once: every SVC runs it first)
 static void mem_init_once(void) {
     size_t pg = (size_t)getpagesize();
     if (RESERVE < 0x10000000 || DM_GAME_MEM_ALIAS > RESERVE - 0x10000000 ||
@@ -91,6 +94,11 @@ static void mem_init_once(void) {
             ga.from == GL_ENV ? "DM_ALIAS_SIZE" : "the Switch's for a 39-bit address space, the profile's address_space", DM_GAME_MEM_ALIAS / 1073741824.0,
             g_heap_cap / 1073741824.0, g_stack_cap / 1073741824.0);
     dm_gfx_guest_region(g_heap, g_heap_cap, "heap"); dm_gfx_guest_region(g_alias, g_alias_cap, "alias");
+    int mlf; g_ml = map_limit_mode(DM_GAME_MEM_MAP_LIMIT, getenv("DM_MEM_MAP_LIMIT"), PLAT_IOS, &mlf); g_ml_pool = map_limit_pool(g_ml, DM_GAME_APP_POOL);
+    if (g_ml_pool != DM_GAME_APP_POOL || mlf != ML_FROM_HOST)
+        LOG("[mem] map limit %s (%s): %.2f GB%s", g_ml == ML_OFF ? "off" : g_ml == ML_PROFILE ? "at the profile's pool" : "at the Switch's pool", mlf == ML_FROM_ENV ? "DM_MEM_MAP_LIMIT" :
+            mlf == ML_FROM_PROFILE ? "the profile's mem_map_limit off" : "the host's default", (g_ml ? g_ml_pool : DM_GAME_APP_POOL) / 1073741824.0,
+            g_ml_pool != DM_GAME_APP_POOL ? "; the profile's app_pool is the total GetInfo reports" : "");
     const char *aw = getenv("DM_ALIAS_WINDOWS");
     if (aw && atoi(aw) > 0) { pthread_t th; if (!pthread_create(&th, NULL, alias_windows_thread, (void *)(uintptr_t)atoi(aw))) pthread_detach(th); }
     const char *rf = getenv("DM_REGIONS");
@@ -727,7 +735,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
             pthread_mutex_unlock(&g_map_lock); regs[0] = 0x10801; return 0;
         }
         uint64_t charged = (uint64_t)DM_GAME_MEM_USED + big_bss_bytes() + atomic_load(&g_alias_mapped);
-        if (DM_GAME_MEM_MAP_LIMIT && (charged > APP_POOL || size > APP_POOL - charged)) {
+        if (g_ml && (charged > g_ml_pool || size > g_ml_pool - charged)) {
             pthread_mutex_unlock(&g_map_lock); regs[0] = 0x10801; return 0;
         }
         int rc = 0;
@@ -877,14 +885,14 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (num == 0x2D && map_source_busy(a, size)) { pthread_mutex_unlock(&g_map_lock); regs[0] = 0xD401; return 0; }
         uint64_t off = a - (uintptr_t)g_alias;
         int64_t need = alias_unmapped(off, size) * 4096;
-        // Profile mem_map_limit: a map that would take the process past the application pool fails with ResultLimitReached, as on Horizon (the pool less the used memory GetInfo reports).
+        // The map limit (map_limit.h; profile mem_map_limit off, DM_MEM_MAP_LIMIT): a map that would take the process past the application pool fails with ResultLimitReached, as on Horizon (the pool less the used memory GetInfo reports).
         // Pokémon Legends: Z-A's nninitStartup allocates and frees everything allocatable (pool − 64 MB, mapped at the top of its StandardAllocator region: 12 GB, 4 GB after the cut in its patches.py); the SDK keeps the freed pages mapped
         // and maps new ones for later allocations, until a map fails: then it unmaps the cached block and retries (measured on the Mac: the refused 4 MB map at +0x43e2c000 was followed by
         // UnmapPhysicalMemory of the 3.15 GB block and the same map again). Without the limit the mapped total went past the pool in the first minute and the freed block stayed mapped.
         // On for every game (profile mem_map_limit off turns it off): Mario Kart World's heap sizes its free space by total − used and let no block go without it, so mapped memory grew race by race.
         // Ace Attorney Investigations Collection (Switch 1, not supported) maps a little more than the 1 GB pool its profile reports
-        if (DM_GAME_MEM_MAP_LIMIT && num == 0x2C) {
-            int64_t room = (int64_t)APP_POOL - (int64_t)(g_heap_cur + DM_GAME_MEM_USED + big_bss_bytes()) - atomic_load(&g_alias_mapped);
+        if (g_ml && num == 0x2C) {
+            int64_t room = (int64_t)g_ml_pool - (int64_t)(g_heap_cur + DM_GAME_MEM_USED + big_bss_bytes()) - atomic_load(&g_alias_mapped);
             if (need && need > room) {
                 pthread_mutex_unlock(&g_map_lock);
                 static _Atomic int nref; if (atomic_fetch_add(&nref, 1) < 8) LOG("[mem] MapPhysicalMemory +%#zx refused: %.2f GB mapped, the application pool is full (ResultLimitReached, the SDK frees cached pages and retries)",
@@ -930,9 +938,10 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // the SDK maps pages that are already mapped and unmaps ranges larger than what it mapped (Engage unmaps 0x1000000 and then 0x103f000 at the same address), so counting requested sizes went negative
         { int64_t d = unmapped_bits ? unmap_d : alias_pages(off, size, commit) * 4096, before = atomic_fetch_add(&g_alias_mapped, d), after = before + d;
           pthread_mutex_unlock(&g_map_lock);
-          if (before >> 28 != after >> 28) { uint64_t rt = reported_total(); char t[48] = "";
-              if (rt != APP_POOL) snprintf(t, sizeof t, ", reported total %.2f GB", rt / 1073741824.0);
-              LOG("[mem] alias region mapped %.2f GB (application pool %.2f GB%s)", after / 1073741824.0, APP_POOL / 1073741824.0, t); } }
+          if (before >> 28 != after >> 28) { uint64_t rt = reported_total(); char t[96] = "";
+              if (g_ml && g_ml_pool != APP_POOL) snprintf(t, sizeof t, ", map limit at %.2f GB", g_ml_pool / 1073741824.0);
+              if (rt != APP_POOL) snprintf(t + strlen(t), sizeof t - strlen(t), ", reported total %.2f GB", rt / 1073741824.0);
+              LOG("[mem] alias region mapped %.2f GB (the profile's app_pool %.2f GB%s)", after / 1073741824.0, APP_POOL / 1073741824.0, t); } }
         regs[0] = 0; return 0;
     }
     case 0x26: {  // Break(reason, ptr, size): SDK fatal abort
@@ -965,13 +974,14 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
             pthread_mutex_lock(&g_map_lock);
             uint64_t used = g_heap_cur + DM_GAME_MEM_USED + big_bss_bytes();   // profile mem_used, 64 MB unless the game needs more (see mem_used in dm/games/README.md)
             // with mem_map_limit, the pages mapped in the alias region count too, as on Horizon (the limit in MapPhysicalMemory is the pool less this)
-            if (DM_GAME_MEM_MAP_LIMIT) used += (uint64_t)atomic_load(&g_alias_mapped);
-            // a reported total below the pool (reported_total, above): used memory is the true value; within 64 MiB of that total, the total is lifted to the pool for the session
-            uint64_t rt = reported_total();
-            if (rt < APP_POOL && used + REP_LIFT_MARGIN > rt) {
-                atomic_store(&g_rep_total, APP_POOL);
-                LOG("[mem] reported total lifted %.2f -> %.2f GB: Used %.2f GB; trigger GetInfo id %llu", rt / 1073741824.0, APP_POOL / 1073741824.0,
-                    used / 1073741824.0, (unsigned long long)id);
+            if (g_ml) used += (uint64_t)atomic_load(&g_alias_mapped);
+            // a reported total below the pool (reported_total, above): used memory is the true value; within 64 MiB of that total, the total is lifted to the profile's pool for the
+            // session, and to the limit's pool only once used memory is past the profile's (map_limit_lift: possible only under the larger limit, map_limit.h)
+            uint64_t rt = reported_total(), nt = map_limit_lift(rt, used, REP_LIFT_MARGIN, APP_POOL, g_ml_pool);
+            if (nt != rt) {
+                atomic_store(&g_rep_total, nt);
+                LOG("[mem] reported total lifted %.2f -> %.2f GB (%s): Used %.2f GB; trigger GetInfo id %llu", rt / 1073741824.0, nt / 1073741824.0,
+                    nt == APP_POOL ? "the profile's app_pool" : "the map limit's pool, used is past the profile's app_pool", used / 1073741824.0, (unsigned long long)id);
             }
             v = id == I_TotalMem || id == I_TotalNonSys ? reported_total() : used;
             pthread_mutex_unlock(&g_map_lock); break;

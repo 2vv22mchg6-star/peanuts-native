@@ -16,8 +16,8 @@ folder only. This page is the target; the Levels section shows how far the repos
   instruction replay, an unlocked write in the game's code, the game's own core masks): that is compat, not core repair.
 - **P3 A core gap is debt, not a feature.** A key the ledger in `dm/tools/docs_patches.py` marks `goal: host` (for example
   `core_preempt`) hides a core problem. It stays only with the condition that removes it; once the core fix lands, the rows it covers
-  are retired (`tex_flush_upload` / `tex_dirty_upload`: the replay's texture follow, on for every game on Android). Ask for the core fix with the
-  "Core fix request" issue form instead of adding a new one. A few ledger `goal: host` keys (for example `gpu_timestamps`) are game
+  are retired (`tex_flush_upload` / `tex_dirty_upload`: the replay's texture follow, on for every game on Android; `gpu_timestamps`: timestamp reports per segment, the host's default). Ask for the core fix with the
+  "Core fix request" issue form instead of adding a new one. A few ledger `goal: host` keys may turn out to be game
   facts awaiting reclassification; those need no issue.
 - **P4 Versioned seams.** The pack format (`pack.tsv` `format 1`) is never bumped silently; new information goes in optional rows ([the pack contract](../../docs/reference/packing.md#the-pack-contract-a-new-fact-about-a-pack-would-have-needed-a-new-pack-format)).
   The rewriter key stays a byte hash: an edit that does not change the output adds a verified `dm/tools/rewriter_equiv/` copy in the
@@ -47,8 +47,8 @@ folder only. This page is the target; the Levels section shows how far the repos
 
 `python3 peanuts/scripts/game_levels.py` prints how deep each game reaches into shared code (CI prints it on every pull request):
 L0 data only (`patches.tsv` included), L1 a core-gap key or a `DM_` option row, L2 code in the profile (`patches.py`), L3 named in shared code. The aim is
-that L3 reaches zero and L1 shrinks as core gaps are fixed. L1 counts every ledger `goal: host` key; a few of them (for example
-`gpu_timestamps`) are still to be reclassified as game facts.
+that L3 reaches zero and L1 shrinks as core gaps are fixed. L1 counts every ledger `goal: host` key; a few of them may still be
+reclassified as game facts.
 
 ## Guardrails
 
