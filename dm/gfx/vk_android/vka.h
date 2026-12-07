@@ -670,6 +670,7 @@ void vka_rp_zstats(char *b, size_t n);   // DM_VK_PARTLOG: the depth state of th
 void vka_rp_note_ts(void);                 // a timestamp recorded (inside the open pass or not: counted when one is open)
 int vka_rp_game_barrier(uint32_t bits);                // a game barrier (OP_BARRIER): 1 = taken inside the open pass (DM_VK_BAR_KEEP), 0 = the caller ends the pass and records a full barrier
 void vka_rp_bar_stats(char *b, size_t n, double frames);
+void vka_rp_dfeed_stats(char *b, size_t n, double frames);   // PEANUTS: depth feedback splits (vka_dloop.h vka_dfeed_split), with the replay statistics
 void vka_rp_prep_clear(const p_set_rt *rt, int has_rt); // before a clear of these targets: a pass or pending clears of other targets end
 // A clear of a bound target: everything the clear outside a pass needs (vka_clear_outside, vka_exec.c), and the value for the attachment inside one
 typedef struct { int ci; vka_img *im; VkFormat fmt; VkImageAspectFlags asp; uint32_t lv, l0, nl; VkRect2D rc; int whole; VkClearValue out, in; } vka_pclear;
@@ -743,6 +744,8 @@ void vka_draw_stats(uint64_t *draws, uint64_t *skipped, uint64_t *dispatches, ui
 void vka_draw_run_break(void);   // an instanced run (DM_VK_INSTANCE) is not extended past this point (an occlusion query boundary)
 void vka_oq_draw(void);          // vka_exec.c Occlusion queries: a draw about to be recorded in the open pass (begins a query while counting)
 void vka_oq_pass_end(void);      // the open pass ends, or a clear is recorded inside it: its query ends
+int vka_oq_will_begin(void);     // PEANUTS: the next vka_oq_draw begins a query (DM_VK_OQ_SYSMEM, vka_oqsys.h)
+void vka_oq_sysmem_note(void);   // PEANUTS: a pass was announced as a feedback loop for its query (counted with the occlusion query statistics)
 int vka_is_ndve_key(uint64_t k);
 
 // ---------- Present (vka_present.c) ----------

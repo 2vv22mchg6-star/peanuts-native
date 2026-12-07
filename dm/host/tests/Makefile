@@ -129,6 +129,8 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_cubeview
 # PEANUTS: depth feedback loop keep-pass without fb_loop
 	$(B)/t_android_dloop
+# PEANUTS: occlusion queries out of tile memory (DM_VK_OQ_SYSMEM)
+	$(B)/t_android_oqsys
 # PEANUTS: sampler chosen by the view format
 	$(B)/t_android_sampfilter
 # PEANUTS: bounded draw ranges
@@ -636,9 +638,13 @@ $(B)/t_android_csalias: t_android_csalias.c $(VKA)/vka_csalias.h | $(B)
 run: $(B)/t_android_cubeview
 $(B)/t_android_cubeview: t_android_cubeview.c $(VKA)/vka_cubeview.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_cubeview.c
-# PEANUTS: depth feedback loop keep-pass without fb_loop (vka_dloop.h; vka_draw.c draw_body)
+# PEANUTS: depth feedback loop keep-pass without fb_loop, and depth feedback splits (vka_dloop.h; vka_draw.c draw_body)
 run: $(B)/t_android_dloop
 $(B)/t_android_dloop: t_android_dloop.c $(VKA)/vka_dloop.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ $<
+# PEANUTS: occlusion queries out of tile memory on Turnip (vka_oqsys.h; vka_draw.c draw_body, DM_VK_OQ_SYSMEM)
+run: $(B)/t_android_oqsys
+$(B)/t_android_oqsys: t_android_oqsys.c $(VKA)/vka_oqsys.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ $<
 # PEANUTS: a direct sampler must fit the sampled image view's filter features
 run: $(B)/t_android_sampfilter
