@@ -536,6 +536,7 @@ DM_VK_CS_WARM_STOP_MS	developer	Performance			text			both
 DM_VK_CUBE_VIEW_FIX	developer	Diagnostics			text			both						
 DM_VK_DEPTH_FEEDBACK_SPLIT	developer	Diagnostics			text			both						
 DM_VK_DEPTH_ONLY_BLEND	developer	Graphics			text		On with Qualcomm's driver before 512.800, off elsewhere	both						
+DM_VK_DESC_LOCK	developer	Diagnostics			text		On with Qualcomm's driver before 512.800, off elsewhere	both						
 DM_VK_DEVICE_FAULT	developer	Graphics			text			both						
 DM_VK_DISPATCH_LOG	developer	Diagnostics			text			both						
 DM_VK_DISPATCH_ORDER	developer	Graphics			text			both						

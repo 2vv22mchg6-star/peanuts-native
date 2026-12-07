@@ -155,5 +155,24 @@ class LayoutPush(unittest.TestCase):   # vka_pso.c layout_slow's L->push line as
             for drv, qo, pd, mp, nd, now, before, rule in self.rows(prof, ''): self.assertEqual(now, 0 if prof and qo else before)   # empty = unset
 
 
+DEV = ROOT / 'dm/gfx/vk_android/vka_dev.c'
+
+
+class DescLock(unittest.TestCase):   # the driver rule that replaces the key: descriptor writes one thread at a time on the same drivers (DM_VK_DESC_LOCK)
+    def test_default_is_the_old_driver(self):
+        src = DEV.read_text()
+        self.assertIn('VKA_ENV("DM_VK_DESC_LOCK", V.qcom_old)', src)
+        self.assertIn('V.qcom_old = vka_qcom_old(V.driver_id, V.props.driverVersion);', src)
+        self.assertIn('VKA_AUTO_ADD(in->qcom_old, "DM_VK_DESC_LOCK", 1,', AUTO.read_text())
+
+    def test_installed_before_the_encoder(self):   # the encoder copies the vk table's push entry (vka_enc_install): it must copy the locked one
+        src = DEV.read_text()
+        self.assertLess(src.index('desc_lock_install(pdr.driverName);'), src.index('vka_enc_install();'))
+        body = src[src.index('static void desc_lock_install('):]
+        body = body[:body.index('\n}\n')]
+        self.assertIn('vk.vkUpdateDescriptorSets = desc_upd;', body)
+        self.assertIn('vk.vkCmdPushDescriptorSetKHR = desc_push;', body)
+
+
 if __name__ == '__main__':
     unittest.main()
