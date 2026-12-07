@@ -65,8 +65,6 @@ fps_limit_max	60
 fps_owned_default	1
 # PEANUTS: the thermal cap on Android (opt-in): a frame limit above 30 holds 30 while the phone is severe or worse (README, Frame rate)
 thermal_cap	1
-# PEANUTS: UE4 FGPUSkinCache binds >1,600 aligned static read-only texel buffers per frame in Hogsmeade; viewing aligned buffers in place eliminates 8-20 MB/frame of per-submission copies and scratch-trim stalls (DM_VK_TBUF_COPY overrides)
-tbuf_copy	off
 fpslocker	0c00fc37b0610fbdb2cf73aed0cc73e7	frame_ms_f32	0xa42c688/0x0	2	0
 fpslocker	0c00fc37b0610fbdb2cf73aed0cc73e7	target_f32	0xa4603a0/0x0	2	0
 fpslocker	0c00fc37b0610fbdb2cf73aed0cc73e7	zero_i32	0x9c0eed0/0x0	2	0

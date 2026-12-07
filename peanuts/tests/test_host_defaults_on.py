@@ -84,5 +84,18 @@ class Keys(unittest.TestCase):   # the keys still build and force either path
             self.assertIn(f'{key} must be on or off', out)
 
 
+
+def rows(tid):
+    return [ln.split('\t') for ln in (ROOT / 'dm/games' / tid / 'game.tsv').read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip() and not ln.startswith('#')]
+
+
+class Profiles(unittest.TestCase):   # the rows the four defaults replaced are gone; a profile may still set a key to force the old path
+    def test_no_profile_repeats_a_default(self):
+        for tsv in sorted((ROOT / 'dm/games').glob('*/game.tsv')):
+            for r in rows(tsv.parent.name):
+                self.assertNotIn((r[0], r[1].strip() if len(r) > 1 else ''), {('enc_thread', 'on'), ('vconv_range', 'on')}, tsv.parent.name)
+
+
+
 if __name__ == '__main__':
     unittest.main()
