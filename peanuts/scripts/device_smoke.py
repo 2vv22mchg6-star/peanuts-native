@@ -6,6 +6,7 @@
 # Usage: python3 peanuts/scripts/device_smoke.py run --package <app id> --baseline <apk> --candidate <apk> --games <id>[,<id>...] --build-dir <folder on the device>
 #                [--saves <folder>] [--route <id>=<smoke.tsv>] [--order ABBA] [--serial <adb serial>] [--out <folder>]
 #        python3 peanuts/scripts/device_smoke.py routes [--games <id>,...] [--route <id>=<smoke.tsv>]   (each route as a phone plays it, or what is wrong with it)
+#        python3 peanuts/scripts/device_smoke.py rejudge <out folder>   (a stored run read and judged again from its saved logs)
 #
 # The device: a test build of the app (not the Play build: only another build takes a save folder from env-<id>.txt) is installed under --package, with its keys and
 # firmware set up, and debuggable (run-as). --build-dir is a folder on the device that holds <id>/<the game's .nup> for each game; the runner points the app's library at
@@ -21,7 +22,8 @@
 # app files a start changes and the mods' mod.json, each pushed with `adb push` and compared on the device; what differs is listed in the report and exits 2.
 #
 # A run: whether the game reached the route's frame by its second (reach), crashed (the game process gone before Stop, or a crash line), hung (no new frame for `hang`
-# seconds once frames came, or a GPU fence not reached), its frame rate over the window (frames from two "stats" answers over the seconds between them) and frame
+# seconds once frames came, or a GPU fence not reached), its frame rate over the window (the replay's "pace up to frame N" lines inside it, else frames from two "stats" answers over the seconds
+# between them) and frame
 # times (the replay's "timing up to frame N" lines inside the window: the median p50 and p95), [RED] lines (normalized as regress.py does), [gate] lines and the
 # shaders not in the shader library. A game is NEW-FAIL (a crash, hang or missed reach only the candidate has), REGRESSION ([RED] kinds every candidate run prints and no baseline run does, fps lower or p95 frame
 # time higher beyond the tolerance or twice the baseline's own spread, twice the missing shaders), CHANGED (other [gate] lines or other numbers within the
@@ -419,6 +421,7 @@ def read_log(text):
         'fence_hangs': sum(bool(re.search(r'fence .* not reached', l)) for l in lines),
         'crash': next((l.strip()[:200] for l in lines if re.search(r'CRASH sig=|Fatal signal|\babort\(\)|\bSIGSEGV\b', l)), None),
         'timing': [(int(a), float(b), float(c)) for a, b, c in re.findall(r'timing up to frame (\d+): frame time p50 ([\d.]+) / p95 ([\d.]+)', text)],
+        'pace': [(int(a), float(b), float(c)) for a, b, c in re.findall(r'pace up to frame (\d+) \(([\d.]+) s\):[^\n]*?; ([\d.]+) fps', text)],
     }
 
 
@@ -437,7 +440,10 @@ def judge_run(run, route):
         a, b = route['window'][0], sum(route['window'])
         ta, tb = [next((t for t in tk if t['at'] == x), None) for x in (a, b)]
         if ta and tb and tb['s'] > ta['s']:
-            out['fps'] = round((tb['frame'] - ta['frame']) / (tb['s'] - ta['s']), 1)
+            # the game's own pace lines (frame-indexed, timed in its process) where it prints them; the ticks' clock is when the runner read an
+            # answer, which a slow log read can put seconds late
+            pace = [(s, fps) for f, s, fps in run.get('pace', []) if ta['frame'] < f <= tb['frame']]
+            out['fps'] = round(sum(s * fps for s, fps in pace) / sum(s for s, _ in pace), 2) if pace else round((tb['frame'] - ta['frame']) / (tb['s'] - ta['s']), 1)
             inside = [(p50, p95) for f, p50, p95 in run['timing'] if ta['frame'] < f <= tb['frame']]
             if inside: out['frame_p50'], out['frame_p95'] = round(statistics.median(x for x, _ in inside), 2), round(statistics.median(y for _, y in inside), 2)
     return out
@@ -542,7 +548,7 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
             put_save(dev, kept, gid, route, a.saves)
             r = one_run(dev, gid, route, rd, a.start_minutes)
         r.update(n=n, side=side, prepared_s=prepared, save_files=nfiles, battery_c=dev.battery_c())
-        r.pop('timing', None)
+        r.pop('timing', None); r.pop('pace', None)
         g['runs'].append(r)
         print(f'  run {n} {side}: {r.get("exit")} frame {r.get("max_frame")} fps {r.get("fps")}' + (f' ({r["error"]})' if r.get('error') else ''), flush=True)
         dev.app(f'rm -rf {dev.files}/saves-smoke')
@@ -589,6 +595,24 @@ def cmd_run(a):
     return status
 
 
+def cmd_rejudge(a):
+    """A stored run judged again from its saved logs (after a change to how a run is read or judged): report.json and report.md rewritten"""
+    out = Path(a.folder)
+    rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+    for gid, g in rep['games'].items():
+        route = g['route']
+        for r in g.get('runs', []):
+            log = out / gid / f'{r["n"]:02d}-{r["side"]}' / 'game.log'
+            if not log.is_file(): continue
+            r.update(read_log(log.read_text(encoding='utf-8', errors='replace'))); r.update(judge_run(r, route))
+            r.pop('timing', None); r.pop('pace', None)
+        base = [r for r in g.get('runs', []) if r['side'] == 'baseline']; cand = [r for r in g.get('runs', []) if r['side'] == 'candidate']
+        if base and cand: g['status'], g['reasons'], g['known'], g['diff'] = judge(base, cand, route)
+    write_report(rep, out)
+    print((out / 'report.md').read_text(encoding='utf-8'))
+    return 1 if {g['status'] for g in rep['games'].values()} & {'NEW-FAIL', 'REGRESSION'} else 0
+
+
 def cmd_routes(a):
     games = [x.strip().upper() for x in a.games.split(',')] if a.games else sorted(p.parent.name for p in (REPO / 'dm/games').glob('*/smoke.tsv'))
     extra = {k.upper(): v for k, v in (x.split('=', 1) for x in a.route)}
@@ -603,6 +627,7 @@ def main(argv):
     p = argparse.ArgumentParser(description=__doc__ or 'device smoke')
     sub = p.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('run'); s = sub.add_parser('routes')
+    sub.add_parser('rejudge').add_argument('folder')
     for x in (r, s):
         x.add_argument('--games', required=x is r); x.add_argument('--route', action='append', default=[], metavar='ID=FILE')
     r.add_argument('--package', required=True); r.add_argument('--baseline', required=True); r.add_argument('--candidate', required=True)
@@ -611,7 +636,7 @@ def main(argv):
     r.add_argument('--min-free-gb', type=float, default=5); r.add_argument('--max-battery-c', type=float, default=38); r.add_argument('--cool-minutes', type=int, default=15)
     a = p.parse_args(argv)
     sys.stdout.reconfigure(errors='replace')   # a console in a code page without the report's arrows
-    try: return cmd_run(a) if a.cmd == 'run' else cmd_routes(a)
+    try: return {'run': cmd_run, 'routes': cmd_routes, 'rejudge': cmd_rejudge}[a.cmd](a)
     except Stop as e:
         print(f'device_smoke: {e}', file=sys.stderr); return 2
 

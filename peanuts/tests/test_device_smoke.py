@@ -24,6 +24,7 @@ LOG = '''[nxlaunch] build peanuts-native-0.2.0-dev \u00b7 signer 000000000000000
 [dm] [nvn] timing up to frame 3900: frame time p50 16.70 / p95 17.50 / max 20.00 ms (299 frames)
 [dm] [nvn] timing up to frame 4200: frame time p50 16.90 / p95 18.10 / max 21.00 ms (299 frames)
 [dm] [vk] ctl: stats at frame 4210, last 60 frames: 59.9 fps (59.9 presented), 16.70 ms a frame
+[dm] [vk] pace up to frame 4486 (5.0 s): interval 1 100 %; 59.8 fps; GPU busy p50/p90 4.1/4.5 ms
 [dm] [gate] DM_VK_B=0.5: its default before epoch 5, which this game's baseline 4 has not taken
 [dm] [vk] shader 00ff00ff00ff00ff not in the shader library
 '''
@@ -73,6 +74,7 @@ class Logs(unittest.TestCase):
         self.assertEqual(x['gates'], ['[gate] DM_VK_B=0.5: its default before epoch 5, which this game\'s baseline 4 has not taken'])
         self.assertEqual((x['missing_shaders'], x['fence_hangs'], x['crash']), (1, 0, None))
         self.assertEqual(x['timing'][1], (3900, 16.70, 17.50))
+        self.assertEqual(x['pace'], [(4486, 5.0, 59.8)])
 
     def test_window_reach_hang(self):
         route = ds.read_route(ROUTE)
@@ -84,6 +86,10 @@ class Logs(unittest.TestCase):
         hung = ds.judge_run(run(ticks=ticks((0, 0), (10, 0), (40, 0), (50, 900), (60, 900), (75, 900), (80, 1000))), route)
         self.assertEqual(hung['hang_at_s'], 50.0)   # no new frame for 20 s once frames came; the start's 0 frames are no hang
         self.assertEqual(ds.judge_run(run(ticks=ticks((0, 0), (60, 3600)), fence_hangs=1), route)['hang_at_s'], 'fence')
+        late_read = run(ticks=[*ticks((0, 0), (60, 3600)), {'at': 100, 's': 103.7, 'frame': 6000}], timing=[],   # the 100 s answer read 3.7 s late
+                        pace=[(3300, 5.0, 59.0), (3900, 5.0, 59.8), (5700, 5.0, 59.6), (6300, 5.0, 59.9)])
+        self.assertEqual(ds.judge_run(late_read, route)['fps'], 59.7)   # the game's own pace lines inside the window (3600, 6000], not the late clock
+        self.assertEqual(ds.judge_run(dict(late_read, pace=[]), route)['fps'], 54.9)   # without them, frames over the runner's seconds
         self.assertIsNone(ds.judge_run(run(exit='died', ticks=ticks((60, 3600), (100, 6000))), route)['fps'])   # a run that did not end by Stop has no window
 
 
