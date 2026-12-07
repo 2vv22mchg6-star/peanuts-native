@@ -335,7 +335,8 @@ readable for itself only, and the app then logs it as not read (seen on an AYN T
   is on, the file is not used.
 - **`bar`.** The PC bar at the top of Home: `text`, `progress` (0 to 1, or left out for none) and `hold` (adds "Do not
   unplug"). On a device with a second screen (AYN Thor) the bar is a card on that screen. `null` means no bar.
-- **`offers`.** Games the computer can bring: `title_id`, `name`, `version`, `bytes`, `kind`, and `progress` (0 to 1) while
+- **`offers`.** Games the computer can bring: `title_id`, `name`, `version` (as players know it, such as 1.2.0: the card
+  says "Version 1.2.0"), `bytes`, `kind`, and `progress` (0 to 1) while
   it builds or copies that game. Kind `new` shows in the "On your PC" shelf at the end of Home with **Get it**; kind `update`
   shows on that game's page as **Get the update from the PC**. Once asked, or while it has a `progress`, the card says "The PC
   is getting it ready" with a progress line. An offer of another kind is left out.
