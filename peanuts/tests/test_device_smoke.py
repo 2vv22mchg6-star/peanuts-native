@@ -138,14 +138,17 @@ class Verdict(unittest.TestCase):
 class Report(unittest.TestCase):
     def test_tested_on_block(self):
         ok = run(reached=True, fps=59.8, frame_p95=17.7)
-        rep = {'device': {'model': 'AYN AYN Thor', 'gpu': 'Adreno (TM) 740', 'driver': 'Turnip_T30', 'android': '13'}, 'order': 'ABBA', 'secs': 110.0,
+        rep = {'device': {'model': 'AYN Thor', 'chip': 'QCS8550', 'ram_gib': 11, 'gpu': 'Adreno (TM) 740', 'driver': 'Turnip_T30', 'android': '13'}, 'order': 'ABBA', 'secs': 110.0,
                'baseline': {'apk': 'a.apk', 'commit': '86357b585abc'}, 'candidate': {'apk': 'b.apk', 'commit': '8299ad9ba123'},
                'games': {'0100152000022000': {'name': 'Mario Kart 8 Deluxe', 'status': 'PASS', 'route': ds.read_route(ROUTE),
                                               'runs': [dict(ok, side='baseline'), dict(ok, side='candidate')],
                                               'diff': ds.judge([ok], [ok], ds.read_route(ROUTE))[3]}}}
         text = ds.tested_on(rep)
         self.assertTrue(pr_ready.TESTED_LINE.search(text))   # the regress guardrail's own check finds it in a pull request body
+        self.assertIn('Tested on: AYN Thor (QCS8550, 11 GiB RAM, Adreno (TM) 740, driver Turnip_T30, Android 13) with', text)   # chip and RAM, as the template asks
         self.assertIn('baseline 86357b585abc against candidate 8299ad9ba123, runs ABBA', text)
+        del rep['device']['chip'], rep['device']['ram_gib']
+        self.assertIn('Tested on: AYN Thor (Adreno (TM) 740, driver Turnip_T30, Android 13) with', ds.tested_on(rep))   # a stored report from before still reads
         self.assertIn('| Mario Kart 8 Deluxe (0100152000022000) | PASS | 1/1 → 1/1 | 59.8 → 59.8 | 17.7 → 17.7 | none | same | 0 → 0 |', text)
 
 

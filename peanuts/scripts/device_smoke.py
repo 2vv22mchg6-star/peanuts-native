@@ -502,7 +502,8 @@ def tested_on(rep):
                     f'{len(d.get("new_red", [])) or "none"} | {"same" if not (d.get("gates") or {}).get("added") and not (d.get("gates") or {}).get("gone") else "changed"} | '
                     f'{(d.get("missing_shaders") or {}).get("baseline", "-")} → {(d.get("missing_shaders") or {}).get("candidate", "-")} |')
     b, c = rep['baseline'], rep['candidate']
-    head = (f'Tested on: {dv.get("model")} ({dv.get("gpu")}, driver {dv.get("driver")}, Android {dv.get("android")}) with peanuts/scripts/device_smoke.py: '
+    hw = ', '.join(x for x in (dv.get('chip'), dv.get('ram_gib') and f'{dv["ram_gib"]} GiB RAM', dv.get('gpu'), f'driver {dv.get("driver")}', f'Android {dv.get("android")}') if x)
+    head = (f'Tested on: {dv.get("model")} ({hw}) with peanuts/scripts/device_smoke.py: '
             f'baseline {b.get("commit") or b["apk"]} against candidate {c.get("commit") or c["apk"]}, runs {rep["order"]}, {rep["secs"]} s per run')
     return '\n'.join([head, '', '| Game | Result | Reached (baseline → candidate) | fps in the window | p95 frame time (ms) | New [RED] kinds | [gate] lines | Shaders not in the library |',
                       '|---|---|---|---|---|---|---|---|', *rows])
@@ -572,9 +573,11 @@ def cmd_run(a):
     if dev.adb('get-state')[1].strip() != 'device': raise Stop(f'no device {a.serial or ""} on adb')
     if dev.app('echo ok') != 'ok': raise Stop(f'run-as {a.package} does not work: the runner needs a debuggable test build')
     if ((dev.status() or {}).get('game') or {}).get('running') and dev.game_alive(): raise Stop(f'a game runs in {a.package} now: the runner waits for no one')
-    model = ' '.join(dev.sh(f'getprop {p}') for p in ('ro.product.manufacturer', 'ro.product.model'))
+    maker, name = (dev.sh(f'getprop {p}') for p in ('ro.product.manufacturer', 'ro.product.model'))
+    mem = re.search(r'MemTotal:\s+(\d+)', dev.sh('cat /proc/meminfo'))
     rep = {'schema': 'peanuts-device-smoke/1', 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'order': a.order, 'package': a.package,
-           'device': {'model': model, 'android': dev.sh('getprop ro.build.version.release')},
+           'device': {'model': name if name.lower().startswith(maker.lower()) else f'{maker} {name}'.strip(), 'chip': dev.sh('getprop ro.soc.model'),
+                      'ram_gib': round(int(mem[1]) / 2 ** 20) if mem else None, 'android': dev.sh('getprop ro.build.version.release')},
            'baseline': {k: v for k, v in apks['baseline'].items() if k != 'path'}, 'candidate': {k: v for k, v in apks['candidate'].items() if k != 'path'},
            'secs': max(r['secs'] for r in routes.values()), 'games': {}, 'restore': []}
     kept, status = Kept(dev, out), 0
