@@ -85,8 +85,10 @@ class Tree:
         (app / 'gradle.properties').write_text('nxGames=' + ','.join(games) + '\n')
         (self.root / 'peanuts/kits').mkdir(parents=True)
         (self.root / 'peanuts/VERSION').write_text(version + '\n')
-        # the real first app versions, and the form of this tree's stand-in profile.bin files (game_files: RPNP, then four bytes)
-        (self.root / kits.FIRSTS).write_text((REPO / kits.FIRSTS).read_text(encoding='utf-8') + f'profile_schema\t{FORM}\t0.2.0\n', encoding='utf-8', newline='\n')
+        # 0.2.0 for all this tree's copy of the reader takes and the form of its stand-in profile.bin files (game_files: RPNP, then four bytes), not the real
+        # table: a pull request that adds a kind or schema without its row fails kits.py verify when the line's kits are published, not these tests
+        firsts = sorted(kits.reader_knows(self.root)) + [('profile_schema', FORM)]
+        (self.root / kits.FIRSTS).write_text('\n'.join([kits.FIRSTS_HEAD] + [f'{w}\t{n}\t0.2.0' for w, n in firsts]) + '\n', encoding='utf-8', newline='\n')
         self.d = self.root / kits.DIR
         self.d.mkdir(parents=True)
         for g in games:
@@ -511,7 +513,8 @@ class MinApp(unittest.TestCase):
         self.assertEqual(kits.min_apps(t.root, t.d, '0.2.3'), [f'{g}\t0.2.0' for g in sorted((A, B))], 'kits.py min-app, which nxKits writes')
 
     def test_what_a_kit_holds_raises_it(self):
-        firsts = {**kits.read_firsts(REPO), ('patch_row', 'step_new'): '0.2.2', ('binding_key', 'later'): '0.2.4', ('profile_schema', FORM): '0.2.0'}
+        firsts = {**{h: '0.2.0' for h in (('patch_format', '1'), ('patch_row', 'cut'), ('patch_row', 'binding'), ('patch_row', 'rule'), ('patch_rule', 'unity_tsb'))},
+                  ('patch_row', 'step_new'): '0.2.2', ('binding_key', 'later'): '0.2.4', ('profile_schema', FORM): '0.2.0'}
         self.assertEqual(self.holds(b'format\t1\n# a note\ncut\tx\nbinding\twhat=a\tnow=b\n'),
                          {('patch_format', '1'), ('patch_row', 'cut'), ('patch_row', 'binding'), ('binding_key', 'what'), ('binding_key', 'now'), ('profile_schema', FORM)})
         self.assertEqual(kits.min_app('0.2.3', self.holds(b'format\t1\ncut\tx\n'), firsts), '0.2.0')
@@ -562,17 +565,6 @@ class MinApp(unittest.TestCase):
         t, m = self.tree(V)
         self.assertEqual({len(line.split('\t')) for line in m.read_text(encoding='utf-8').splitlines() if not line.startswith('#')}, {7})
         self.assertEqual(kits.verify(t.root, t.d, complete=True), [])
-
-    def test_the_real_table(self):
-        """This repository's FIRSTS names exactly what its patch table reader takes, and the form of the profile.bin its generator writes"""
-        firsts = kits.read_firsts(REPO)
-        self.assertEqual({h for h in firsts if h[0] != 'profile_schema'}, kits.reader_knows(REPO))
-        sys.path.insert(0, str(REPO / 'dm/games'))
-        sys.path.insert(0, str(REPO / 'dm/peanuts/profile'))
-        import gen_runtime_profile
-        form = (0x504e5052).to_bytes(4, 'little').hex() + gen_runtime_profile.schema_version().to_bytes(4, 'little').hex()
-        self.assertIn(('profile_schema', form), firsts, f'a new profile schema needs its row in {kits.FIRSTS}: profile_schema {form} and the first app version'
-                      ' that reads it (until the line\'s first release, it replaces the line\'s row)')
 
 
 class Equivalence(unittest.TestCase):

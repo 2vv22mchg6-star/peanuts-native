@@ -100,11 +100,12 @@ building tree's: a kit fix built on a 0.2.3 tree that holds nothing new still sa
 - **The app** (`Kits.parse`) leaves a row whose `min_app` is above its own version out of the fetched manifest, and keeps the APK's own row of that game: it
   never takes a kit its tools may not read. The build log says so (`build kit: the releases' newer kit of this game needs app ...`). A row without the column
   has no limit.
-- **The tools.** `nxKits` writes the column from `kits.py min-app`. `kits.py verify` works it out again for each kit, and fails a kit that holds something the
-  table lacks, a table that lacks something this tree's reader takes (`nso_match.read_patch_table`: its format, row kinds, binding keys and rules), or names
-  something it does not. A new row kind, binding key, rule or table format, or a new profile schema, so gets its row with the first app version that reads
-  it; until a line's first release, a new profile schema replaces the line's row, as no app of the line reads the old one. `test_kits_tools` fails a tree
-  whose reader or generator takes or writes something the table lacks. `kits.py merge` refuses rows with and without the column.
+- **The tools.** `nxKits` writes the column from `kits.py min-app`, which stops at a kit that holds something the table lacks. `kits.py verify` works it out
+  again for each kit, and fails a kit that holds something the table lacks, a table that lacks something this tree's reader takes
+  (`nso_match.read_patch_table`: its format, row kinds, binding keys and rules), or names something it does not. A new row kind, binding key, rule or table
+  format, or a new profile schema, so gets its row with the first app version that reads it before the line's kits are next built and published
+  (`kits.py build`, a remote APK's build, `release-kits.sh`); the pull request that adds it is not held to that. Until a line's first release, a new profile
+  schema replaces the line's row, as no app of the line reads the old one. `kits.py merge` refuses rows with and without the column.
 - **0.1.x** is not touched: its manifests keep seven columns on the `kits` release, which no 0.2 file reaches ([One release a line](#one-release-a-line)).
 - `release-kits.sh` already refuses a fix whose tree differs from the release's outside `dm/games` and `peanuts/kits`; with `--allow`, `min_app` is what keeps
   such a kit from an app that cannot read it.
