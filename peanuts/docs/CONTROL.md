@@ -7,7 +7,7 @@ safe settings, the running game's frame rate cap, console mode and second screen
 companion package. Nothing else here deletes or replaces anything.
 
 [Peanuts Native Builder](https://github.com/davdxpx/peanuts-native-builder), the official Peanuts Native Builder for
-Windows, drives the app through this interface when it builds games on a PC and copies them to the device ([BUILDER.md](BUILDER.md)).
+Windows and Linux, drives the app through this interface when it builds games on a PC and copies them to the device ([BUILDER.md](BUILDER.md)).
 
 What was checked on an AYN Thor (2026-11-16): `status`, `list`, `scan`, `nav` (home with a filter and Find,
 settings with a section, a game's page with a tab), every key of `set` with a value and back (for every

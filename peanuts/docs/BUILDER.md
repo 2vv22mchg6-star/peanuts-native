@@ -4,16 +4,17 @@ A computer builds a game much faster than the phone. There are two ways to do it
 
 ## Peanuts Native Builder
 
-[Peanuts Native Builder](https://github.com/davdxpx/peanuts-native-builder) is the official Peanuts Native Builder, a desktop app for Windows 10 and 11 (64-bit). Drop a game's `.nsp`, `.xci`, `.nsz`, `.xcz` or `.nup` files, or its dump folder, on its window: it shows the game's version and DLC and whether that version is supported, builds the game's pack, and copies the game and its pack to the device over adb, by USB cable or Wi-Fi. It can also bring every device up to date, back up their saves, and set up a new device with Peanuts Native.
+[Peanuts Native Builder](https://github.com/davdxpx/peanuts-native-builder) is the official Peanuts Native Builder, a desktop app for Windows 10 and 11 (64-bit) and for Linux on 64-bit x86 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and newer, with X11 or Wayland). Drop a game's `.nsp`, `.xci`, `.nsz`, `.xcz` or `.nup` files, or its dump folder, on its window: it shows the game's version and DLC and whether that version is supported, builds the game's pack, and copies the game and its pack to the device over adb, by USB cable or Wi-Fi. It can also bring every device up to date, back up their saves, and set up a new device with Peanuts Native.
 
-- Get it from its [latest release](https://github.com/davdxpx/peanuts-native-builder/releases/latest): a setup that installs for your user only, or a portable zip. Its [README](https://github.com/davdxpx/peanuts-native-builder#readme) shows each step.
+- Get it from its [latest release](https://github.com/davdxpx/peanuts-native-builder/releases/latest). On Windows take the setup, which installs for your user only, or the portable zip. On Linux take the AppImage: make it executable (its Properties, or `chmod +x`) and start it, with nothing to install and no root. Each updates itself. Its [README](https://github.com/davdxpx/peanuts-native-builder#readme) shows each step.
+- On Linux, a device plugged in by USB needs the udev rules for Android (`android-sdk-platform-tools-common` on Debian and Ubuntu, `android-udev` on Arch).
 - Bring your own `prod.keys` and game files. The builder contains no keys, firmware or game files and never downloads any.
 - It talks to the device through the adb server and the app's control interface ([CONTROL.md](CONTROL.md)).
 - A problem with the builder itself goes to [its own issues](https://github.com/davdxpx/peanuts-native-builder/issues).
 
 ## One command: `peanuts_build.py`
 
-On macOS and Linux, and for work on this repository, `peanuts_build.py` takes a game from its files to the phone. In the rest of this page, "the builder" means this script:
+On macOS, and for work on this repository, `peanuts_build.py` takes a game from its files to the phone. In the rest of this page, "the builder" means this script:
 
 1. **Import**: `.nsp`, `.xci`, `.nsz` or `.xcz` files become a `.nup` (`nximport_cli`, built from `dm/peanuts/import` with cmake the first time).
 2. **Pack**: `scripts/pack_android.py` makes the pack from the `.nup` (or from a dump folder, which skips step 1).
@@ -198,7 +199,7 @@ with the defaults, the same `dmsh_vk.lib` byte for byte; FINAL FANTASY RESONANCE
 | Platform | State |
 |---|---|
 | macOS | Tested end to end: Link's Awakening 1.1.0 from its `.nsp` files to an AYN Thor in 4 min 17 s (import 14 s, pack 3 min 37 s, push 26 s); the pack is the phone's byte for byte |
-| Linux | Tested end to end: Breath of the Wild 1.9.0 with both DLC from its `.nsp` files to an AYN Thor. Import (28.9 GiB, 87,848 files, `verify` ok) 31 min, rewrite and shader translation (19,592 shaders, all valid) and pack 45 min, push to the Thor's microSD 78 min, and the game boots from the pushed pack. Run on the distribution's Python 3.14 with a venv for `zbic`, gcc, cmake and .NET 10. The pack was not compared byte for byte with a phone-built one |
+| Linux | Tested end to end: Breath of the Wild 1.9.0 with both DLC from its `.nsp` files to an AYN Thor. Import (28.9 GiB, 87,848 files, `verify` ok) 31 min, rewrite and shader translation (19,592 shaders, all valid) and pack 45 min, push to the Thor's microSD 78 min, and the game boots from the pushed pack. Run on the distribution's Python 3.14 with a venv for `zbic`, gcc, cmake and .NET 10. The pack was not compared byte for byte with a phone-built one. On Linux, [Peanuts Native Builder](#peanuts-native-builder) also builds games and copies them to the device |
 | Windows | Written, not yet tested. On Windows, [Peanuts Native Builder](#peanuts-native-builder) builds games and copies them to the device |
 
 A tester on Windows should run and report:

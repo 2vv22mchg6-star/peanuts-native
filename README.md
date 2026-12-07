@@ -312,10 +312,10 @@ After an app update, rebuilding every game is strongly recommended: hold the cov
   and **Play** waits for it, so a modded save never opens without its mod. <!-- PEANUTS: issue #514 -->
 - **Saves**: back up, restore, import and **Delete save data** on the game's **Saves** tab.
 
-A game can also be built on a computer and copied to the device. On Windows,
+A game can also be built on a computer and copied to the device. On Windows and Linux,
 [Peanuts Native Builder](https://github.com/davdxpx/peanuts-native-builder), the official Peanuts Native Builder, does it
 in one window: drop the game on it, and it builds the game and copies it to the device over USB. Get it from its
-[latest release](https://github.com/davdxpx/peanuts-native-builder/releases/latest). On macOS and Linux a script does the
+[latest release](https://github.com/davdxpx/peanuts-native-builder/releases/latest). On macOS a script does the
 same: see [BUILDER.md](peanuts/docs/BUILDER.md). <!-- PEANUTS: builder paragraph trimmed -->
 
 ## Companions
