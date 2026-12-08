@@ -11,7 +11,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
-#include "vka_gate.h"
+#include "vka_dgate.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,12 +48,12 @@ static int str_get(const char *key, char *out, size_t n) {   // 1 = set (out hol
     return r;
 }
 int vka_env_str(const char *key, char *out, size_t n) { return str_get(key, out, n); }
-// An unset switch's default: a default gate's old one for a game below the gate's epoch (vka_gate.h), with one [gate] line for the switch in the run; else the call site's
+// An unset switch's default: a default gate's old one for a game below the gate's epoch (vka_dgate.h), with one [gate] line for the switch in the run; else the call site's
 static double gate_default(const char *key, double def) {
-    const vka_gate *gt = vka_gate_of(vka_gates, VKA_NGATES, key, DM_GAME_BASELINE);
+    const vka_dgate *gt = vka_dgate_of(vka_dgates, VKA_NDGATES, key, DM_GAME_BASELINE);
     if (!gt) return def;
-    static _Atomic unsigned char said[VKA_NGATES + 1];
-    if (!atomic_exchange(&said[gt - vka_gates], 1)) { char b[192]; vka_gate_line(b, sizeof b, gt, DM_GAME_BASELINE); LOG("%s", b); }
+    static _Atomic unsigned char said[VKA_NDGATES + 1];
+    if (!atomic_exchange(&said[gt - vka_dgates], 1)) { char b[192]; vka_dgate_line(b, sizeof b, gt, DM_GAME_BASELINE); LOG("%s", b); }
     return gt->old_default;
 }
 double vka_env_slow(vka_envc *c, const char *key, double def) {
