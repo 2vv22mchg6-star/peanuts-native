@@ -4,6 +4,16 @@ Update 1.0.1 (v65536) over the cartridge base game (an .xci), SDK 15.3.0. Ninten
 
 On the Mac: the opening movie with its sound, the title (Press L+R), file select, the play style choice, the first cutscene, level 1-1 (both colour switches, the spring, a time-out and its restart), the pause menu, leaving the level, level select and the save it shows in file select. 60 fps (frame interval p99 about 17 ms), sound, about 1 GB resident in the level and flat while it runs (0.95 GB of Metal allocations), CPU about 30% of a core; no red line on that route.
 
+## Android cartridge build
+
+Version 1.0.0 (v0) has a different `main` from 1.0.1 but shares `sdk` and `subsdk0`. The profile registers the exact three module IDs; the package and shader tables stay based on 1.0.1. The cartridge now launches without the untested-version prompt.
+
+On AYN Thor (Snapdragon 8 Gen 2, 12 GB, Android 13) with Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`), the opening and both rooms in Classic level 1-1 ran at the game's own 60 fps. Three gameplay samples totaled about 10 minutes 20 seconds, with a 16.67 ms median and peak sampled PSS of 1607 MiB. The Qualcomm system driver (Vulkan 1.3.128, build `69e13475cb`) also reached level 1-2.
+
+A full split from the 1.0.0 cartridge found all 12,691 stage-and-key entries in the 1.0.1 shader map, with no extras. With the base and v65536 update imported together, the default pack and launcher select `65536 (1.0.1)` and the updated game renders its opening on Turnip R2 without cheats.
+
+A separate cold-cache Turnip R2 run of 1.0.0 (local host `8b1a565d4e76`) cleared 1-1, 1-2 and 1-3 and reached the second room of 1-4 in about 31 minutes. It did not reach later worlds, the boss or an escort stage. A long run on the Qualcomm driver is still unverified.
+
 ## What it needs
 
 The provisional profile's guesses held, with `render_cond` added and two host changes in the movie decoder.
