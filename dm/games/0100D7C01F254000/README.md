@@ -29,17 +29,17 @@ The AYN Thor (Adreno 740, 16 GB RAM, Android 13) ran update 1.0.2. The tester pl
 
 The original profile held 15, 20, 30 and 60 fps. At 60 Hz, its whole-refresh Unreal sync interval could not hold 40 or 45 fps. The current Android profile uses the Unreal frame limiter. It does not offer 15 fps.
 
-With the new profile, live switches to 40, 45, 60 and 30 fps took effect on the 60 Hz display. Measured render rates were 39.5–40.2, 44.8, 59.5–59.9 and 29.9–30.1 fps, respectively. At 40 fps, the median of complete frame-window medians was 25.00 ms and the slowest sampled frame was 59.70 ms. At 45 fps, the values were 22.22 ms and 42.76 ms. The tester saw no change in combat animation speed after switching caps and checked the animations again in a separate run. The tester reported the same distance in a three-second walk at 20, 30, 40, 45 and 60 fps.
+With the new profile, live switches to 40, 45, 60 and 30 fps took effect on the 60 Hz display. Measured render rates were 39.5 to 40.2, 44.8, 59.5 to 59.9 and 29.9 to 30.1 fps, respectively. At 40 fps, the median of complete frame-window medians was 25.00 ms and the slowest sampled frame was 59.70 ms. At 45 fps, the values were 22.22 ms and 42.76 ms. The tester saw no change in combat animation speed after switching caps and checked the animations again in a separate run. The tester reported the same distance in a three-second walk at 20, 30, 40, 45 and 60 fps.
 
 The follow-up run measured all five numeric caps with the new profile. The table uses complete 300-frame windows in steady play. It excludes startup and cap transitions. The median is the median of the window medians. The slowest frame is the largest frame time in the included windows.
 
 | Cap | Measured render FPS | Median frame (ms) | Slowest frame (ms) |
 |---:|---:|---:|---:|
-| 20 | 19.9–20.0 | 49.96 | 59.32 |
-| 30 | 29.7–30.1 | 33.30 | 55.94 |
-| 40 | 39.8–39.9 | 25.00 | 33.03 |
-| 45 | 44.4–45.1 | 22.22 | 53.17 |
-| 60 | 59.4–60.0 | 16.65 | 30.54 |
+| 20 | 19.9 to 20.0 | 49.96 | 59.32 |
+| 30 | 29.7 to 30.1 | 33.30 | 55.94 |
+| 40 | 39.8 to 39.9 | 25.00 | 33.03 |
+| 45 | 44.4 to 45.1 | 22.22 | 53.17 |
+| 60 | 59.4 to 60.0 | 16.65 | 30.54 |
 
 The peak sampled memory footprint in the numeric-cap run was 3,311 MiB.
 
