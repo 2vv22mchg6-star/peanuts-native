@@ -53,6 +53,10 @@ A separate 60 fps run on Turnip v27.0.0-R2 started with no prewarm keys. It save
 
 Update 1.0.2 launched at the 60 fps cap on Qualcomm 676.53 (build `69e13475cb`). The scene was severely overexposed. See [Open](#open).
 
+### Android: AYANEO Pocket S2, Turnip T30 26.3.0
+
+On 2026-12-05 (Snapdragon G3 Gen 3 / Adreno 750, 8 GB, Android 14), a source-built 0.1.11 test app built update 1.0.2 (`v131072`) on the device and entered the rendered Square Enix opening: 3,300 frames at 60.0 fps shown, 0 failed graphics or compute pipelines, a 2,165 MiB process footprint in the last 300 frames. The system driver, the game selector, longer play and save/load were not checked.
+
 ## What it needs
 
 | Setting | Why |
