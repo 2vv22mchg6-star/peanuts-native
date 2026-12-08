@@ -2820,9 +2820,14 @@
           "version": "v327680",
           "number": 327680,
           "display": "1.2.1"
+        },
+        {
+          "version": "v262144",
+          "number": 262144,
+          "display": "1.2.0"
         }
       ],
-      "readme_update": "1.2.1",
+      "readme_update": "1.2.0, 1.2.1",
       "package": "v327680",
       "companion": true,
       "since": null,

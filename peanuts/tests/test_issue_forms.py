@@ -63,9 +63,9 @@ class Catalog(unittest.TestCase):
         self.assertEqual([g['name'].casefold() for g in games], sorted(g['name'].casefold() for g in games))
 
     def test_android_builds_limit_the_versions(self):
-        # Super Mario Bros. Wonder's profile knows three builds, Android plays 1.2.1 only (android_builds)
+        # Super Mario Bros. Wonder's profile knows several builds; Android plays 1.2.1 and 1.2.0, which ships the same main (android_builds)
         wonder = next(g for g in self.catalog['games'] if g['title_id'] == '010015100B514000')
-        self.assertEqual([b['version'] for b in wonder['builds']], ['v327680'])
+        self.assertEqual([b['version'] for b in wonder['builds']], ['v327680', 'v262144'])
 
     def test_the_written_catalog_and_tables(self):
         path = ROOT / 'peanuts/games.json'
