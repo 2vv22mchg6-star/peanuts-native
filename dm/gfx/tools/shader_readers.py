@@ -15,14 +15,14 @@
 # ss is shader_split itself (its helpers, constants and the pool's state, looked up when called): a reader imports no shader_split. No two readers claim the
 # same magic or tag (peanuts/tests/test_shader_readers.py, which also tries each reader's claim on a sample of its own).
 # The order is the order the readers had in scan_file_in: a reader of '*' jobs comes before linkdata, the catch-all of archive jobs, and a reader of
-# plain files that may give the file back (heaps, ycd, hvp, eabig, rdhs) before the ones a file of its kind could also look like.
+# plain files that may give the file back (bnd2_v2, heaps, ycd, hvp, eabig, rdhs) before the ones a file of its kind could also look like.
 import ssr_vfs3, ssr_arh, ssr_nlg, ssr_idrk, ssr_trinity, ssr_pdat, ssr_zip, ssr_ue_legacy, ssr_ue_io, ssr_frostbite, ssr_pkz, ssr_cra, ssr_d3cpk
-import ssr_ttdat, ssr_cpk, ssr_mvgl, ssr_kpka, ssr_smash_arc, ssr_drp, ssr_bdt, ssr_linkdata, ssr_bnd2, ssr_p3a, ssr_iga, ssr_heaps, ssr_kt, ssr_ue3
+import ssr_ttdat, ssr_cpk, ssr_mvgl, ssr_kpka, ssr_smash_arc, ssr_drp, ssr_bdt, ssr_linkdata, ssr_bnd2_v2, ssr_bnd2, ssr_p3a, ssr_iga, ssr_heaps, ssr_kt, ssr_ue3
 import ssr_rfrm, ssr_snowdrop, ssr_mtarc, ssr_bea, ssr_gfpak, ssr_vbf, ssr_ycd, ssr_hvp, ssr_eabig, ssr_fzlc, ssr_rdhs
 
 ANY_JOB = '*'
 ORDER = (ssr_vfs3, ssr_arh, ssr_nlg, ssr_idrk, ssr_trinity, ssr_pdat, ssr_zip, ssr_ue_legacy, ssr_ue_io, ssr_frostbite, ssr_pkz, ssr_cra, ssr_d3cpk,
-         ssr_ttdat, ssr_cpk, ssr_mvgl, ssr_kpka, ssr_smash_arc, ssr_drp, ssr_bdt, ssr_linkdata, ssr_bnd2, ssr_p3a, ssr_iga, ssr_heaps, ssr_kt, ssr_ue3,
+         ssr_ttdat, ssr_cpk, ssr_mvgl, ssr_kpka, ssr_smash_arc, ssr_drp, ssr_bdt, ssr_linkdata, ssr_bnd2_v2, ssr_bnd2, ssr_p3a, ssr_iga, ssr_heaps, ssr_kt, ssr_ue3,
          ssr_rfrm, ssr_snowdrop, ssr_mtarc, ssr_bea, ssr_gfpak, ssr_vbf, ssr_ycd, ssr_hvp, ssr_eabig, ssr_fzlc, ssr_rdhs)
 HEAD = 16   # the bytes of a file's start scan_file_in reads
 
