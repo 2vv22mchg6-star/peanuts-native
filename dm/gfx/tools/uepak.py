@@ -736,7 +736,10 @@ def inline_shaders(path, key=None):
         if ver == 9 and not enc:
             d = read_range(f, ioff, isz, path)
             if USB_A in d or USB_W in d: return False
-            if b'.uexp\0' not in d and '.uexp\0'.encode('utf-16-le') not in d: return None   # movie and sound paks (pakchunk1, pakchunk10): nothing to scan
+            if b'.uexp\0' in d or '.uexp\0'.encode('utf-16-le') in d: return True
+            # PEANUTS: v9 paks with GlobalShaderCache- alongside IoStore containers (e.g. Demon Slayer)
+            if b'GlobalShaderCache-' in d or 'GlobalShaderCache-'.encode('utf-16-le') in d: return inline_in_containers(path)
+            return None   # movie and sound paks (pakchunk1, pakchunk10): nothing to scan
         if ver == 6:
             # PEANUTS(upstream-candidate): a v6 pak (BORDERLANDS 3 base) can still carry .ushaderbytecode archives; check its index. Other legacy versions keep True (dev)
             if enc and not key: return True
