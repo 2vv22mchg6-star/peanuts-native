@@ -45,6 +45,7 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_sa_align
 	$(B)/t_audren_work
 	$(B)/t_audren_layout
+	$(B)/t_audren_hold
 	$(B)/t_swkbd
 	$(B)/t_altstack
 	$(B)/t_bigstack
@@ -189,6 +190,13 @@ audio-feed: $(B)/t_audio_feed
 .PHONY: audren-layout
 audren-layout: $(B)/t_audren_layout
 	$(B)/t_audren_layout
+run: $(B)/t_audren_hold
+# On Linux built as if for Android (PN_ASIF, as the peanuts-host tests): the host's files build only for Apple platforms and Android
+$(B)/t_audren_hold: t_audren_hold.c ../hle_audren.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(if $(filter Linux,$(shell uname -s)),$(PN_ASIF) -D_GNU_SOURCE) -I.. $(GINC) -o $@ t_audren_hold.c -lpthread -lm
+.PHONY: audren-hold
+audren-hold: $(B)/t_audren_hold
+	$(B)/t_audren_hold
 $(B)/t_system_event: t_system_event.c ../hle_thread.c ../hle_sdk16.c ../hle_misc.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-frame-address -I.. $(GINC) -o $@ t_system_event.c ../hle_misc.c ../hle_bigstack.c
 .PHONY: system-event
