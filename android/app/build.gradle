@@ -898,6 +898,7 @@ if (nxGenericHost) {
             def skip = { String rel -> rel.startsWith('mod_ports/') || rel in ['README.md', 'vk_prewarm.bin', 'vk_programs.bin', 'pc_build.tsv'] || rel.split('/').any { it in ['__pycache__', '.DS_Store', 'bin', 'obj'] } || rel.endsWith('.py') }   // tools.zip's excludes, and code: patches.py comes only with the APK's tools.zip (Kits.place keeps it)
             def time = new GregorianCalendar(1980, 1, 1).timeInMillis
             def rows = []
+            def kitInputs = kitIndex.readLines().findAll { !it.startsWith('#') }.collectEntries { def c = it.split('\t', -1); [(c[0]): c[3]] }   // each game's shader inputs digest, as its index row names it
             nxGames.each { g ->
                 def files = new TreeMap<String, byte[]>()
                 def dir = new File(repo, "dm/games/$g")
@@ -912,8 +913,12 @@ if (nxGenericHost) {
                 // gains one asks no phone to rebuild (kits.py is_delta)
                 def digest = { String part -> sha(files.findAll { k, v -> k.startsWith(part) && !k.endsWith('/vk_delta.tsv') }.collect { k, v -> "$k\t${sha(v)}\n" }.join('').getBytes('UTF-8')) }
                 def build = digest('dm/games/'), play = digest('profiles/')
+                // and the shader inputs digest of its files (kits.py shader_inputs), which a library built from them names in its inputs.tsv: the app checks a pack's
+                // library against the kit it was built with, and asks a newer kit whether the shaders need making again (Pack.libraryProblem, Kits.fix)
+                def inputs = kitInputs[g]
+                if (!(inputs ==~ /[0-9a-f]{12}|(spirv|vulkan):\S+/)) throw new GradleException("build kits: no shader inputs digest of $g ($inputs): dmsh_chain.py --inputs needs a python3")
                 // no app version or commit in it: a kit that did not change between two releases keeps its bytes, its name, and every phone's copy
-                def head = ['format\t1', "title_id\t$g", "profile_schema\t${profile ? Arrays.copyOf(profile, 8).encodeHex() : ''}", "build\t$build", "play\t$play"]
+                def head = ['format\t1', "title_id\t$g", "profile_schema\t${profile ? Arrays.copyOf(profile, 8).encodeHex() : ''}", "build\t$build", "play\t$play", "shader_inputs\t$inputs"]
                 def kitTsv = (head + files.collect { k, v -> "file\t$k\t${sha(v)}" }).join('\n') + '\n'
                 def bytes = new ByteArrayOutputStream()
                 new java.util.zip.ZipOutputStream(bytes).withCloseable { z ->

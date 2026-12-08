@@ -227,11 +227,23 @@ final class Pack {
         return out;
     }
 
+    /**
+     * PEANUTS: the shader inputs digest of the build kit the pack was built with, as its record names it (&lt;pack&gt;/kit/kit.tsv, Kits.keep), null without one.
+     * A kit fix with new shader tables then counts from the build that takes it, and the library stays current for the kit it was made from until then
+     */
+    static String keptInputs(File dir) {
+        try {
+            for (String l : Files.readAllLines(new File(dir, "kit/kit.tsv").toPath(), StandardCharsets.UTF_8))
+                if (l.startsWith("shader_inputs\t") && l.length() > 14) return l.substring(14).trim();
+        } catch (IOException e) { /* no record: a bundled APK's pack, or one built before kits */ }
+        return null;
+    }
+
     /** Why the game (titleId) would draw nothing with this pack folder, in one sentence; null when it has this APK's shader library built from that game's profile */
     static String libraryProblem(File dir, String titleId) {
         Profile prof = Profile.of(titleId);
         if (guestVulkan(titleId)) return embeddedShaders(dir, prof);  // PEANUTS: do not accept an unrelated shader library.
-        String inputs = prof == null ? "unknown" : prof.shaderInputs;
+        String kit = keptInputs(dir), inputs = kit != null ? kit : prof == null ? "unknown" : prof.shaderInputs;   // PEANUTS: those of the build kit the pack was built with
         File lib = libraryOf(dir);
         if (lib != null) {
             // Current only with the stamp of this APK's profile inputs, as pack_android.py's library_current asks: a library built from other shader tables
@@ -254,8 +266,8 @@ final class Pack {
                 }
             }
             if (inputs.equals(st.get("inputs"))) return null;
-            return "The pack's shader library was built from other shader tables (inputs " + st.get("inputs") + ") than this app's (" + inputs
-                    + "): its shaders need making again.";
+            return "The pack's shader library was built from other shader tables (inputs " + st.get("inputs") + ") than " + (kit != null ? "its build kit's" : "this app's")
+                    + " (" + inputs + "): its shaders need making again.";
         }
         List<String> have = libraryVersions(dir);
         String need = BuildConfig.NX_DMSH_VK_CHAIN;

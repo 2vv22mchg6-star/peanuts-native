@@ -346,16 +346,45 @@ def read_kit(path):
         raise Problem(f'{Path(path).name}: not a zip ({e})')
 
 
-def kit_tsv(g, files, hashes=None):
-    """kit.tsv as nxKits writes it for these files (every entry but kit.tsv), with the build digest (dm/games/) and the play digest (profiles/). hashes: the files'
-    SHA-256s, their own when None (kit_digest)"""
+def kit_tsv(g, files, hashes=None, shaders=True):
+    """kit.tsv as nxKits writes it for these files (every entry but kit.tsv), with the build digest (dm/games/), the play digest (profiles/) and the shader
+    inputs digest (shader_inputs). hashes: the files' SHA-256s, their own when None; shaders=False: without the shader inputs row, which the files decide (kit_digest)"""
     names = sorted(files)
     hashes = hashes or {n: sha(files[n]) for n in names}
     digest = lambda part: sha(''.join(f'{n}\t{hashes[n]}\n' for n in names if n.startswith(part) and not is_delta(n)).encode('utf-8'))
     build, play = digest('dm/games/'), digest('profiles/')
     profile = files.get(f'profiles/{g}.profile.bin')
     head = ['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex() if profile else ""}', f'build\t{build}', f'play\t{play}']
+    head += [f'shader_inputs\t{shader_inputs(g, files)}'] * shaders
     return '\n'.join(head + [f'file\t{n}\t{hashes[n]}' for n in names]) + '\n', build, play
+
+
+def shader_inputs(g, files):
+    """A kit's shader inputs digest from its own files, as build.gradle's shaderInputsOf makes it from the tree for the game index: a guest Vulkan game's lock
+    (guest_spirv, guest_vulkan), else dmsh_chain.py's inputs (its shader tables and game.tsv's nvn_* and shader_* rows), which a library's inputs.tsv names.
+    The app checks the pack's library and a newer kit against it (Pack.libraryProblem, Kits.fix)"""
+    gd = f'dm/games/{g}/'
+    for key, form in (('guest_spirv', 'spirv'), ('guest_vulkan', 'vulkan')):
+        rows = [line.rstrip('\t').split('\t')[1:] for line in files.get(gd + 'game.tsv', b'').decode('utf-8').splitlines() if line.startswith(key + '\t')]
+        if rows:
+            return f'{form}:' + (':'.join(rows[0]) if form == 'spirv' else rows[0][0])
+    for p in ('dm/games', 'dm/gfx/tools'):
+        if str(REPO / p) not in sys.path:
+            sys.path.insert(0, str(REPO / p))
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True   # no dm/games/__pycache__: release-kits.sh wants dm/games as committed, ignored files too
+    try:
+        import dmsh_chain
+        import game as profile
+    finally:
+        sys.dont_write_bytecode = before
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t) / g
+        d.mkdir()
+        (d / 'game.tsv').write_bytes(files.get(gd + 'game.tsv', b''))   # none (no kit nxKits makes): a profile of no rows
+        for n in dmsh_chain.INPUT_TABLES:
+            if gd + n in files:
+                (d / n).write_bytes(files[gd + n])
+        return dmsh_chain.inputs(profile.Game(d))
 
 
 def kit_listing(path, g):
@@ -836,7 +865,7 @@ def kit_digest(repo, g, files):
     hashes, seed = {n: sha(b) for n, b in files.items()}, prewarm(repo).get(g)
     if seed and f'profiles/{g}.seed' in hashes:
         hashes[f'profiles/{g}.seed'] = seed
-    return sha(kit_tsv(g, files, hashes)[0].encode('utf-8'))
+    return sha(kit_tsv(g, files, hashes, shaders=False)[0].encode('utf-8'))
 
 
 def stale(repo, d, rows):

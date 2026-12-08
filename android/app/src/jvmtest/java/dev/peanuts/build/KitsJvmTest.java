@@ -75,6 +75,98 @@ public final class KitsJvmTest {
 
     interface IORunnable { void run() throws IOException; }
 
+    /** A kit of ID with this game.tsv and patches.tsv, kit.tsv's shader inputs row when inputs is not null, and more files (name, then text) */
+    static byte[] kitOf(String gameTsv, String tables, String inputs, String... more) throws IOException {
+        String gd = "dm/games/" + ID + "/";
+        String[] e = {"kit.tsv", "format\t1\ntitle_id\t" + ID + "\n" + (inputs == null ? "" : "shader_inputs\t" + inputs + "\n"), gd + "game.tsv", gameTsv, gd + "patches.tsv", tables,
+                "profiles/" + ID + ".profile.bin", "PNRP"};
+        String[] all = Arrays.copyOf(e, e.length + more.length);
+        System.arraycopy(more, 0, all, e.length, more.length);
+        return zip(all);
+    }
+
+    /** The newer kit in the fetched manifest (its build digest another), on the phone unless not cached: what Kits.fix says of the pack */
+    static String offer(Context c, File d, File pack, byte[] newer, boolean cached) throws IOException {
+        Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, newer) + "\t" + "5".repeat(64) + "\t" + "2".repeat(64)).getBytes(StandardCharsets.UTF_8));
+        if (cached) Kits.importFile(c, new ByteArrayInputStream(newer));
+        return Kits.fix(c, ID, pack);
+    }
+
+    /** Kits.codeKey of a kit's game.tsv and patches.tsv (null: none) */
+    static String codeKeyOf(String gameTsv, String tables) {
+        String gd = "dm/games/" + ID + "/";
+        Map<String, byte[]> m = new java.util.HashMap<>();
+        m.put(gd + "game.tsv", gameTsv.getBytes(StandardCharsets.UTF_8));
+        if (tables != null) m.put(gd + "patches.tsv", tables.getBytes(StandardCharsets.UTF_8));
+        return Kits.codeKey(m, gd);
+    }
+
+    /** The code's key a kit decides changes with patches.tsv and the KEYED_ROWS only (test_kits_tools.py holds the list to the packer's), cells stripped as build_rows strips them */
+    static void codeRows() {
+        String[] rows = {"title_id\t" + ID, "name\tG", "build\tv0\t1.0.0\tmain=00", "fps_decouple\tsead", "variant\t60\tmain\t60 fps", "variant_romfs\t60\tSystem/a.bin\t1",
+                "scene_scale_palette\t1", "guest_vulkan\t00", "window\t1280x720"};
+        String tables = "format\t1\n", base = codeKeyOf(String.join("\n", rows) + "\n", tables);
+        for (int i = 0; i < rows.length; i++) {
+            String[] other = rows.clone();
+            other[i] += "1";
+            String key = rows[i].split("\t")[0];
+            check(!base.equals(codeKeyOf(String.join("\n", other) + "\n", tables)) == Kits.KEYED_ROWS.contains(key), "the code's key and a changed " + key + " row");
+        }
+        String[] spaced = rows.clone();
+        spaced[2] = " build \tv0\t1.0.0 \tmain=00\r";
+        check(base.equals(codeKeyOf(String.join("\n", spaced) + "\n", tables)), "spaces around a cell change no key, as build_rows strips them");
+        check(!base.equals(codeKeyOf(String.join("\n", rows) + "\n", tables + "cut\tmain\t1\n")) && !base.equals(codeKeyOf(String.join("\n", rows) + "\n", null)), "patches.tsv is in it");
+    }
+
+    /**
+     * A fix by the keys of a build's two steps (Kits.fix): the newer kit's against the code's key the pack's record names and its library's stamp. A kit that
+     * changes neither is applied without asking; either key unknown asks for both steps, as before the keys
+     */
+    static void steps(Context c, File d, File pack) throws IOException {
+        String game = "name\tG\nbuild\tv0\t1.0.0\tmain=00\n", tables = "format\t1\n", in = "aaaaaaaaaaaa";
+        byte[] base = kitOf(game, tables, in);
+        Context.baked = manifest("0.1.10", row(ID, 1, base) + "\t" + "1".repeat(64) + "\t" + "2".repeat(64)).getBytes(StandardCharsets.UTF_8);
+        Kits.importFile(c, new ByteArrayInputStream(base));
+        Kits.keep(c, ID, pack);
+        File record = Kits.kept(pack, Kits.RECORD);
+        String rec = new String(Files.readAllBytes(record.toPath()), StandardCharsets.UTF_8);
+        check(rec.matches("(?s).*\ncode\t[0-9a-f]{64}\nshader_inputs\taaaaaaaaaaaa\n"), "the record names the steps' keys of the kit it was built with: " + rec);
+        File stamp = new File(pack, "shaders/v-0123456789ab/inputs.tsv");
+        check(stamp.getParentFile().mkdirs(), "the library's folder");
+        Files.write(stamp.toPath(), ("# the game and the profile inputs this library was built from\ngame\t" + ID + "\ninputs\t" + in + "\n").getBytes(StandardCharsets.UTF_8));
+        check(Kits.fix(c, ID, pack) == null, "built with the manifest's kit: no fix");
+
+        check(Kits.FIX_PLAY.equals(offer(c, d, pack, kitOf(game, tables, in, "dm/games/" + ID + "/smoke.tsv", "route\n"), true)), "a file no step's key covers (smoke.tsv): applied without asking");
+        check(Kits.FIX_PLAY.equals(offer(c, d, pack, kitOf(game + "window\t1280x720\n", tables, in), true)), "a game.tsv row neither step's key reads");
+        check(Kits.FIX_SHADERS.equals(offer(c, d, pack, kitOf(game, tables, "bbbbbbbbbbbb"), true)), "other shader inputs: the shader step only");
+        check(Kits.fixStep(Kits.fix(c, ID, pack))[0].equals("Update shaders") && Kits.fixStep(Kits.FIX_BUILD)[0].equals("Rebuild now"), "its button, and both steps'");
+        check(Kits.FIX_CODE.equals(offer(c, d, pack, kitOf(game, tables + "cut\tmain\t100\n", in), true)), "other patch tables: the code step only");
+        check(Arrays.equals(Kits.fixStep(Kits.fix(c, ID, pack)), new String[] {"Rebuild code", "Rebuild code rewrites its code and keeps its shaders."}), "and the cover asks for Rebuild code");
+        check(Kits.FIX_CODE.equals(offer(c, d, pack, kitOf(game + "build\tv1\t1.1.0\tmain=01\n", tables, in), true)), "a new build row: the code step only");
+        check(Kits.FIX_CODE.equals(offer(c, d, pack, kitOf(game + "variant\t60\tmain\t60fps\n", tables, in), true)), "a new variant: the code step only");
+        check(Kits.FIX_BUILD.equals(offer(c, d, pack, kitOf(game, tables + "cut\tmain\t200\n", "cccccccccccc"), true)), "both: both steps");
+        check(Kits.asks(Kits.FIX_BUILD) && Kits.asks(Kits.FIX_CODE) && Kits.asks(Kits.FIX_SHADERS) && !Kits.asks(Kits.FIX_PLAY) && !Kits.asks(null), "the cover asks for a step only");
+
+        // the newer kit not on the phone yet: its steps are not known. It waits for the kit while downloads are allowed (KitsAhead.judged brings it), and asks
+        // for both steps as before while they are not, so a fix is never hidden
+        byte[] later = kitOf(game, tables, in, "dm/games/" + ID + "/smoke.tsv", "another route\n");
+        check(!Kits.allowed(c) && Kits.FIX_BUILD.equals(offer(c, d, pack, later, false)), "not downloaded, downloads not allowed: asks as before");
+        check(Kits.allow(c, true) && Kits.FIX_PENDING.equals(Kits.fix(c, ID, pack)) && !Kits.asks(Kits.FIX_PENDING), "not downloaded, downloads allowed: waits, the cover does not ask");
+        Kits.importFile(c, new ByteArrayInputStream(later));
+        check(Kits.FIX_PLAY.equals(Kits.fix(c, ID, pack)), "once it is on the phone: no step");
+        check(!Kits.allow(c, false), "downloads off again");
+
+        // a key that cannot be told: both steps, as before the keys
+        check(Kits.FIX_BUILD.equals(offer(c, d, pack, kitOf(game, tables, null), true)), "a newer kit without the shader inputs row");
+        byte[] quiet = kitOf(game, tables, in, "dm/games/" + ID + "/usage.tsv", "x\n");
+        check(stamp.delete() && Kits.FIX_BUILD.equals(offer(c, d, pack, quiet, true)), "a pack whose library has no stamp");
+        Files.write(stamp.toPath(), ("inputs\t" + in + "\n").getBytes(StandardCharsets.UTF_8));
+        check(Kits.FIX_PLAY.equals(Kits.fix(c, ID, pack)), "with the stamp again: no step");
+        Files.write(record.toPath(), rec.replaceAll("code\t[0-9a-f]{64}\n", "").getBytes(StandardCharsets.UTF_8));
+        check(Kits.FIX_BUILD.equals(Kits.fix(c, ID, pack)), "a record from before the keys");
+        new File(d, Kits.FETCHED).delete();
+    }
+
     public static void main(String[] args) throws Exception {
         byte[] kit = zip("kit.tsv", "format\t1\ntitle_id\t" + ID + "\n", "dm/games/" + ID + "/game.tsv", "name\tKit's game.tsv\n",
                 "dm/games/" + ID + "/shader_pairs.tsv", "00000000000000aa\t00000000000000bb\n", "dm/games/" + ID + "/sub/table.tsv", "x\n",
@@ -230,6 +322,8 @@ public final class KitsJvmTest {
         check(Kits.fix(c, ID, pack) == null, "an older version is never a fix");
         check(Kits.parse(manifest("0.1.10", row(ID, 1, kit) + "\tnothex\t" + p1), "0.1.10") == null, "a damaged digest makes the manifest unused");
         new File(d, Kits.FETCHED).delete();
+        steps(c, d, new File(root, "pack-steps"));
+        codeRows();
 
         // a kit file no manifest names: taken only without code, and with the app's own game.tsv and play files; only the tables may differ
         Context.baked = good.getBytes(StandardCharsets.UTF_8);

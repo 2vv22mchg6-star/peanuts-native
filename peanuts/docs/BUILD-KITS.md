@@ -23,7 +23,7 @@ A remote APK is about 59 MB smaller for 95 games, and a game added later costs a
 `./gradlew nxKits` (in `android/app`, with the release's `-PnxGames` and `-PnxVersion`) writes into `build/nxkits`:
 
 - `kit-<title ID>-<first 12 hex digits of its SHA-256>.zip`: the game's files at the paths a bundled APK has them, its `patches.tsv` too, but its `patches.py`, and `kit.tsv`
-  (format, title ID, the profile's schema, the build and play digests, each file's SHA-256). Fixed entry times and no app version or commit
+  (format, title ID, the profile's schema, the build and play digests, the shader inputs digest as the game index names it, each file's SHA-256). Fixed entry times and no app version or commit
   in it: the same files make the same bytes, so a kit that did not change between two releases keeps its name and is not downloaded again.
   Its zip comment is `Developed by @davdxpx`, which the app does not read.
 - `kits-<version>.tsv`, the manifest: a first line `# build kits`, `format 1`, `app <version>`, `commit <commit>`, then one row a game:
@@ -146,7 +146,7 @@ tests and tools are none. `kits.py verify` checks the numbers.
 **Who made it** is who did the work, also where someone else landed the commit. A project or person whose data a version uses, without a pull request here, goes
 into an `about` row. Say only what the commits, the pull request or the release notes say. Plain sentences, no dashes, no separator glyphs.
 
-**The digest** is the SHA-256 of the kit's `kit.tsv`, which names every file's SHA-256, with the release's seed for a game in `peanuts/prewarm-sha256.tsv`. So
+**The digest** is the SHA-256 of the kit's `kit.tsv` (without its `shader_inputs` row, which the files decide), which names every file's SHA-256, with the release's seed for a game in `peanuts/prewarm-sha256.tsv`. So
 it does not depend on a JDK's deflate, and a kit built without the release's seeds has the same. It says which kit a version stands for: `kits.py verify`
 fails for a kit that changed and kept its version.
 
@@ -361,8 +361,30 @@ deletes and writes nothing.
   `<pack>/kit/` (`Kits.keep`), and `GenericProfile` plays with them while their profile has the form this app's host reads; a mod build's own `<pack>/profile.bin` still comes first.
 - **Fixes**: each manifest row has two digests, one over what a build reads (`dm/games/`) and one over what play reads (`profiles/`).
   Once a start, when a game is built, the app fetches this version's newest manifest (`KitsAhead`). A newer kit that changes only the
-  play files is applied at once (`<pack>/kit/` replaced). One that changes what a build reads shows on the cover, "A fix is ready", and a tap
-  asks: **Rebuild now** (Prepare redoes code and shaders, which keep what did not change) or **Play now**, which asks again the next day.
+  play files is applied at once (`<pack>/kit/` replaced). One that changes what a build reads is asked by the keys of a build's two steps
+  (`Kits.fix`), with the newer kit on the phone (`KitsAhead` downloads it when it may): the code's key (the part a kit decides: `patches.tsv`
+  and `game.tsv`'s `build`, `fps_decouple`, `variant` and `variant_romfs` rows) against the one the pack's record names, and the kit's shader inputs digest
+  (`kit.tsv`'s `shader_inputs`) against the stamp of the pack's library (`inputs.tsv`). Neither changed (a route in `smoke.tsv`, a `game.tsv`
+  row only the host reads): applied at once, like a play fix. One changed: the cover says "A fix is ready", and a tap asks for that step only
+  (**Update shaders**, the code kept, or **Rebuild code**, the shaders kept) or **Play now**, which asks again the next day. Both, or either
+  not known (a pack or kit from before these keys, a library without a stamp): **Rebuild now**, both steps, which keep what did not change.
+  While only the newer kit is missing (`KitsAhead.judged`), the fix waits and the cover does not ask: the app brings the kit when a check may
+  download (on Wi-Fi, or with mobile data allowed). With downloads not allowed, or with Only when I build, the app brings no kit by itself,
+  so such a fix asks for both steps as before and is never hidden.
+- **The library check**: a pack whose record names the kit's shader inputs (`Kits.keep`) checks its library against them, not the game
+  index's: a kit fix with new shader tables counts from the build that takes it, and **Play now** plays the library the pack has.
+- **Which record does what**: a pack keeps two records of what made it, for two jobs.
+  - `pack.tsv`'s contract rows (`Pack.contract`; [The pack contract](../../docs/reference/packing.md)) say what the pack is: `rewrite_key <module> <key>`,
+    each module's whole key (its bytes, the rewriter, the app's `sdk_patches.tsv` rows and the kit's part), and `chain <id>`, its library's shader chain.
+    Whether the pack is current for this app is decided there and by the key files (`PackCheck`, `RewriteKey`), never by a kit.
+  - `<pack>/kit/kit.tsv` says which kit the pack was built with. Its `code` and `shader_inputs` rows hold only the kit's part of each step's key.
+    `Kits.fix` reads these two to ask a newer kit which step it changes, which a whole key cannot do without the game's modules. The library check reads
+    `shader_inputs` too.
+
+  A kit fix makes no pack current: the step it asks for runs the full key check. The code's key names exactly the `game.tsv` rows the packer's code step
+  reads (`Kits.KEYED_ROWS`): `build` and `fps_decouple` (`build_rows`, which the rewrite key hashes) and `variant` and `variant_romfs` (`variants`,
+  `variant_overlays`), each cell stripped as `build_rows` strips it, so a row only the host reads asks for no step. `test_kits_tools.py` (`CodeKey`) holds
+  the list to the packer's.
 - **More versions without an app update**: with the manifest the app fetches this version's game index (`kits-index-<version>.tsv`: the
   `NX_PROFILES` rows). Its rows replace the APK's rows of the same games (`Kits.index`, read by `Profile.all` in every process from the next
   start), so a fix that adds a build row to a game's `game.tsv` makes that game version buildable and playable at once. A row of a game the APK
