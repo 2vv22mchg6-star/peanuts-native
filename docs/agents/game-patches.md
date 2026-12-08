@@ -81,7 +81,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Fire Emblem: Three Houses](#fire-emblem-three-houses) | 7 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Hyrule Warriors: Age of Calamity](#hyrule-warriors-age-of-calamity) | 0 | 0 | 6 | 0 | 0 | `build` → `game` |
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
-| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 318 | 230 | 0 | 0 | 0 | `build` → `game` |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 318 | 231 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -893,6 +893,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 1116899875 at `+0x552e04`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 38832675 at `+0x552ef4`: madd x8, x8, x9, x0: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 240420 at `+0x553018`: ldr x26, [x0, #0x188]: the save's block of the trophy a Grand Prix won: an extra cup's is the host's, not the game's save
+  - gate 176194852 at `+0x7ddc70`: cmp w10, w11: the tire surface colours' slice read (Common/Mush/Course.bin's PTSC, 123 tracks of 176 entries of 0x24 bytes, by track ID, main+0x7ddbe8): an extra track reads its sound bank track's slice (the game's default for an ID past the table is one entry, which main+0x7ddcbc reads as a slice, up to 6 KB past it)
   - gate 1452452387 at `+0x83dc44`: madd x10, x9, x26, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1586670115 at `+0x83dc58`: record address from mul x10, x9, x26: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1452452387 at `+0x83dc6c`: madd x10, x9, x26, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
