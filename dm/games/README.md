@@ -248,6 +248,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [SteamWorld Heist II](010089C01E9CA000/README.md) | `010089C01E9CA000` | 1.5.1 | 17.5.6 | Thunderful's own engine (SteamWorld) | NVN |
 | [SteamWorld Heist: Ultimate Edition](010016100A186000/README.md) | `010016100A186000` | 2.2.1 | 4.5.0 | Image & Form's own engine (SteamWorld) | NVN |
 | [Steven Universe: Save the Light](010008C00B2F2000/README.md) | `010008C00B2F2000` | 1.0.2 | 4.5.0 | Unity 2017.4.1f1 IL2CPP, FMOD | NVN |
+| [Steven Universe: Unleash the Light](0100599012F08000/README.md) | `0100599012F08000` | 4.0.2 | 14.3.0 | Unity 2020.3.35f1 IL2CPP, FMOD | NVN |
 | [STORY OF SEASONS: Grand Bazaar](0100DAE01E4C8000/README.md) | `0100DAE01E4C8000` | v655360 | 18.3.5 | Unity 2020.3 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Streets of Rage 4](0100EC9010258000/README.md) | `0100EC9010258000` | 1.0.9 | 9.3.1 | MonoGame (C# → C++ by BRUTE) | NVN |
 | [Subnautica](0100429011144000/README.md) | `0100429011144000` | 1.23.83358 | 13.3.5 | Unity 2019.4.36f1 IL2CPP, FMOD | NVN |
