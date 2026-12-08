@@ -23,6 +23,12 @@ No `patches.py`, no `sdk_patches.py` cut for its `sdk` build (`2d369d99…`), no
 
 Nothing: no host change was needed.
 
+## Android validation
+
+- **AYANEO Pocket S2 (Snapdragon G3 Gen 3 / Adreno 750, 8 GB, Android 14), 2026-12-05:** a source-built Peanuts Native 0.1.11 Usagi test app completed the base-game build with Turnip T30 26.3.0.
+- The game reached its title screen. The runtime recorded 300 frames at about 62 displayed FPS, with 0 failed graphics or compute pipelines and a 2,844 MiB process footprint in the final window.
+- The system GPU driver, story progression, combat and save/load on Android remain unchecked.
+
 ## Open
 
 - Not tested on the iPhone.
