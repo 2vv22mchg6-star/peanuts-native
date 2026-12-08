@@ -285,7 +285,7 @@ EXPECTED = {
     '010057D006492000': ('OCTOPATH TRAVELER', 'limit', '-', 'own,60,45,40,30', 'own,60,45,40,30', 'own,60,45,40,30', '-', '-'),   # PEANUTS: #886, the Warehouse t.MaxFPS row, fps_limit 60, 30 to 60
     # PEANUTS: Xenoblade Chronicles 2 and 3 on the 0.1.10 release list (2026-11-27)
     '0100E95004038000': ('Xenoblade Chronicles 2', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
-    '010074F013262000': ('Xenoblade Chronicles 3', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
+    '010074F013262000': ('Xenoblade Chronicles 3', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     # PEANUTS: Cult of the Lamb, Super Smash Bros. Ultimate and OCTOPATH TRAVELER II on the 0.1.10 release list (2026-11-28)
     '01002E7016C46000': ('Cult of the Lamb', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
     '01006A800016E000': ('Super Smash Bros. Ultimate', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
