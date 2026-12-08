@@ -2840,9 +2840,14 @@
           "version": "v393216",
           "number": 393216,
           "display": "1.4.1"
+        },
+        {
+          "version": "v262144",
+          "number": 262144,
+          "display": "1.3.0"
         }
       ],
-      "readme_update": "1.4.1",
+      "readme_update": "1.3.0, 1.4.1",
       "package": "v393216",
       "companion": true,
       "since": null,
