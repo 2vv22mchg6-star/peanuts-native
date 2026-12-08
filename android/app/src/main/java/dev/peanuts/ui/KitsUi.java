@@ -293,7 +293,8 @@ final class KitsUi {
 
     /** Allow unsigned build kits' words: what it means, under the switch and in the question before it turns on */
     static final String UNSIGNED_WARNING = "An unsigned build kit is a kit file no Peanuts Native release names, from someone else or made by you. The project has not checked it. "
-            + "It can make that game build or play wrongly. It cannot change other games or the app: it holds data only, never code. Each kit file asks before it is used, "
+            + "It can make that game build or play wrongly. It cannot bring code or code patches, but it can change where the app's own hooks sit in that game's code, "
+            + "for that game only. Each kit file asks before it is used, "
             + "and games that use one say Unsigned kit on their card, their page and in their logs.";
 
     /**

@@ -18,7 +18,7 @@ STUBS = {
     'android/content/Context.java': '''package android.content;
 import java.io.*;
 public class Context {
-    public static byte[] baked, bakedHistory;
+    public static byte[] baked, bakedHistory, bakedTables;
     public File files;
     public File getFilesDir() { return files; }
     public Context getAssets() { return this; }
@@ -26,6 +26,7 @@ public class Context {
     public InputStream open(String path) throws IOException {
         if (path.equals("kits/manifest.tsv") && baked != null) return new ByteArrayInputStream(baked);
         if (path.equals("kits/history.tsv") && bakedHistory != null) return new ByteArrayInputStream(bakedHistory);
+        if (path.equals("kits/patches-sha256.tsv") && bakedTables != null) return new ByteArrayInputStream(bakedTables);
         throw new FileNotFoundException(path);
     }
 }''',
@@ -108,7 +109,8 @@ class Wiring(unittest.TestCase):
         ui = APP / 'src/main/java/dev/peanuts/ui'
         k = read(ui / 'KitsUi.java')
         self.assertIn('"Allow unsigned build kits"', k)
-        for words in ('The project has not checked it', 'It can make that game build or play wrongly', 'It cannot change other games or the app'):
+        for words in ('The project has not checked it', 'It can make that game build or play wrongly', 'It cannot bring code or code patches',
+                      "where the app's own hooks sit in that game's code", 'for that game only'):
             self.assertIn(words, k, 'the warning says what it means')
         self.assertIn('Kits.allowUnsigned(a, true)', k[k.index('"Allow unsigned build kits?"'):], 'on asks once more')
         imp = read(ui / 'KitImportUi.java')

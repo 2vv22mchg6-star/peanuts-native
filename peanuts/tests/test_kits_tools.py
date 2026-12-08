@@ -791,6 +791,13 @@ class AddedGames(unittest.TestCase):
         self.assertEqual([c.strip() for c in re.split(r',\s*(?![^()]*\))', row)].index('codeOf(g)'), kits.INDEX_CODE, 'kits.INDEX_CODE is the code column')
         java = (REPO / 'android/app/src/main/java/dev/peanuts/build/Kits.java').read_text(encoding='utf-8')
         self.assertIn(f'static final int CODE_COLUMN = {kits.INDEX_CODE};', java)
+        # the columns the host writes into a game's code, which an unsigned kit's own row may not fill (Kits.unsignedRowProblem), where build.gradle has them
+        cols = [c.strip() for c in re.split(r',\s*(?![^()]*\))', row)]
+        writes = [cols.index(f) for f in ('fpsLockerPlanOf(g)', 'fpsPlan120Of(g)', 'aspectPlanOf(g)', 'ueMallocOf(g)', 'drsFloorOf(g)')]
+        self.assertIn('static final int[] WRITES_COLUMNS = {' + ', '.join(map(str, writes)) + '};', java)
+        self.assertIn('static final String[] WRITES_KEYS = {"fpslocker_plan", "fps_plan_120", "aspect_plan", "ue_malloc", "drs_floor"};', java)
+        self.assertIn(f'static final int OPTIONS_COLUMN = {cols.index("optionsOf(g)")};', java)
+        self.assertIn('([env, label, desc, mode, implies, needs, patches] + ', g, "an option's seventh field is its code words (Kits.unsignedRowProblem)")
 
 
 class UnsignedKits(unittest.TestCase):
